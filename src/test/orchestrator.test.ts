@@ -91,6 +91,65 @@ describe('Split provider contracts (task 3.1-3.3)', () => {
   });
 });
 
+describe('Desktop local engine priority (T5.2)', () => {
+  function installDesktopBridge() {
+    (window as unknown as { dotanoteDesktop?: unknown }).dotanoteDesktop = {
+      isDesktop: true,
+      transcribe: vi.fn(),
+      getModelStatus: vi.fn().mockResolvedValue({
+        status: 'ready',
+        modelName: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8',
+      }),
+      downloadModel: vi.fn(),
+      onModelStatus: vi.fn().mockReturnValue(() => undefined),
+      onNotice: vi.fn().mockReturnValue(() => undefined),
+    };
+  }
+
+  afterEach(() => {
+    delete (window as unknown as { dotanoteDesktop?: unknown }).dotanoteDesktop;
+  });
+
+  it('registers the local engine first when the desktop bridge is present', () => {
+    installDesktopBridge();
+
+    const orchestrator = new AIOrchestrator({
+      useCustomKeys: true,
+      groqKey: 'groq-key',
+      geminiKey: 'gemini-key',
+    });
+
+    expect(getTranscribeProviders(orchestrator).map((provider) => provider.name)).toEqual([
+      'Parakeet (Local)',
+      'Groq',
+      'Gemini',
+    ]);
+  });
+
+  it('keeps the web order unchanged when there is no desktop bridge', () => {
+    const orchestrator = new AIOrchestrator({
+      useCustomKeys: true,
+      groqKey: 'groq-key',
+      geminiKey: 'gemini-key',
+    });
+
+    expect(getTranscribeProviders(orchestrator).map((provider) => provider.name)).toEqual([
+      'Groq',
+      'Gemini',
+    ]);
+  });
+
+  it('registers only the local engine when no cloud key is entered', () => {
+    installDesktopBridge();
+
+    const orchestrator = new AIOrchestrator({ useCustomKeys: true });
+
+    expect(getTranscribeProviders(orchestrator).map((provider) => provider.name)).toEqual([
+      'Parakeet (Local)',
+    ]);
+  });
+});
+
 describe('Provider Priority Ordering', () => {
   it('registers Groq then Gemini for transcription when all keys are present', () => {
     const config: AIConfig = {

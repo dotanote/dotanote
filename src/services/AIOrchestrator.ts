@@ -1,4 +1,6 @@
 import { TranscriptionEngine, EnhancementProvider, ModelMetadata, AIConfig } from '../types';
+import { DesktopParakeetEngine } from './engines/DesktopParakeetEngine';
+import { getDesktopBridge } from './engines/desktopBridge';
 import { GeminiProvider } from './providers/GeminiProvider';
 import { GroqProvider } from './providers/GroqProvider';
 import { AnthropicProvider } from './providers/AnthropicProvider';
@@ -19,9 +21,16 @@ export class AIOrchestrator {
     if (factories?.createTranscribeProviders) {
       this.transcribeProviders = factories.createTranscribeProviders(config);
     } else {
-      // 1. Transcription Priority: local engine (planned, S1) -> Groq (Whisper) -> Gemini
-      // Keys come only from Settings (custom mode). Nothing is read from the
-      // environment, so no key can be bundled into the build (S8).
+      // 1. Transcription Priority: local Parakeet (desktop only, S1) -> Groq
+      // (Whisper) -> Gemini. The local engine only exists in the Electron
+      // build, so the web app keeps its current order (S12). Keys come only
+      // from Settings (custom mode). Nothing is read from the environment, so
+      // no key can be bundled into the build (S8).
+      const desktopBridge = getDesktopBridge();
+      if (desktopBridge) {
+        this.transcribeProviders.push(new DesktopParakeetEngine(desktopBridge));
+      }
+
       const groqKey = config.useCustomKeys ? config.groqKey : undefined;
       const geminiKey = config.useCustomKeys ? config.geminiKey : undefined;
 
