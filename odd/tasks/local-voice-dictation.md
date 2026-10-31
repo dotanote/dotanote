@@ -50,10 +50,10 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 ### Phase 3: Split transcription from enhancement
 
-- [ ] 3.1 Introduce `TranscriptionEngine` and `EnhancementProvider` contracts in `src/types.ts` | S1, S7 | inline | commit: —
-- [ ] 3.2 Adapt Groq and Gemini providers to the split contracts | S1, S7 | inline | commit: —
-- [ ] 3.3 Update `AIOrchestrator` (behavior unchanged) and `src/test/orchestrator.test.ts` | S1, S7 | inline | commit: —
-- [ ] 3.4 Document the new transcription priority (local first, cloud opt-in) in README | S1 | inline | commit: —
+- [x] 3.1 Introduce `TranscriptionEngine` and `EnhancementProvider` contracts in `src/types.ts` | S1, S7 | inline | commit: b9ae021
+- [x] 3.2 Adapt Groq and Gemini providers to the split contracts | S1, S7 | inline | commit: b9ae021
+- [x] 3.3 Update `AIOrchestrator` (behavior unchanged) and `src/test/orchestrator.test.ts` | S1, S7 | inline | commit: b9ae021
+- [x] 3.4 Document the new transcription priority (local first, cloud opt-in) in README | S1 | inline | commit: b9ae021
 
 ### Phase 4: Local engine on the web (after Phase 9, L13)
 
