@@ -17,6 +17,7 @@ Source of truth for this feature. OpenProject mirrors it via `node tools/openpro
 - **S9** Non-goals: "El usuario no tiene que llenar bases de datos desde la app, eso es parte de su trabajo." — "no tenemos que hacer los botones más grandes; ahorita me parece que todo está funcional. Primero enfoquémonos en que se pueda integrar bien con Mac, Windows y la web."
 - **S11** Demo: "Actualmente tengo un dominio para este proyecto y me gustaría tener una demo para mostrársela a cualquier reclutador y decir: "Mira, esta es la app, funciona así". Tal vez la pueda abrir en un video."
 - **S12** Keep the app: "Me da un poco de temor cambiar todo lo que hemos hecho hasta ahora y cambiar el enfoque, porque ya no tendría la app armada" — "me da temor pensar en el mantenimiento."
+- **S13** Model status: "Clarifiquemos si es necesario, en esta etapa, poner una pequeña frase que avise cuando el modelo esté cargado. Por ejemplo: primero \"waiting\", de modo \"charging\", y después \"status correct\" o something like that. Pero tú sabes las palabras. Yo solamente estoy dando convenciones, que me den a entender que el modelo ya está listo." — Wording (L20): `Downloading model… N%` → `Loading model…` → `Model ready`; on failure `Model unavailable — using cloud` or `Model unavailable`; dictating while loading uses cloud keys if present, else shows `Model still loading — try again in a few seconds`.
 - **S10** Tracking: "crear un openproyect para hacer el tracking de como está la app ahora y cuales son los siguientes pasos a seguir" — "Quiero poder presentarlo paso a paso para cuando alguun reclutador me lo pida" — "prefiero tener el ODD + openproyect"
 
 ## Tasks
@@ -70,7 +71,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 - [ ] 5.1 Electron shell loading the existing React UI (dev + production builds) | S3 | inline | commit: —
 - [ ] 5.2 `DesktopParakeetEngine`: IPC to the main process running `sherpa-onnx-node` | S1, S3 | inline | commit: —
-- [ ] 5.3 Model download to the app data folder with progress | S1 | inline | commit: —
+- [ ] 5.3 Model download to the app data folder with progress | S1, S13 | inline | commit: —
 - [ ] 5.4 Global hotkey (toggle) that works while other apps are focused; configurable | S4 | inline | commit: —
 - [ ] 5.5 Insert transcribed text at the cursor of the focused app (D5); also save to history and keep clipboard behavior | S4, S5 | inline | commit: —
 - [ ] 5.6 macOS permission onboarding (Microphone, Accessibility) | S3, S4 | inline | commit: —
@@ -206,3 +207,5 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L18** (evidence, user's manual 2.5 run, 2026-10-31): shortcut registered and toggled, mic recorded at 48 kHz, model loaded in 11.3 s (4 threads), transcription finished; the paste failed with `osascript is not allowed to send keystrokes (1002)` because Accessibility was not granted (macOS attributes the request to the terminal that launched Electron). The spike drops the text when the paste fails. For 5.5/5.6: check `systemPreferences.isTrustedAccessibilityClient(true)` at startup and guide the user; if the paste fails, still save to history and leave the text on the clipboard (S5).
 
 - **L19** (evidence, user's manual 2.5 run, Electron launched with `open` so macOS treats it as its own app): `PERMISSIONS microphone_before=not-determined microphone_granted=true accessibility=true`; `AUDIO_STATS seconds=9.26 peak=1.0000 rms=0.06369 mic=granted`; cold model load 13.3 s; `TRANSCRIPT "Hey, estamos grabando la prueba de sonido. Es sencillo, está en español."`, pasted at the cursor of the focused app (the terminal). User: "wow estoy sorprendido". Root cause of the earlier empty transcripts: without the Microphone permission macOS delivers silence instead of an error. For Phase 5: request the microphone with `systemPreferences.askForMediaAccess` at startup, check Accessibility, hold a single-instance lock, and load the model at app start so the first dictation does not wait 11–19 s.
+
+- **L20** (user, verbatim): "Clarifiquemos si es necesario, en esta etapa, poner una pequeña frase que avise cuando el modelo esté cargado. Por ejemplo: primero "waiting", de modo "charging", y después "status correct" o something like that. Pero tú sabes las palabras. Yo solamente estoy dando convenciones, que me den a entender que el modelo ya está listo." — Decision: in scope of 5.3; English UI copy as in S13 ("Loading", not "charging"), shown in the existing status area without layout changes (S9).
