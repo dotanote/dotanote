@@ -17,6 +17,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    // Relative asset URLs let the Electron production build load the same
+    // `dist/` folder from disk (file://) without changing the web build.
+    base: './',
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

@@ -1,4 +1,7 @@
 allowBuilds:
   '@google/genai': false
+  electron: true
   esbuild: false
   protobufjs: false
+minimumReleaseAgeExclude:
+  - electron@45.2.1
