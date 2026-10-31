@@ -107,13 +107,9 @@ export default function App() {
   }, [aiConfig]);
 
   useEffect(() => {
-    const config = {
-      ...aiConfig,
-      geminiKey: aiConfig.useCustomKeys ? aiConfig.geminiKey : import.meta.env.VITE_GEMINI_API_KEY,
-      groqKey: aiConfig.useCustomKeys ? aiConfig.groqKey : import.meta.env.VITE_GROQ_API_KEY,
-    };
-
-    setOrchestrator(new AIOrchestrator(config));
+    // Providers use only the keys entered in Settings (custom mode). No key is
+    // read from the environment, so none can end up in the bundle (S8).
+    setOrchestrator(new AIOrchestrator(aiConfig));
   }, [aiConfig]);
 
   const addToast = (

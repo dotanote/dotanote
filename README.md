@@ -100,16 +100,9 @@ pnpm dev
 
 Open `http://localhost:3000`.
 
-To use cloud providers, enter your keys in **Settings → AI Providers** with custom keys enabled. Alternatively, create `.env.local` in the project root with either or both of these variables:
+To use cloud providers, enter your keys in **Settings → AI Providers** and turn on Custom API mode. API keys are never read from environment variables: nothing is bundled into the build, so a public deployment never carries your keys.
 
-```dotenv
-VITE_GEMINI_API_KEY="your-gemini-key"
-VITE_GROQ_API_KEY="your-groq-key"
-```
-
-Restart the development server after changing `.env.local`. These environment keys are used when custom keys are disabled.
-
-Vite exposes `VITE_` variables to browser code. Do not deploy a public build containing private API keys. Cloud providers receive the audio or text submitted to them.
+Cloud providers receive the audio or text submitted to them.
 
 ### Available Scripts
 

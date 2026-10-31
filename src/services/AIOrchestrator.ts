@@ -20,12 +20,10 @@ export class AIOrchestrator {
       this.transcribeProviders = factories.createTranscribeProviders(config);
     } else {
       // 1. Transcription Priority: Groq (Whisper) -> Gemini
-      const groqKey = config.useCustomKeys
-        ? config.groqKey
-        : (import.meta as any).env.VITE_GROQ_API_KEY;
-      const geminiKey = config.useCustomKeys
-        ? config.geminiKey
-        : (import.meta as any).env.VITE_GEMINI_API_KEY;
+      // Keys come only from Settings (custom mode). Nothing is read from the
+      // environment, so no key can be bundled into the build (S8).
+      const groqKey = config.useCustomKeys ? config.groqKey : undefined;
+      const geminiKey = config.useCustomKeys ? config.geminiKey : undefined;
 
       if (groqKey) this.transcribeProviders.push(new GroqProvider(groqKey));
       if (geminiKey) this.transcribeProviders.push(new GeminiProvider(geminiKey));
@@ -35,12 +33,8 @@ export class AIOrchestrator {
       this.enhanceProviders = factories.createEnhanceProviders(config);
     } else {
       // 2. Enhancement Priority: Claude -> Qwen -> Gemini -> Groq -> OpenRouter
-      const geminiKey = config.useCustomKeys
-        ? config.geminiKey
-        : (import.meta as any).env.VITE_GEMINI_API_KEY;
-      const groqKey = config.useCustomKeys
-        ? config.groqKey
-        : (import.meta as any).env.VITE_GROQ_API_KEY;
+      const geminiKey = config.useCustomKeys ? config.geminiKey : undefined;
+      const groqKey = config.useCustomKeys ? config.groqKey : undefined;
       const anthropicKey = config.useCustomKeys ? config.anthropicKey : undefined;
       const qwenKey = config.useCustomKeys ? config.qwenKey : undefined;
       const openRouterKey = config.useCustomKeys ? config.openRouterKey : undefined;

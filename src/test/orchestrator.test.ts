@@ -1,6 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { AIOrchestrator } from '../services/AIOrchestrator';
-import { AIProvider, AIConfig, ModelMetadata } from '../types';
+import { AIProvider, AIConfig } from '../types';
 import { GroqProvider } from '../services/providers/GroqProvider';
 import { GeminiProvider } from '../services/providers/GeminiProvider';
 import { AnthropicProvider } from '../services/providers/AnthropicProvider';
@@ -216,5 +218,81 @@ describe('Config-based Initialization', () => {
       createTranscribeProviders: factoryConfig,
     });
     expect(factoryConfig).toHaveBeenCalledWith(config);
+  });
+});
+
+describe('Bundled API keys (task 1.5)', () => {
+  // Two ways an API key can reach the process:
+  //  1. `vi.stubEnv` patches `process.env` and Vitest's live `import.meta.env`
+  //     proxy. It does NOT reach `(import.meta as any).env` inside a module,
+  //     because the TypeScript cast hides the literal `import.meta.env` that
+  //     Vitest's meta-env replacer rewrites.
+  //  2. The `VITE_*` variables exported when the test process starts ARE
+  //     visible to the module (vite.config.ts exports them in test mode),
+  //     because Vite snapshots the environment into `import.meta.env` at
+  //     startup. This is the channel that used to leak keys into the bundle,
+  //     so it is the one the assertions below must hold against.
+  beforeEach(() => {
+    vi.stubEnv('VITE_GEMINI_API_KEY', 'env-gemini-key');
+    vi.stubEnv('VITE_GROQ_API_KEY', 'env-groq-key');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('can still read VITE_* keys from the environment (canary for the assertions above)', () => {
+    // If this fails, the assertions below would pass for the wrong reason:
+    // the module under test would not be able to read the environment at all.
+    const startupEnv = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
+    expect(startupEnv.VITE_GROQ_API_KEY).toBeTruthy();
+    expect(startupEnv.VITE_GEMINI_API_KEY).toBeTruthy();
+  });
+
+  it('registers no cloud provider in standard mode, even when env keys exist', async () => {
+    const orchestrator = new AIOrchestrator({ useCustomKeys: false });
+    expect(getTranscribeProviders(orchestrator)).toHaveLength(0);
+    expect(getEnhanceProviders(orchestrator)).toHaveLength(0);
+    await expect(orchestrator.transcribe(new Blob(), 'en')).rejects.toThrow(
+      'No transcription providers available'
+    );
+  });
+
+  it('ignores env keys when custom mode has no keys entered', () => {
+    const orchestrator = new AIOrchestrator({ useCustomKeys: true });
+    expect(getTranscribeProviders(orchestrator)).toHaveLength(0);
+    expect(getEnhanceProviders(orchestrator)).toHaveLength(0);
+  });
+
+  it('still registers providers from keys entered in Settings', () => {
+    const orchestrator = new AIOrchestrator({
+      useCustomKeys: true,
+      groqKey: 'user-groq-key',
+      geminiKey: 'user-gemini-key',
+    });
+    expect(getTranscribeProviders(orchestrator)).toHaveLength(2);
+    expect(getEnhanceProviders(orchestrator)).toHaveLength(2);
+  });
+});
+
+describe('No bundled API keys in the source (task 1.5 / S8)', () => {
+  const srcDir = resolve(process.cwd(), 'src');
+
+  function collectSourceFiles(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const fullPath = join(dir, entry.name);
+      // Tests are not shipped in the bundle.
+      if (entry.isDirectory()) {
+        return entry.name === 'test' ? [] : collectSourceFiles(fullPath);
+      }
+      return /\.(ts|tsx)$/.test(entry.name) ? [fullPath] : [];
+    });
+  }
+
+  it('no source file reads a VITE_* API key from the environment', () => {
+    const offenders = collectSourceFiles(srcDir).filter((file) =>
+      /VITE_[A-Z_]*API_KEY/.test(readFileSync(file, 'utf-8'))
+    );
+    expect(offenders.map((file) => relative(srcDir, file))).toEqual([]);
   });
 });

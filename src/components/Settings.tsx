@@ -508,7 +508,7 @@ function AIProvidersSettings({
           <div className="flex-1">
             <div className="flex items-center justify-between mb-1">
               <h3 className="text-lg font-semibold text-white">
-                {config.useCustomKeys ? 'Custom API Mode Active' : 'Standard Mode (Free)'}
+                {config.useCustomKeys ? 'Custom API Mode Active' : 'Standard Mode'}
               </h3>
               <Toggle
                 label=""
@@ -519,7 +519,7 @@ function AIProvidersSettings({
             <p className="text-sm text-white/50 leading-relaxed">
               {config.useCustomKeys
                 ? 'You are using your own API keys. Performance and limits depend on your provider level.'
-                : 'Using standard developer keys. Great for quick use, but subject to shared rate limits.'}
+                : 'Cloud features need your own API key. Turn on Custom API mode to add one.'}
             </p>
           </div>
         </div>

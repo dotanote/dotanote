@@ -97,7 +97,7 @@ export function Sidebar({ isOpen, setIsOpen, onNavigate, aiConfig }: SidebarProp
                 {aiConfig.useCustomKeys ? 'Custom API' : 'Standard'}
               </div>
               <div className="text-[8px] opacity-70 mt-0.5 truncate">
-                {aiConfig.useCustomKeys ? 'Personal Keys' : 'Developer Mode'}
+                {aiConfig.useCustomKeys ? 'Personal Keys' : 'No API Keys'}
               </div>
             </div>
           )}
