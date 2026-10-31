@@ -33,11 +33,11 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 ### Phase 1: Remove bundled API keys
 
 - [ ] 1.1 User action: revoke or rotate the Google key used for the bootcamp demo in Google Cloud Console | S8 | user | commit: —
-- [ ] 1.2 Remove `VITE_*_API_KEY` fallbacks from `src/App.tsx` and `src/services/AIOrchestrator.ts`; providers use only keys entered in Settings | S8 | inline | commit: —
-- [ ] 1.3 Remove unused `process.env.*_API_KEY` entries from `vite.config.ts` | S8 | inline | commit: —
-- [ ] 1.4 Update `.env.example` and README: keys are entered in Settings, never in env files | S8 | inline | commit: —
-- [ ] 1.5 Tests: orchestrator registers no cloud provider without a user key, even if env keys exist | S8 | inline | commit: —
-- [ ] 1.6 Build check: `pnpm build` with a populated `.env.local`, then `grep` over `dist/` finds no key | S8 | inline | commit: —
+- [x] 1.2 Remove `VITE_*_API_KEY` fallbacks from `src/App.tsx` and `src/services/AIOrchestrator.ts`; providers use only keys entered in Settings | S8 | inline | commit: 91b6710
+- [x] 1.3 Remove unused `process.env.*_API_KEY` entries from `vite.config.ts` | S8 | inline | commit: 91b6710
+- [x] 1.4 Update `.env.example` and README: keys are entered in Settings, never in env files | S8 | inline | commit: 91b6710
+- [x] 1.5 Tests: orchestrator registers no cloud provider without a user key, even if env keys exist | S8 | inline | commit: 91b6710
+- [x] 1.6 Build check: `pnpm build` with a populated `.env.local`, then `grep` over `dist/` finds no key | S8 | inline | commit: 91b6710
 
 ### Phase 2: Spikes and decisions
 
