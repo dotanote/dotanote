@@ -202,3 +202,5 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
   - Delivery: the spike commit (bc0be18) is throwaway evidence, not product code; review slices are Phase 1 (91b6710), Phase 3, then Phase 5.
 
 - **L17** (user, verbatim): "Sí, Docker Search es mío. Levantar el Docker está levantado. Revocar la API de Google está revocada." — 1.1 done by the user; `docs/research/` belongs to the user and stays out of feature commits.
+
+- **L18** (evidence, user's manual 2.5 run, 2026-10-31): shortcut registered and toggled, mic recorded at 48 kHz, model loaded in 11.3 s (4 threads), transcription finished; the paste failed with `osascript is not allowed to send keystrokes (1002)` because Accessibility was not granted (macOS attributes the request to the terminal that launched Electron). The spike drops the text when the paste fails. For 5.5/5.6: check `systemPreferences.isTrustedAccessibilityClient(true)` at startup and guide the user; if the paste fails, still save to history and leave the text on the clipboard (S5).
