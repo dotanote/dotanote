@@ -384,14 +384,13 @@ export default function App() {
             if (!orchestrator) throw new Error('Orchestrator no inicializado.');
             const dictPrompt = formatDictionaryPrompt(dictionary);
             const enhancedLangPrompt = dictPrompt
-              ? `${dictPrompt}\n\n${currentLang.geminiPrompt === 'auto'
-                  ? 'Detect the spoken language and respond in that language.'
-                  : `Transcribe in ${currentLang.geminiPrompt}.`}`
+              ? `${dictPrompt}\n\n${
+                  currentLang.geminiPrompt === 'auto'
+                    ? 'Detect the spoken language and respond in that language.'
+                    : `Transcribe in ${currentLang.geminiPrompt}.`
+                }`
               : currentLang.geminiPrompt;
-            const { text, metadata } = await orchestrator.transcribe(
-              audioBlob,
-              enhancedLangPrompt
-            );
+            const { text, metadata } = await orchestrator.transcribe(audioBlob, enhancedLangPrompt);
             if (text.trim()) {
               addResult(text, metadata);
             } else {
@@ -596,9 +595,11 @@ export default function App() {
       const currentLang = LANGUAGES[langIndex];
       const dictPrompt = formatDictionaryPrompt(dictionary);
       const enhancedLangPrompt = dictPrompt
-        ? `${dictPrompt}\n\n${currentLang.geminiPrompt === 'auto'
-            ? 'Detect the spoken language and respond in that language.'
-            : `Transcribe in ${currentLang.geminiPrompt}.`}`
+        ? `${dictPrompt}\n\n${
+            currentLang.geminiPrompt === 'auto'
+              ? 'Detect the spoken language and respond in that language.'
+              : `Transcribe in ${currentLang.geminiPrompt}.`
+          }`
         : currentLang.geminiPrompt;
       const { text, metadata } = await orchestrator.transcribe(file, enhancedLangPrompt);
       if (text.trim()) {

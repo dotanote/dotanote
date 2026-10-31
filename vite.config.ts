@@ -2,9 +2,9 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import { defineConfig } from 'vite';
 
-export default defineConfig(({mode}) => {
+export default defineConfig(({ mode }) => {
   if (mode === 'test') {
     // Simulate a machine that still exports bundled API keys. The app must
     // ignore them and use only the keys entered in Settings (task 1.5 / S8).

@@ -57,7 +57,12 @@ export function Sidebar({ isOpen, setIsOpen, onNavigate, aiConfig }: SidebarProp
           isOpen={isOpen}
           onClick={() => onNavigate('home')}
         />
-        <NavItem icon={<Book size={18} />} label="Dictionary" isOpen={isOpen} onClick={() => onNavigate('dictionary')} />
+        <NavItem
+          icon={<Book size={18} />}
+          label="Dictionary"
+          isOpen={isOpen}
+          onClick={() => onNavigate('dictionary')}
+        />
       </nav>
 
       <div className={cn('space-y-2 border-t border-white/5', isOpen ? 'p-4' : 'p-2')}>
