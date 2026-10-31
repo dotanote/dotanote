@@ -91,7 +91,7 @@ async function requestMicrophoneAccess() {
   const statusAfter = systemPreferences.getMediaAccessStatus('microphone');
   console.log(
     `PERMISSIONS microphone_before=${statusBefore} microphone_granted=${granted} ` +
-      `microphone_status=${statusAfter}`,
+      `microphone_status=${statusAfter}`
   );
 
   if (!granted) {
@@ -160,9 +160,7 @@ function configurePermissions() {
       // Microphone only: a request that also asks for the camera is denied.
       const mediaTypes = details?.mediaTypes ?? [];
       const audioOnly = mediaTypes.length > 0 && mediaTypes.every((type) => type === 'audio');
-      callback(
-        permission === 'media' && audioOnly && isTrustedUrl(webContents?.getURL?.() ?? '')
-      );
+      callback(permission === 'media' && audioOnly && isTrustedUrl(webContents?.getURL?.() ?? ''));
     }
   );
 }
@@ -251,11 +249,10 @@ async function ensureDevServer() {
 
   const port = parseDevServerPort();
   let devServerError = null;
-  devServerProcess = spawn(
-    process.execPath,
-    [viteBin, '--port', port, '--strictPort'],
-    { cwd: PROJECT_ROOT, stdio: 'inherit' }
-  );
+  devServerProcess = spawn(process.execPath, [viteBin, '--port', port, '--strictPort'], {
+    cwd: PROJECT_ROOT,
+    stdio: 'inherit',
+  });
   devServerProcess.on('error', (error) => {
     devServerError = error;
     console.error('DEV_SERVER_FAILED', error?.message ?? error);
