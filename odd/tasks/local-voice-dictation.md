@@ -58,7 +58,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 ### Phase 4: Local engine on the web (after Phase 9, L13)
 
-- [ ] 4.1 16 kHz mono resampler in `src/lib/audio.ts` with unit tests | S1 | inline | commit: —
+- [x] 4.1 16 kHz mono resampler in `src/lib/audio.ts` with unit tests | S1 | inline | commit: 5558fc0
 - [ ] 4.2 `WebParakeetEngine` in a Web Worker with model status and progress (runtime per D3) | S1, S6 | inline | commit: —
 - [ ] 4.3 Model download and browser caching | S1, S2 | inline | commit: —
 - [ ] 4.4 Local engine as default; cloud transcription opt-in in Settings | S1, S2, S7 | inline | commit: —
@@ -69,9 +69,9 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 ### Phase 5: Desktop app — macOS Intel
 
-- [ ] 5.1 Electron shell loading the existing React UI (dev + production builds) | S3 | inline | commit: —
-- [ ] 5.2 `DesktopParakeetEngine`: IPC to the main process running `sherpa-onnx-node` | S1, S3 | inline | commit: —
-- [ ] 5.3 Model download to the app data folder with progress | S1, S13 | inline | commit: —
+- [x] 5.1 Electron shell loading the existing React UI (dev + production builds) | S3 | inline | commit: d53baaf
+- [x] 5.2 `DesktopParakeetEngine`: IPC to the main process running `sherpa-onnx-node` | S1, S3 | inline | commit: 9b3aaa9
+- [ ] 5.3 Model download to the app data folder with progress | S1, S13; built and verified, waiting for the first real 487 MB download | inline | commit: e7f2aec, 126b2d3, f6bafa2
 - [ ] 5.4 Global hotkey (toggle) that works while other apps are focused; configurable | S4 | inline | commit: —
 - [ ] 5.5 Insert transcribed text at the cursor of the focused app (D5); also save to history and keep clipboard behavior | S4, S5 | inline | commit: —
 - [ ] 5.6 macOS permission onboarding (Microphone, Accessibility) | S3, S4 | inline | commit: —
@@ -211,3 +211,5 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L20** (user, verbatim): "Clarifiquemos si es necesario, en esta etapa, poner una pequeña frase que avise cuando el modelo esté cargado. Por ejemplo: primero "waiting", de modo "charging", y después "status correct" o something like that. Pero tú sabes las palabras. Yo solamente estoy dando convenciones, que me den a entender que el modelo ya está listo." — Decision: in scope of 5.3; English UI copy as in S13 ("Loading", not "charging"), shown in the existing status area without layout changes (S9).
 
 - **L21** (user, verbatim): "en vez de cargar con una barra, cargara con una espiral que girara rápidamente y que tenga la menor cantidad de animación posible para que veamos que está cargando el modelo. Que demuestre que está corriendo rápido el proceso interno, pero que no nos muestre del principio hasta el fin, que es lo que nos da una barra." — "la descarga se daría cuando se baje la aplicación, no cuando se abra la aplicación. Cuando ya se tiene la aplicación la descarga no existe." — "Me parece muy bueno el spinner". Decision: no progress bar. A small spinner (one ~14 px ring, about one turn per second, Tailwind `animate-spin`; a softly pulsing dot under macOS Reduce Motion) next to the status text; `Model ready` shows a static dot and fades out. Loading has no measurable progress, so it never shows a percentage. The download happens once, as part of the first launch setup; it keeps its real percentage as text next to the spinner. Whether the installer bundles the model instead is decided in 5.8.
+
+- **L22** (evidence, Phase 5 slice 5558fc0..0b7ba11): independent verification passed with no blocking findings — 122 tests, type-check clean, lint 0 errors (147 pre-existing warnings, none in new files), web build with relative assets, no keys in `dist/`, headless smoke through the production main-process code transcribes `es.wav`. Hardening applied before commit: exact-origin/exact-file `isTrustedUrl` and microphone-only media permission. Not yet run: the first real 487 MB download (the model came from `DOTANOTE_MODEL_DIR`) and an in-window recording; 5.3 stays open until the user runs it. Known follow-ups (non-blocking): no CSP meta, size-only model verification, IPC sender not checked, `extracting`/`missing` status copy untested. `pnpm-workspace.yaml` gained `minimumReleaseAgeExclude: electron@45.2.1`. Delivery: review slices are 5558fc0 (audio), e7f2aec + 126b2d3 (model), d53baaf (shell), 9b3aaa9 (engine), f6bafa2 (status UI), 0b7ba11 (docs).
