@@ -1,19 +1,22 @@
 # Feature: local-voice-dictation
 
-On-device speech-to-text (Parakeet TDT 0.6B v3 + sherpa-onnx) for web, then desktop (macOS Intel + Windows, then Apple Silicon), with dictation into the focused field of any app.
+On-device speech-to-text (Parakeet TDT 0.6B v3 + sherpa-onnx), first as a desktop app on one computer (macOS Intel), then a recruiter demo, the local engine on the web, Windows and Apple Silicon, with dictation into the focused field of any app.
+Execution order (L13): Phase 0 → 1 → 2 → 3 → 5 → 9 → 4 → 8 → 6 → 7.
 Source of truth for this feature. OpenProject mirrors it via `node tools/openproject/sync.mjs`. Read until `## Log`.
 
 ## Specs
 
 - **S1** Local model: "Reemplazar los modelos externos de voz a texto por un modelo que corra completamente en el dispositivo" — "Modelo: NVIDIA Parakeet TDT 0.6B v3 (cuantizado int8, exportado a ONNX)." — "Motor de ejecución: sherpa-onnx, con versiones para escritorio, Android, iOS y web." — "Licencia: CC-BY-4.0 para el modelo (se puede usar comercialmente si se cita a NVIDIA) y Apache-2.0 para sherpa-onnx."
 - **S2** Gains: "Privacidad: la voz y los datos no salen del dispositivo." — "Costo cero por uso: no hay API keys ni suscripciones." — "Funciona sin conexión."
-- **S3** Platforms: "La app debe servir primero para Windows, navegador y Mac (idealmente para Mac con Intel, que es el que yo tengo; después podemos hacer la integración para chip M). Podemos terminar de desarrollar todo en la web y luego hacer las integraciones a Windows y Mac."
+- **S3** Platforms: "La app debe servir primero para Windows, navegador y Mac (idealmente para Mac con Intel, que es el que yo tengo; después podemos hacer la integración para chip M). Podemos terminar de desarrollar todo en la web y luego hacer las integraciones a Windows y Mac." — Revised (L12): "No sé si deberíamos cambiar el plan: concentrarnos primero en que funcione en un ordenador y luego escalarla a los demás." — "Me parece perfecto, vamos para adelante con este último plan."
 - **S4** Dictation to cursor: "cuando la app esté abierta, la persona pueda apretar una tecla, hablar, y que el texto vaya directamente al campo donde esté puesto el cursor."
 - **S5** Keep: "Lo que me gusta de lo que tenemos ahorita es el registro y que podemos usar el portapapeles para copiar cosas que se dijeron antes."
 - **S6** Web model question: "No sé si podamos correr el modelo directo en la web para que funcione de una vez cuando alguien lo use ahí."
 - **S7** Extra AI: "Para todas las funciones extra de IA (como el magic message y lo demás) creo que se va a necesitar una API."
 - **S8** Keys: "Actualmente hay APIs expuestas: vamos a eliminarlas para que no queden filtradas en el código. Dejé una de Google visible para hacer pruebas cuando hice esto para mis profesores en el bootcamp, y es importante que ya no quede expuesta; cada vez que vaya a meter una API, la coloco yo mismo."
 - **S9** Non-goals: "El usuario no tiene que llenar bases de datos desde la app, eso es parte de su trabajo." — "no tenemos que hacer los botones más grandes; ahorita me parece que todo está funcional. Primero enfoquémonos en que se pueda integrar bien con Mac, Windows y la web."
+- **S11** Demo: "Actualmente tengo un dominio para este proyecto y me gustaría tener una demo para mostrársela a cualquier reclutador y decir: "Mira, esta es la app, funciona así". Tal vez la pueda abrir en un video."
+- **S12** Keep the app: "Me da un poco de temor cambiar todo lo que hemos hecho hasta ahora y cambiar el enfoque, porque ya no tendría la app armada" — "me da temor pensar en el mantenimiento."
 - **S10** Tracking: "crear un openproyect para hacer el tracking de como está la app ahora y cuales son los siguientes pasos a seguir" — "Quiero poder presentarlo paso a paso para cuando alguun reclutador me lo pida" — "prefiero tener el ODD + openproyect"
 
 ## Tasks
@@ -39,10 +42,10 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 ### Phase 2: Spikes and decisions
 
 - [x] 2.1 Record the exact Mac Intel model, CPU and RAM: Intel Core i7-9750H, 16 GB RAM | S3 | inline | commit: —
-- [ ] 2.2 S1 spike — Parakeet in the browser on the Mac Intel: `parakeet.js` vs sherpa-onnx WASM (size, load time, memory, 30 s Spanish clip) | S1, S6 | spike | commit: —
-- [ ] 2.3 S2 spike — `sherpa-onnx-node` on macOS Intel and Windows x64 (load time, real-time factor, memory) | S1, S3 | spike | commit: —
+- [ ] 2.2 S1 spike — Parakeet in the browser on the Mac Intel: `parakeet.js` vs sherpa-onnx WASM (size, load time, memory, 30 s Spanish clip); deferred to Phase 4 (L13) | S1, S6 | spike | commit: —
+- [ ] 2.3 S2 spike — `sherpa-onnx-node` on macOS Intel (load time, real-time factor, memory); Windows moves to 8.1 | S1, S3 | spike | commit: —
 - [ ] 2.4 S3 spike — Hotword support for this model in sherpa-onnx (dictionary) | S1 | spike | commit: —
-- [ ] 2.5 S4 spike — Electron prototype: global hotkey → record → paste into TextEdit/Notepad and a browser form | S4 | spike | commit: —
+- [ ] 2.5 S4 spike — Electron prototype on macOS: global hotkey → record → paste into TextEdit and a browser form | S4 | spike | commit: —
 - [ ] 2.6 Close decisions D3–D7 in the Log | S1, S3, S4 | inline | commit: —
 
 ### Phase 3: Split transcription from enhancement
@@ -52,7 +55,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [ ] 3.3 Update `AIOrchestrator` (behavior unchanged) and `src/test/orchestrator.test.ts` | S1, S7 | inline | commit: —
 - [ ] 3.4 Document the new transcription priority (local first, cloud opt-in) in README | S1 | inline | commit: —
 
-### Phase 4: Local engine on the web
+### Phase 4: Local engine on the web (after Phase 9, L13)
 
 - [ ] 4.1 16 kHz mono resampler in `src/lib/audio.ts` with unit tests | S1 | inline | commit: —
 - [ ] 4.2 `WebParakeetEngine` in a Web Worker with model status and progress (runtime per D3) | S1, S6 | inline | commit: —
@@ -63,7 +66,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [ ] 4.7 Remove or relabel the Web Speech mode; fix the "Switch to Local mode" toast | S1, S2 | inline | commit: —
 - [ ] 4.8 NVIDIA Parakeet CC-BY-4.0 attribution in Settings | S1 | inline | commit: —
 
-### Phase 5: Desktop app — macOS Intel + Windows
+### Phase 5: Desktop app — macOS Intel
 
 - [ ] 5.1 Electron shell loading the existing React UI (dev + production builds) | S3 | inline | commit: —
 - [ ] 5.2 `DesktopParakeetEngine`: IPC to the main process running `sherpa-onnx-node` | S1, S3 | inline | commit: —
@@ -72,7 +75,20 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [ ] 5.5 Insert transcribed text at the cursor of the focused app (D5); also save to history and keep clipboard behavior | S4, S5 | inline | commit: —
 - [ ] 5.6 macOS permission onboarding (Microphone, Accessibility) | S3, S4 | inline | commit: —
 - [ ] 5.7 Store user API keys with `safeStorage` | S8 | inline | commit: —
-- [ ] 5.8 Packaging: macOS x64 `.dmg`, Windows x64 installer | S3 | inline | commit: —
+- [ ] 5.8 Packaging: macOS x64 `.dmg` (Windows installer moves to 8.3) | S3 | inline | commit: —
+
+### Phase 9: Recruiter demo
+
+- [ ] 9.1 Record a short video: hotkey → speak → text appears in another app (TextEdit, browser form) | S11 | user | commit: —
+- [ ] 9.2 Demo page on the project domain: the video, plus the web app in cloud mode (visitor's own keys) | S11, S8 | inline | commit: —
+- [ ] 9.3 User action: choose the static host for the domain and point DNS to it | S11 | user | commit: —
+
+### Phase 8: Desktop app — Windows
+
+- [ ] 8.1 Spike — `sherpa-onnx-node` on Windows x64 (load time, real-time factor, memory) | S1, S3 | spike | commit: —
+- [ ] 8.2 Windows paste (Ctrl+V) and global hotkey; document the UIPI limit (no paste into apps run as administrator) | S3, S4 | inline | commit: —
+- [ ] 8.3 Packaging: Windows x64 installer | S3 | inline | commit: —
+- [ ] 8.4 Smoke test on a Windows PC | S3 | user | commit: —
 
 ### Phase 6: Desktop app — macOS Apple Silicon
 
@@ -165,3 +181,9 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L10** (decision): this ODD document replaces `openspec/changes/local-voice-dictation/` (removed; its proposal/design content is condensed in L2, L4, L5). Archived OpenSpec changes stay as project history. Per task: code + checkbox + commit sha in this file, task id in the commit message, then sync OpenProject.
 
 - **L11** (user, verbatim): "saca la necesidad de hacer sdd de nuestrasrules" — scope chosen: "Solo en este repo". Done: `openspec/config.yaml` (SDD phase config from `sdd-init`) removed; `openspec/specs/` and `openspec/changes/archive/` kept as history. No other SDD rule exists in the repo.
+
+- **L12** (user, verbatim): "Actualmente tengo un dominio para este proyecto y me gustaría tener una demo para mostrársela a cualquier reclutador y decir: "Mira, esta es la app, funciona así". Tal vez la pueda abrir en un video. Me da un poco de temor cambiar todo lo que hemos hecho hasta ahora y cambiar el enfoque, porque ya no tendría la app armada, y no sé si quiero eso. Segundo, me da temor pensar en el mantenimiento. Lo mejor sería sacarla para las Mac actuales (Mac con chip M o M5), las Mac Intel, Windows, etcétera, pero me parece que ya es una escala grandísima. No sé si deberíamos cambiar el plan: concentrarnos primero en que funcione en un ordenador y luego escalarla a los demás."
+
+- **L13** (decision, replaces D1): one computer first. Order: Phase 1 keys → Phase 2 desktop spikes on the Mac Intel (2.3, 2.4, 2.5) → Phase 3 split → Phase 5 desktop macOS Intel → Phase 9 recruiter demo → Phase 4 local engine on the web → Phase 8 Windows → Phase 6 Apple Silicon → Phase 7 hardening. Nothing is deleted: Electron loads the same React UI (S12), and the web app keeps running on the domain in cloud mode. After Phase 1 the web app cannot transcribe without the visitor's own key, so the demo is a video (9.1) until Phase 4 ships the local engine on the web. Spike 2.2 moves with Phase 4; Windows work moves from 2.3 and 5.8 to Phase 8.
+
+- **L14** (user, verbatim): "Me parece perfecto, vamos para adelante con este último plan. Modifica el ODD y luego comienza a gestionar el cambio en el código. Tienes que delegar a toda la gente que necesites y avísame si necesitas algo de mí, también si hay que instalar cosas en mi ordenador como Xcode o algo así."
