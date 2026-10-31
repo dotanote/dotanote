@@ -18,7 +18,7 @@ _Screenshots use sample transcription history and vocabulary for demonstration._
 ### Transcription
 
 - **Cloud transcription** — Whisper via Groq or audio transcription with Gemini. Requires your own provider key; no key ships with the app.
-- **On-device transcription** — planned (Parakeet via sherpa-onnx), desktop app first. Not available yet.
+- **On-device transcription** — Parakeet TDT 0.6B v3 (int8) through `sherpa-onnx-node` in the Electron desktop app. The model runs on the machine, so the audio never leaves it. The web build still uses the cloud engines.
 - **Browser speech recognition** — uses the Web Speech API where supported. This does not guarantee on-device or offline processing.
 - **Recording controls** — floating panel with an audio visualizer and language selection.
 - **Languages** — English, Spanish, French, Portuguese, and automatic language detection for cloud transcription.
@@ -90,6 +90,7 @@ _Screenshots use sample transcription history and vocabulary for demonstration._
 - Node.js and pnpm
 - A supported browser with microphone access for recording
 - An API key for at least one cloud provider to use cloud transcription or text enhancement
+- For the desktop app: macOS with about 1 GB of free disk space for the local model
 
 ### Setup
 
@@ -106,18 +107,59 @@ To use cloud providers, enter your keys in **Settings → AI Providers** and tur
 
 Cloud providers receive the audio or text submitted to them.
 
+### Desktop app (macOS)
+
+The desktop app is the same React UI inside Electron, with the local Parakeet model running in the main process. Packaging is not done yet, so it runs from the repository.
+
+```bash
+pnpm install
+pnpm desktop:dev   # Vite dev server + Electron (hot reload)
+pnpm desktop       # production: vite build, then Electron loads dist/ from disk
+```
+
+On the first run the app downloads the model (about 487 MB) into the Electron userData folder. The status area above the recording button shows a small spinner (a pulsing dot when the system asks for reduced motion) and the state:
+
+| State                       | Message                           | Indicator  |
+| --------------------------- | --------------------------------- | ---------- |
+| First run, downloading      | `Downloading model… N%`           | Spinner    |
+| Every start, loading        | `Loading model…`                  | Spinner    |
+| Ready                       | `Model ready` (fades out)         | Static dot |
+| Failed, with a cloud key    | `Model unavailable — using cloud` | None       |
+| Failed, without a cloud key | `Model unavailable`               | None       |
+
+While the model is loading, a recording goes to the cloud engines if a key is configured; otherwise the app says `Model still loading — try again in a few seconds`.
+
+macOS asks for the Microphone permission on the first start. Without it the system records silence instead of failing, so the app tells you when the permission is missing.
+
+Useful environment variables:
+
+| Variable                  | Purpose                                                                      |
+| ------------------------- | ---------------------------------------------------------------------------- |
+| `DOTANOTE_MODEL_DIR`      | Use an already downloaded model folder instead of the userData folder.       |
+| `DOTANOTE_DEV_SERVER_URL` | Dev server URL used by `pnpm desktop:dev` (default `http://127.0.0.1:3000`). |
+
+Headless check of the real transcription path (no window, no GUI needed):
+
+```bash
+DOTANOTE_MODEL_DIR=/path/to/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 \
+  pnpm desktop:smoke /path/to/test_wavs/es.wav
+```
+
 ### Available Scripts
 
-| Command           | Description              |
-| ----------------- | ------------------------ |
-| `pnpm dev`        | Start development server |
-| `pnpm build`      | Build the app            |
-| `pnpm preview`    | Preview the built app    |
-| `pnpm test`       | Run tests                |
-| `pnpm test:watch` | Run tests in watch mode  |
-| `pnpm lint`       | Run ESLint               |
-| `pnpm format`     | Format source files      |
-| `pnpm type-check` | Check TypeScript types   |
+| Command              | Description                      |
+| -------------------- | -------------------------------- |
+| `pnpm dev`           | Start development server         |
+| `pnpm build`         | Build the app                    |
+| `pnpm preview`       | Preview the built app            |
+| `pnpm desktop`       | Build and start the Electron app |
+| `pnpm desktop:dev`   | Start the Electron app with HMR  |
+| `pnpm desktop:smoke` | Headless transcription check     |
+| `pnpm test`          | Run tests                        |
+| `pnpm test:watch`    | Run tests in watch mode          |
+| `pnpm lint`          | Run ESLint                       |
+| `pnpm format`        | Format source files              |
+| `pnpm type-check`    | Check TypeScript types           |
 
 ---
 
@@ -144,6 +186,13 @@ pnpm type-check
 ## Project Structure
 
 ```text
+electron/
+├── main.cjs               # Electron main process: window, IPC, model lifecycle
+├── preload.cjs            # Minimal contextBridge (window.dotanoteDesktop)
+├── recognizer.cjs         # sherpa-onnx recognizer (one instance, 4 threads)
+├── model-files.cjs        # Model paths, verification, download progress
+└── model-download.cjs     # Archive download and extraction
+
 src/
 ├── App.tsx                # App state and UI coordination
 ├── main.tsx               # Entry point
@@ -152,8 +201,9 @@ src/
 ├── services/
 │   ├── AIOrchestrator.ts  # Provider selection and sequential fallback
 │   ├── transcription.ts  # Browser speech recognition wrapper
+│   ├── engines/           # On-device engine and desktop bridge
 │   └── providers/         # Provider integrations
-├── lib/                   # History, settings, dictionary, and format helpers
+├── lib/                   # History, settings, dictionary, format and audio helpers
 └── test/                  # Tests and test setup
 ```
 
@@ -163,15 +213,18 @@ src/
 
 `App.tsx` manages application state and coordinates recording, transcription, and text enhancement. Provider integrations implement two separate contracts:
 
-- **`TranscriptionEngine`** — voice → text. `transcribe(audioBlob, languagePrompt)` returns the text plus the model metadata. The input is an audio `Blob` and the language/dictionary prompt, so every engine — cloud or on-device — is called the same way. Groq (Whisper) and Gemini implement it.
+- **`TranscriptionEngine`** — voice → text. `transcribe(audioBlob, languagePrompt)` returns the text plus the model metadata. The input is an audio `Blob` and the language/dictionary prompt, so every engine — cloud or on-device — is called the same way. Groq (Whisper), Gemini and `DesktopParakeetEngine` implement it.
 - **`EnhancementProvider`** — text → text. `enhance(text, customPrompt)` rewrites a transcript (Magic Format). Anthropic, Qwen, Gemini, Groq, and OpenRouter implement it.
 
 `AIOrchestrator` keeps one list per contract and builds them from the keys entered in Settings. Their order is defined in its constructor:
 
-- **Transcription:** Groq → Gemini.
+- **Transcription (desktop):** Parakeet (local) → Groq → Gemini.
+- **Transcription (web):** Groq → Gemini.
 - **Enhancement:** Anthropic → Qwen → Gemini → Groq → OpenRouter.
 
-The on-device engine (Parakeet via sherpa-onnx) is **planned, not available yet**: it will implement `TranscriptionEngine` and be tried first, desktop app first — see the plan in `odd/tasks/local-voice-dictation.md`. Until it ships, cloud transcription needs your own key, entered in **Settings → AI Providers** with Custom API mode on; no key is bundled with the app.
+The on-device engine only exists in the desktop build: `DesktopParakeetEngine` decodes the recording in the renderer, downmixes and resamples it to 16 kHz mono (`src/lib/audio.ts`) and sends the samples to the Electron main process over IPC. The main process keeps one `sherpa-onnx` recognizer in memory, so the audio never leaves the machine. When the model is not ready yet, the orchestrator falls back to the cloud engines; the web build keeps its current behaviour. See the plan in `odd/tasks/local-voice-dictation.md`.
+
+The Electron window runs with `contextIsolation: true`, `nodeIntegration: false` and `sandbox: true`. The renderer only reaches the main process through the small `window.dotanoteDesktop` bridge (transcribe, model status, download, notices).
 
 For each request, it tries providers in sequence and returns the first successful response. If all configured providers fail, it throws the last error. If none are configured, it reports that no providers are available. This is sequential fallback, not a circuit breaker.
 
