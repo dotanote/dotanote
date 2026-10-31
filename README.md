@@ -19,7 +19,6 @@ _Screenshots use sample transcription history and vocabulary for demonstration._
 
 - **Cloud transcription** — Whisper via Groq or audio transcription with Gemini. Requires your own provider key; no key ships with the app.
 - **On-device transcription** — Parakeet TDT 0.6B v3 (int8) through `sherpa-onnx-node` in the Electron desktop app. The model runs on the machine, so the audio never leaves it. The web build still uses the cloud engines.
-- **Browser speech recognition** — uses the Web Speech API where supported. This does not guarantee on-device or offline processing.
 - **Recording controls** — floating panel with an audio visualizer and language selection.
 - **Languages** — English, Spanish, French, Portuguese, and automatic language detection for cloud transcription.
 
@@ -32,7 +31,7 @@ _Screenshots use sample transcription history and vocabulary for demonstration._
 ### Audio Settings
 
 - **Microphone options** — request noise suppression and automatic gain control through browser audio constraints. Support depends on the browser and device.
-- **Device selection** — microphone and speaker selection controls in settings.
+- **Device selection** — choose the microphone in settings. The speaker selector is stored but not applied yet.
 - **Audio visualizer** — displays audio levels while recording.
 
 ### AI Providers
@@ -45,13 +44,17 @@ _Screenshots use sample transcription history and vocabulary for demonstration._
 
 ### Keyboard Shortcuts
 
-| Shortcut       | Action                       |
-| -------------- | ---------------------------- |
-| `Ctrl + Space` | Toggle recording             |
-| `Cmd/Ctrl + J` | Toggle sidebar               |
-| `Cmd/Ctrl + L` | Toggle stats dashboard       |
-| `Cmd/Ctrl + K` | Focus mode (hide all panels) |
-| `Alt + Z`      | Push-to-talk                 |
+| Shortcut                                | Action                                  |
+| --------------------------------------- | --------------------------------------- |
+| `Ctrl + Space`                          | Toggle recording                        |
+| `Cmd + Z` (macOS) / `Alt + Z` (others)  | Push-to-talk (hold to record)           |
+| `Cmd/Ctrl + J`                          | Toggle sidebar                          |
+| `Cmd/Ctrl + L`                          | Toggle stats dashboard                  |
+| `Cmd/Ctrl + K`                          | Focus mode (hide all panels)            |
+| `Cmd/Ctrl + P` or `Cmd/Ctrl + ,`        | Open or close General settings          |
+| `Cmd/Ctrl + N`                          | Open or close Magic Formats settings    |
+
+Shortcuts work while the dotanote window is focused.
 
 ---
 
@@ -94,8 +97,10 @@ _Screenshots use sample transcription history and vocabulary for demonstration._
 
 ### Setup
 
+The repository is private; access is granted by invitation.
+
 ```bash
-git clone https://github.com/Sebastianlopez-dev/dotanote.git
+git clone https://github.com/dotanote/dotanote.git
 cd dotanote
 pnpm install
 pnpm dev
@@ -165,7 +170,7 @@ DOTANOTE_MODEL_DIR=/path/to/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 \
 
 ## Testing
 
-Tests live in `src/test/` and use Vitest, Testing Library, and jsdom. They cover error-boundary recovery, settings persistence, transcription history, format selection, and provider fallback.
+Tests live in `src/test/` and use Vitest, Testing Library, and jsdom. They cover error-boundary recovery, settings persistence, transcription history, format selection, provider fallback, audio resampling, the on-device engine and its routing, model status copy, and model file checks.
 
 ```bash
 # Run tests
@@ -186,10 +191,16 @@ pnpm type-check
 ## Project Structure
 
 ```text
+odd/tasks/                 # Feature plans: specs, tasks, decision log (source of truth)
+tools/openproject/         # Sync of the ODD plans into OpenProject
+spikes/desktop-macos/      # Throwaway spike: measurements and the first Electron prototype
+docs/screenshots/          # README images
+
 electron/
 ├── main.cjs               # Electron main process: window, IPC, model lifecycle
 ├── preload.cjs            # Minimal contextBridge (window.dotanoteDesktop)
 ├── recognizer.cjs         # sherpa-onnx recognizer (one instance, 4 threads)
+├── model-service.cjs      # Model lifecycle: verify, download, load, status
 ├── model-files.cjs        # Model paths, verification, download progress
 └── model-download.cjs     # Archive download and extraction
 
@@ -200,7 +211,7 @@ src/
 ├── components/            # Recording, transcription, settings, and other UI
 ├── services/
 │   ├── AIOrchestrator.ts  # Provider selection and sequential fallback
-│   ├── transcription.ts  # Browser speech recognition wrapper
+│   ├── transcription.ts   # Web Speech API wrapper (not reachable from the UI)
 │   ├── engines/           # On-device engine and desktop bridge
 │   └── providers/         # Provider integrations
 ├── lib/                   # History, settings, dictionary, format and audio helpers
@@ -228,10 +239,12 @@ The Electron window runs with `contextIsolation: true`, `nodeIntegration: false`
 
 For each request, it tries providers in sequence and returns the first successful response. If all configured providers fail, it throws the last error. If none are configured, it reports that no providers are available. This is sequential fallback, not a circuit breaker.
 
-Browser speech recognition uses a separate `LocalTranscriber` wrapper around the Web Speech API. Despite the class name, processing is not guaranteed to happen locally.
+`src/services/transcription.ts` still contains a `LocalTranscriber` wrapper around the Web Speech API. The UI never switches to it, so it is not available; it will be removed or relabeled (task 4.7). Despite the class name, the Web Speech API is not guaranteed to run locally.
 
 ---
 
 ## License
 
-MIT
+Copyright © Sebastian Lopez. All rights reserved. The source is shared by invitation for review only; no license to use, copy, modify, or distribute it is granted.
+
+The on-device model is NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0); `sherpa-onnx` is Apache-2.0.
