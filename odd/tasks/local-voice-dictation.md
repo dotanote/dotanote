@@ -43,9 +43,9 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 - [x] 2.1 Record the exact Mac Intel model, CPU and RAM: Intel Core i7-9750H, 16 GB RAM | S3 | inline | commit: —
 - [ ] 2.2 S1 spike — Parakeet in the browser on the Mac Intel: `parakeet.js` vs sherpa-onnx WASM (size, load time, memory, 30 s Spanish clip); deferred to Phase 4 (L13) | S1, S6 | spike | commit: —
-- [ ] 2.3 S2 spike — `sherpa-onnx-node` on macOS Intel (load time, real-time factor, memory); Windows moves to 8.1 | S1, S3 | spike | commit: —
-- [ ] 2.4 S3 spike — Hotword support for this model in sherpa-onnx (dictionary) | S1 | spike | commit: —
-- [ ] 2.5 S4 spike — Electron prototype on macOS: global hotkey → record → paste into TextEdit and a browser form | S4 | spike | commit: —
+- [x] 2.3 S2 spike — `sherpa-onnx-node` on macOS Intel (load time, real-time factor, memory); Windows moves to 8.1 | S1, S3 | spike | commit: bc0be18
+- [x] 2.4 S3 spike — Hotword support for this model in sherpa-onnx (dictionary) | S1 | spike | commit: bc0be18
+- [ ] 2.5 S4 spike — Electron prototype on macOS: global hotkey → record → paste into TextEdit and a browser form | S4; built and smoke-tested, waiting for the manual hotkey → paste test | spike | commit: bc0be18
 - [ ] 2.6 Close decisions D3–D7 in the Log | S1, S3, S4 | inline | commit: —
 
 ### Phase 3: Split transcription from enhancement
@@ -187,3 +187,16 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L13** (decision, replaces D1): one computer first. Order: Phase 1 keys → Phase 2 desktop spikes on the Mac Intel (2.3, 2.4, 2.5) → Phase 3 split → Phase 5 desktop macOS Intel → Phase 9 recruiter demo → Phase 4 local engine on the web → Phase 8 Windows → Phase 6 Apple Silicon → Phase 7 hardening. Nothing is deleted: Electron loads the same React UI (S12), and the web app keeps running on the domain in cloud mode. After Phase 1 the web app cannot transcribe without the visitor's own key, so the demo is a video (9.1) until Phase 4 ships the local engine on the web. Spike 2.2 moves with Phase 4; Windows work moves from 2.3 and 5.8 to Phase 8.
 
 - **L14** (user, verbatim): "Me parece perfecto, vamos para adelante con este último plan. Modifica el ODD y luego comienza a gestionar el cambio en el código. Tienes que delegar a toda la gente que necesites y avísame si necesitas algo de mí, también si hay que instalar cosas en mi ordenador como Xcode o algo así."
+
+- **L15** (evidence, spike bc0be18, `spikes/desktop-macos/README.md`; one run on the i7-9750H while other work ran, so treat speed as an upper bound):
+  - 2.3: sherpa-onnx-node 2.0.1, Parakeet v3 int8, 642 MiB on disk. Model load 9–13 s. 31.7 s Spanish clip: RTF 0.75 (1 thread), 0.62 (2), 0.49 (4), 0.50 (6); peak RSS about 1 GB. Transcript quality is good except product names ("Parakeet" → "para que Eti", "sherpa onnx" → "Serpa Ongs"). CPU has AVX2 but no AVX-512/VNNI; no fp32 export is published to compare.
+  - 2.4: hotwords work for this NeMo TDT model (`modified_beam_search` + `hotwordsFile` + BPE vocab); biasing "dotanote" also changed "Kubernetes" → "cubernetes".
+  - 2.5: the addon loads inside Electron 45.2.1 (needs `readWave(path, false)`: Electron rejects external buffers); `CommandOrControl+Shift+Space` registers; smoke mode transcribes a WAV. Hotkey → mic → paste needs the user's manual test (Microphone + Accessibility permissions). No Xcode or Homebrew needed.
+
+- **L16** (decisions after the spike):
+  - D4 Electron: confirmed for the desktop app.
+  - D5 paste via clipboard + System Events Cmd+V: kept; confirm with the 2.5 manual test. Only text clipboard content is restored.
+  - D6 toggle hotkey: kept.
+  - D7 dictionary: word replacement first; hotwords as an opt-in later, with regression checks.
+  - Speed: load the model once at app start and keep it in memory; use 4 threads. Re-measure on an idle machine during Phase 5.
+  - Delivery: the spike commit (bc0be18) is throwaway evidence, not product code; review slices are Phase 1 (91b6710), Phase 3, then Phase 5.
