@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
-import { AIProvider, ModelMetadata } from '../../types';
+import { TranscriptionEngine, EnhancementProvider, ModelMetadata } from '../../types';
 
-export class GeminiProvider implements AIProvider {
+export class GeminiProvider implements TranscriptionEngine, EnhancementProvider {
   name = 'Gemini';
   private ai: GoogleGenAI;
   private modelName = 'gemini-3-flash-preview';

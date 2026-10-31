@@ -17,7 +17,8 @@ _Screenshots use sample transcription history and vocabulary for demonstration._
 
 ### Transcription
 
-- **Cloud transcription** — Whisper via Groq or audio transcription with Gemini.
+- **Cloud transcription** — Whisper via Groq or audio transcription with Gemini. Requires your own provider key; no key ships with the app.
+- **On-device transcription** — planned (Parakeet via sherpa-onnx), desktop app first. Not available yet.
 - **Browser speech recognition** — uses the Web Speech API where supported. This does not guarantee on-device or offline processing.
 - **Recording controls** — floating panel with an audio visualizer and language selection.
 - **Languages** — English, Spanish, French, Portuguese, and automatic language detection for cloud transcription.
@@ -38,6 +39,7 @@ _Screenshots use sample transcription history and vocabulary for demonstration._
 
 - **Transcription** — Groq and Gemini integrations.
 - **Text enhancement** — Anthropic, Qwen, Gemini, Groq, and OpenRouter integrations.
+- **Separate contracts** — transcription and text enhancement are independent, so an on-device engine can be added for transcription without changing the cloud rewrite step.
 - **Sequential fallback** — tries the next configured provider when a request fails.
 - **Model attribution** — records the provider and model returned with a result; enhancement updates this information to the model used for rewriting.
 
@@ -159,12 +161,17 @@ src/
 
 ## Architecture
 
-`App.tsx` manages application state and coordinates recording, transcription, and text enhancement. Provider integrations share an `AIProvider` interface with `transcribe` and `enhance` methods.
+`App.tsx` manages application state and coordinates recording, transcription, and text enhancement. Provider integrations implement two separate contracts:
 
-`AIOrchestrator` builds separate provider lists for transcription and enhancement from the available keys. Their order is defined in its constructor:
+- **`TranscriptionEngine`** — voice → text. `transcribe(audioBlob, languagePrompt)` returns the text plus the model metadata. The input is an audio `Blob` and the language/dictionary prompt, so every engine — cloud or on-device — is called the same way. Groq (Whisper) and Gemini implement it.
+- **`EnhancementProvider`** — text → text. `enhance(text, customPrompt)` rewrites a transcript (Magic Format). Anthropic, Qwen, Gemini, Groq, and OpenRouter implement it.
+
+`AIOrchestrator` keeps one list per contract and builds them from the keys entered in Settings. Their order is defined in its constructor:
 
 - **Transcription:** Groq → Gemini.
 - **Enhancement:** Anthropic → Qwen → Gemini → Groq → OpenRouter.
+
+The on-device engine (Parakeet via sherpa-onnx) is **planned, not available yet**: it will implement `TranscriptionEngine` and be tried first, desktop app first — see the plan in `odd/tasks/local-voice-dictation.md`. Until it ships, cloud transcription needs your own key, entered in **Settings → AI Providers** with Custom API mode on; no key is bundled with the app.
 
 For each request, it tries providers in sequence and returns the first successful response. If all configured providers fail, it throws the last error. If none are configured, it reports that no providers are available. This is sequential fallback, not a circuit breaker.
 

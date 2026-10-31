@@ -1,6 +1,6 @@
-import { AIProvider, ModelMetadata } from '../../types';
+import { EnhancementProvider, ModelMetadata } from '../../types';
 
-export class AnthropicProvider implements AIProvider {
+export class AnthropicProvider implements EnhancementProvider {
   name = 'Anthropic';
   private apiKey: string;
   private modelName = 'claude-3-5-sonnet-latest';
@@ -10,12 +10,8 @@ export class AnthropicProvider implements AIProvider {
   }
 
   // Anthropic doesn't have a direct speech-to-text API like Groq/Whisper,
-  // so it won't be used for transcribing unless we use a third party.
-  // We'll focus on Enhancement.
-  async transcribe(): Promise<{ text: string; metadata: ModelMetadata }> {
-    throw new Error('Anthropic does not support direct transcription. Using as fallback/enhancer.');
-  }
-
+  // so it is enhancement-only: it is never registered as a transcription
+  // engine (task 3.2).
   async enhance(
     text: string,
     customPrompt?: string

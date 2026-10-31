@@ -1,4 +1,4 @@
-import { AIProvider, ModelMetadata, AIConfig } from '../types';
+import { TranscriptionEngine, EnhancementProvider, ModelMetadata, AIConfig } from '../types';
 import { GeminiProvider } from './providers/GeminiProvider';
 import { GroqProvider } from './providers/GroqProvider';
 import { AnthropicProvider } from './providers/AnthropicProvider';
@@ -6,20 +6,20 @@ import { OpenRouterProvider } from './providers/OpenRouterProvider';
 import { QwenProvider } from './providers/QwenProvider';
 
 export class AIOrchestrator {
-  private transcribeProviders: AIProvider[] = [];
-  private enhanceProviders: AIProvider[] = [];
+  private transcribeProviders: TranscriptionEngine[] = [];
+  private enhanceProviders: EnhancementProvider[] = [];
 
   constructor(
     config: AIConfig,
     factories?: {
-      createTranscribeProviders?: (config: AIConfig) => AIProvider[];
-      createEnhanceProviders?: (config: AIConfig) => AIProvider[];
+      createTranscribeProviders?: (config: AIConfig) => TranscriptionEngine[];
+      createEnhanceProviders?: (config: AIConfig) => EnhancementProvider[];
     }
   ) {
     if (factories?.createTranscribeProviders) {
       this.transcribeProviders = factories.createTranscribeProviders(config);
     } else {
-      // 1. Transcription Priority: Groq (Whisper) -> Gemini
+      // 1. Transcription Priority: local engine (planned, S1) -> Groq (Whisper) -> Gemini
       // Keys come only from Settings (custom mode). Nothing is read from the
       // environment, so no key can be bundled into the build (S8).
       const groqKey = config.useCustomKeys ? config.groqKey : undefined;
@@ -33,6 +33,8 @@ export class AIOrchestrator {
       this.enhanceProviders = factories.createEnhanceProviders(config);
     } else {
       // 2. Enhancement Priority: Claude -> Qwen -> Gemini -> Groq -> OpenRouter
+      // Enhancement always runs in the cloud (S7), even when a local
+      // transcription engine is available.
       const geminiKey = config.useCustomKeys ? config.geminiKey : undefined;
       const groqKey = config.useCustomKeys ? config.groqKey : undefined;
       const anthropicKey = config.useCustomKeys ? config.anthropicKey : undefined;

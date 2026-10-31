@@ -28,12 +28,31 @@ export interface ModelMetadata {
   providerName: string;
 }
 
-export interface AIProvider {
+/**
+ * Voice -> text.
+ *
+ * Every engine that turns a recording into text implements this contract:
+ * the cloud providers today, and later the on-device Parakeet engine (S1).
+ * The input stays an audio `Blob` plus the language/dictionary prompt so the
+ * same call sites work for every engine; a local engine decodes the blob
+ * itself.
+ */
+export interface TranscriptionEngine {
   name: string;
   transcribe(
     audioBlob: Blob,
     languagePrompt: string
   ): Promise<{ text: string; metadata: ModelMetadata }>;
+}
+
+/**
+ * Text -> text (Magic Format and other rewriting).
+ *
+ * These rewrites always run in the cloud (S7), so they have their own
+ * contract and are never used to transcribe audio.
+ */
+export interface EnhancementProvider {
+  name: string;
   enhance(text: string, customPrompt?: string): Promise<{ text: string; metadata: ModelMetadata }>;
 }
 

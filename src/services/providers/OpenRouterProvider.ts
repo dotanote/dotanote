@@ -1,6 +1,6 @@
-import { AIProvider, ModelMetadata } from '../../types';
+import { EnhancementProvider, ModelMetadata } from '../../types';
 
-export class OpenRouterProvider implements AIProvider {
+export class OpenRouterProvider implements EnhancementProvider {
   name = 'OpenRouter';
   private apiKey: string;
   private modelName: string;
@@ -10,10 +10,8 @@ export class OpenRouterProvider implements AIProvider {
     this.modelName = modelName;
   }
 
-  async transcribe(): Promise<{ text: string; metadata: ModelMetadata }> {
-    throw new Error('OpenRouter does not support direct audio transcription yet. Use Groq/Gemini.');
-  }
-
+  // OpenRouter routes chat models only, so this provider is enhancement-only
+  // (task 3.2).
   async enhance(
     text: string,
     customPrompt?: string

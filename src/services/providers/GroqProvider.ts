@@ -1,6 +1,6 @@
-import { AIProvider, ModelMetadata } from '../../types';
+import { TranscriptionEngine, EnhancementProvider, ModelMetadata } from '../../types';
 
-export class GroqProvider implements AIProvider {
+export class GroqProvider implements TranscriptionEngine, EnhancementProvider {
   name = 'Groq';
   private apiKey: string;
   private modelName = 'llama-3.3-70b-versatile'; // High quality for enhancement

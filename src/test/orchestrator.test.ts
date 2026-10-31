@@ -2,42 +2,94 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { AIOrchestrator } from '../services/AIOrchestrator';
-import { AIProvider, AIConfig } from '../types';
+import { TranscriptionEngine, EnhancementProvider, AIConfig } from '../types';
 import { GroqProvider } from '../services/providers/GroqProvider';
 import { GeminiProvider } from '../services/providers/GeminiProvider';
 import { AnthropicProvider } from '../services/providers/AnthropicProvider';
 import { QwenProvider } from '../services/providers/QwenProvider';
 import { OpenRouterProvider } from '../services/providers/OpenRouterProvider';
 
-function createMockProvider(
+function createMockEngine(
   name: string,
-  overrides?: Partial<AIProvider>
-): AIProvider {
+  overrides?: Partial<TranscriptionEngine>
+): TranscriptionEngine {
   return {
     name,
-    transcribe: vi
-      .fn()
-      .mockResolvedValue({
-        text: 'mocked',
-        metadata: { modelName: 'mock', providerName: name },
-      }),
-    enhance: vi
-      .fn()
-      .mockResolvedValue({
-        text: 'mocked',
-        metadata: { modelName: 'mock', providerName: name },
-      }),
+    transcribe: vi.fn().mockResolvedValue({
+      text: 'mocked',
+      metadata: { modelName: 'mock', providerName: name },
+    }),
     ...overrides,
   };
 }
 
-function getTranscribeProviders(orchestrator: AIOrchestrator): AIProvider[] {
+function createMockEnhancer(
+  name: string,
+  overrides?: Partial<EnhancementProvider>
+): EnhancementProvider {
+  return {
+    name,
+    enhance: vi.fn().mockResolvedValue({
+      text: 'mocked',
+      metadata: { modelName: 'mock', providerName: name },
+    }),
+    ...overrides,
+  };
+}
+
+function getTranscribeProviders(orchestrator: AIOrchestrator): TranscriptionEngine[] {
   return (orchestrator as any).transcribeProviders;
 }
 
-function getEnhanceProviders(orchestrator: AIOrchestrator): AIProvider[] {
+function getEnhanceProviders(orchestrator: AIOrchestrator): EnhancementProvider[] {
   return (orchestrator as any).enhanceProviders;
 }
+
+// The split contracts (task 3.1) are checked at runtime too: a provider that
+// only rewrites text must not carry a transcription method, and the
+// orchestrator must never register it for transcription.
+describe('Split provider contracts (task 3.1-3.3)', () => {
+  it('never registers enhancement-only providers for transcription', () => {
+    const orchestrator = new AIOrchestrator({
+      useCustomKeys: true,
+      anthropicKey: 'anthropic-key',
+      qwenKey: 'qwen-key',
+      geminiKey: 'gemini-key',
+      groqKey: 'groq-key',
+      openRouterKey: 'openrouter-key',
+    });
+    expect(getTranscribeProviders(orchestrator).map((provider) => provider.name)).toEqual([
+      'Groq',
+      'Gemini',
+    ]);
+    expect(getEnhanceProviders(orchestrator).map((provider) => provider.name)).toEqual([
+      'Anthropic',
+      'Qwen',
+      'Gemini',
+      'Groq',
+      'OpenRouter',
+    ]);
+  });
+
+  it('enhancement-only providers do not implement the transcription contract', () => {
+    const enhancementOnly = [
+      new AnthropicProvider('anthropic-key'),
+      new QwenProvider('qwen-key'),
+      new OpenRouterProvider('openrouter-key'),
+    ];
+    for (const provider of enhancementOnly) {
+      expect((provider as { transcribe?: unknown }).transcribe).toBeUndefined();
+    }
+  });
+
+  it('providers that do both implement the transcription and enhancement contracts', () => {
+    const both = [new GroqProvider('groq-key'), new GeminiProvider('gemini-key')];
+    for (const provider of both) {
+      expect(typeof provider.transcribe).toBe('function');
+      expect(typeof provider.enhance).toBe('function');
+    }
+  });
+});
 
 describe('Provider Priority Ordering', () => {
   it('registers Groq then Gemini for transcription when all keys are present', () => {
@@ -86,8 +138,8 @@ describe('Provider Priority Ordering', () => {
 
 describe('Circuit Breaker Fallback', () => {
   it('returns first provider result when it succeeds', async () => {
-    const first = createMockProvider('First');
-    const second = createMockProvider('Second');
+    const first = createMockEngine('First');
+    const second = createMockEngine('Second');
     const orchestrator = new AIOrchestrator(
       { useCustomKeys: false },
       {
@@ -101,12 +153,10 @@ describe('Circuit Breaker Fallback', () => {
   });
 
   it('tries next provider when first fails', async () => {
-    const first = createMockProvider('First', {
-      transcribe: vi
-        .fn()
-        .mockRejectedValue(new Error('First failed')),
+    const first = createMockEngine('First', {
+      transcribe: vi.fn().mockRejectedValue(new Error('First failed')),
     });
-    const second = createMockProvider('Second');
+    const second = createMockEngine('Second');
     const orchestrator = new AIOrchestrator(
       { useCustomKeys: false },
       {
@@ -120,15 +170,11 @@ describe('Circuit Breaker Fallback', () => {
   });
 
   it('throws last error when all providers fail', async () => {
-    const first = createMockProvider('First', {
-      transcribe: vi
-        .fn()
-        .mockRejectedValue(new Error('First failed')),
+    const first = createMockEngine('First', {
+      transcribe: vi.fn().mockRejectedValue(new Error('First failed')),
     });
-    const second = createMockProvider('Second', {
-      transcribe: vi
-        .fn()
-        .mockRejectedValue(new Error('Second failed')),
+    const second = createMockEngine('Second', {
+      transcribe: vi.fn().mockRejectedValue(new Error('Second failed')),
     });
     const orchestrator = new AIOrchestrator(
       { useCustomKeys: false },
@@ -136,18 +182,16 @@ describe('Circuit Breaker Fallback', () => {
         createTranscribeProviders: () => [first, second],
       }
     );
-    await expect(
-      orchestrator.transcribe(new Blob(), 'en')
-    ).rejects.toThrow('Second failed');
+    await expect(orchestrator.transcribe(new Blob(), 'en')).rejects.toThrow('Second failed');
   });
 });
 
 describe('No Providers Available', () => {
   it('throws descriptive error when no transcription providers configured', async () => {
     const orchestrator = new AIOrchestrator({ useCustomKeys: false });
-    await expect(
-      orchestrator.transcribe(new Blob(), 'en')
-    ).rejects.toThrow('No transcription providers available');
+    await expect(orchestrator.transcribe(new Blob(), 'en')).rejects.toThrow(
+      'No transcription providers available'
+    );
   });
 
   it('throws descriptive error when no enhancement providers configured', async () => {
@@ -164,23 +208,19 @@ describe('No Providers Available', () => {
         createTranscribeProviders: () => [],
       }
     );
-    await expect(
-      orchestrator.transcribe(new Blob(), 'en')
-    ).rejects.toThrow('No transcription providers available');
+    await expect(orchestrator.transcribe(new Blob(), 'en')).rejects.toThrow(
+      'No transcription providers available'
+    );
   });
 });
 
 describe('Error Aggregation', () => {
   it('preserves the last error message when all providers fail', async () => {
-    const first = createMockProvider('First', {
-      enhance: vi
-        .fn()
-        .mockRejectedValue(new Error('First error')),
+    const first = createMockEnhancer('First', {
+      enhance: vi.fn().mockRejectedValue(new Error('First error')),
     });
-    const second = createMockProvider('Second', {
-      enhance: vi
-        .fn()
-        .mockRejectedValue(new Error('Second error')),
+    const second = createMockEnhancer('Second', {
+      enhance: vi.fn().mockRejectedValue(new Error('Second error')),
     });
     const orchestrator = new AIOrchestrator(
       { useCustomKeys: false },
@@ -188,9 +228,7 @@ describe('Error Aggregation', () => {
         createEnhanceProviders: () => [first, second],
       }
     );
-    await expect(orchestrator.enhance('test')).rejects.toThrow(
-      'Second error'
-    );
+    await expect(orchestrator.enhance('test')).rejects.toThrow('Second error');
   });
 });
 

@@ -1,6 +1,6 @@
-import { AIProvider, ModelMetadata } from '../../types';
+import { EnhancementProvider, ModelMetadata } from '../../types';
 
-export class QwenProvider implements AIProvider {
+export class QwenProvider implements EnhancementProvider {
   name = 'Qwen';
   private apiKey: string;
   private modelName: string;
@@ -10,10 +10,8 @@ export class QwenProvider implements AIProvider {
     this.modelName = modelName;
   }
 
-  async transcribe(): Promise<{ text: string; metadata: ModelMetadata }> {
-    throw new Error('Direct Qwen API does not support transcription yet. Use Groq/Gemini.');
-  }
-
+  // The Qwen chat API does not transcribe audio, so this provider is
+  // enhancement-only (task 3.2).
   async enhance(
     text: string,
     customPrompt?: string
