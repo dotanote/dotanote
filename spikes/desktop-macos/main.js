@@ -10,6 +10,7 @@ const {
   globalShortcut,
   ipcMain,
   session,
+  systemPreferences,
 } = require('electron');
 const sherpa = require('sherpa-onnx-node');
 const {
@@ -135,9 +136,22 @@ function startPrototype() {
       }
 
       const samples = new Float32Array(samplesBuffer);
+      let peak = 0;
+      let sumSquares = 0;
+      for (const sample of samples) {
+        peak = Math.max(peak, Math.abs(sample));
+        sumSquares += sample * sample;
+      }
+      const rms = samples.length ? Math.sqrt(sumSquares / samples.length) : 0;
+      console.log(
+        `AUDIO_STATS seconds=${(samples.length / SAMPLE_RATE).toFixed(2)} ` +
+          `peak=${peak.toFixed(4)} rms=${rms.toFixed(5)} ` +
+          `mic=${systemPreferences.getMediaAccessStatus('microphone')}`,
+      );
       const result = transcribeSamples(samples, SAMPLE_RATE, {
         recognizer: getRecognizer(),
       });
+      console.log(`TRANSCRIPT ${JSON.stringify(result.text)}`);
 
       if (result.text.trim()) {
         await pasteText(result.text);
@@ -154,7 +168,19 @@ function startPrototype() {
     console.log(`RENDERER_STATUS ${status}`);
   });
 
-  app.whenReady().then(() => {
+  if (!app.requestSingleInstanceLock()) {
+    console.log('ALREADY_RUNNING another prototype instance owns the shortcut; exiting');
+    app.exit(0);
+    return;
+  }
+
+  app.whenReady().then(async () => {
+    const micBefore = systemPreferences.getMediaAccessStatus('microphone');
+    const micGranted = await systemPreferences.askForMediaAccess('microphone');
+    console.log(
+      `PERMISSIONS microphone_before=${micBefore} microphone_granted=${micGranted} ` +
+        `accessibility=${systemPreferences.isTrustedAccessibilityClient(false)}`,
+    );
     configurePermissions();
     createWindow();
     app.dock?.hide();

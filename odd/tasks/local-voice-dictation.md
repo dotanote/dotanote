@@ -45,7 +45,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [ ] 2.2 S1 spike — Parakeet in the browser on the Mac Intel: `parakeet.js` vs sherpa-onnx WASM (size, load time, memory, 30 s Spanish clip); deferred to Phase 4 (L13) | S1, S6 | spike | commit: —
 - [x] 2.3 S2 spike — `sherpa-onnx-node` on macOS Intel (load time, real-time factor, memory); Windows moves to 8.1 | S1, S3 | spike | commit: bc0be18
 - [x] 2.4 S3 spike — Hotword support for this model in sherpa-onnx (dictionary) | S1 | spike | commit: bc0be18
-- [ ] 2.5 S4 spike — Electron prototype on macOS: global hotkey → record → paste into TextEdit and a browser form | S4; built and smoke-tested, waiting for the manual hotkey → paste test | spike | commit: bc0be18
+- [x] 2.5 S4 spike — Electron prototype on macOS: global hotkey → record → paste into TextEdit and a browser form | S4 | spike | commit: bc0be18
 - [ ] 2.6 Close decisions D3–D7 in the Log | S1, S3, S4 | inline | commit: —
 
 ### Phase 3: Split transcription from enhancement
@@ -204,3 +204,5 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L17** (user, verbatim): "Sí, Docker Search es mío. Levantar el Docker está levantado. Revocar la API de Google está revocada." — 1.1 done by the user; `docs/research/` belongs to the user and stays out of feature commits.
 
 - **L18** (evidence, user's manual 2.5 run, 2026-10-31): shortcut registered and toggled, mic recorded at 48 kHz, model loaded in 11.3 s (4 threads), transcription finished; the paste failed with `osascript is not allowed to send keystrokes (1002)` because Accessibility was not granted (macOS attributes the request to the terminal that launched Electron). The spike drops the text when the paste fails. For 5.5/5.6: check `systemPreferences.isTrustedAccessibilityClient(true)` at startup and guide the user; if the paste fails, still save to history and leave the text on the clipboard (S5).
+
+- **L19** (evidence, user's manual 2.5 run, Electron launched with `open` so macOS treats it as its own app): `PERMISSIONS microphone_before=not-determined microphone_granted=true accessibility=true`; `AUDIO_STATS seconds=9.26 peak=1.0000 rms=0.06369 mic=granted`; cold model load 13.3 s; `TRANSCRIPT "Hey, estamos grabando la prueba de sonido. Es sencillo, está en español."`, pasted at the cursor of the focused app (the terminal). User: "wow estoy sorprendido". Root cause of the earlier empty transcripts: without the Microphone permission macOS delivers silence instead of an error. For Phase 5: request the microphone with `systemPreferences.askForMediaAccess` at startup, check Accessibility, hold a single-instance lock, and load the model at app start so the first dictation does not wait 11–19 s.
