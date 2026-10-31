@@ -1,0 +1,12 @@
+{
+  "name": "dotanote-desktop-spike",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Throwaway spike: sherpa-onnx-node + Electron hotkey/paste on macOS Intel (tasks 2.3-2.5)",
+  "main": "main.js",
+  "type": "commonjs",
+  "dependencies": {
+    "electron": "^45.2.1",
+    "sherpa-onnx-node": "^2.0.1"
+  }
+}
