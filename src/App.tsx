@@ -1,46 +1,30 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  Mic,
-  Square,
-  Settings,
-  History,
-  Copy,
-  Trash2,
-  Keyboard,
-  Check,
-  AlertCircle,
-  Volume2,
-  Cpu,
-  Globe,
-  ChevronLeft,
-  Upload,
-} from 'lucide-react';
+import { Trash2, Check, Globe, ChevronLeft, Upload } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { TranscriptFeed } from './components/TranscriptFeed';
 import { StatsDashboard } from './components/StatsDashboard';
 import { SettingsWindow } from './components/Settings';
 import { DictionaryView } from './components/DictionaryView';
 import { ToastContainer, ToastMessage } from './components/Toast';
-import { AudioSettings, GeneralSettings, ModelMetadata, MagicFormat, AIConfig } from './types';
+import {
+  AudioSettings,
+  DesktopModelStatus,
+  GeneralSettings,
+  ModelMetadata,
+  MagicFormat,
+  AIConfig,
+} from './types';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from './lib/utils';
-import {
-  createDefaultAIConfig,
-  createDefaultGeneralSettings,
-  createDefaultMagicFormats,
-  loadAIConfig,
-  loadGeneralSettings,
-  loadMagicFormats,
-} from './lib/settings';
+import { loadAIConfig, loadGeneralSettings, loadMagicFormats } from './lib/settings';
 import {
   addHistoryEntry,
   deleteHistoryEntry,
   togglePin as togglePinEntry,
   loadHistory,
   saveHistory,
-  clearHistory,
 } from './lib/history';
-import { findFormatById, getFormatPrompt } from './lib/magic-format';
+import { getFormatPrompt } from './lib/magic-format';
 import {
   loadDictionary,
   saveDictionary,
@@ -54,6 +38,8 @@ import {
   TranscriptionModel,
 } from './services/transcription';
 import { AIOrchestrator } from './services/AIOrchestrator';
+import { getDesktopBridge, isDesktopApp } from './services/engines/desktopBridge';
+import { DesktopModelMessage, describeDesktopModelStatus } from './services/engines/desktopStatus';
 
 const LANGUAGES = [
   { id: 'en', label: 'EN', localCode: 'en-US', geminiPrompt: 'inglés' },
@@ -65,25 +51,23 @@ const LANGUAGES = [
 
 export default function App() {
   // State
+  const isDesktop = isDesktopApp();
   const [activeView, setActiveView] = useState<'home' | 'settings' | 'dictionary'>('home');
   const [isRecording, setIsRecording] = useState(false);
   const [isMac, setIsMac] = useState(false);
   const [currentText, setCurrentText] = useState('');
   const [history, setHistory] = useState<TranscriptionResult[]>(loadHistory);
-  const [model, setModel] = useState<TranscriptionModel>('gemini');
-  const [hotkey, setHotkey] = useState('r'); // Default Alt + R
-  const [autoCopy, setAutoCopy] = useState(true);
+  const [model] = useState<TranscriptionModel>('gemini');
+  const [autoCopy] = useState(true);
   const [langIndex, setLangIndex] = useState(1); // Default ES
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsCategory, setSettingsCategory] = useState('General');
-  const [isClearModalOpen, setIsClearModalOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(
     () => localStorage.getItem('sidebarOpen') !== 'false'
   );
   const [dashboardOpen, setDashboardOpen] = useState(
     () => localStorage.getItem('dashboardOpen') !== 'false'
   );
-  const [error, setError] = useState<string | null>(null);
+  const [, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [orchestrator, setOrchestrator] = useState<AIOrchestrator | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -93,6 +77,8 @@ export default function App() {
   const [recordingTime, setRecordingTime] = useState(0);
   const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [modelStatusMessage, setModelStatusMessage] = useState<DesktopModelMessage | null>(null);
+  const modelStatusTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const [magicFormats, setMagicFormats] = useState<MagicFormat[]>(loadMagicFormats);
 
@@ -101,6 +87,9 @@ export default function App() {
   }, [magicFormats]);
 
   const [aiConfig, setAiConfig] = useState<AIConfig>(loadAIConfig);
+
+  // Cloud transcription only runs when the user entered a key in Settings (S8).
+  const hasCloudKeys = Boolean(aiConfig.useCustomKeys && (aiConfig.groqKey || aiConfig.geminiKey));
 
   useEffect(() => {
     localStorage.setItem('vnote_ai_config', JSON.stringify(aiConfig));
@@ -111,6 +100,27 @@ export default function App() {
     // read from the environment, so none can end up in the bundle (S8).
     setOrchestrator(new AIOrchestrator(aiConfig));
   }, [aiConfig]);
+
+  // Desktop only: report the model download and load progress (task T5.3, S13).
+  const showDesktopModelStatus = useCallback(
+    (status: DesktopModelStatus) => {
+      const copy = describeDesktopModelStatus(status, { hasCloudKeys });
+      setModelStatusMessage(copy);
+
+      if (modelStatusTimerRef.current) {
+        clearTimeout(modelStatusTimerRef.current);
+        modelStatusTimerRef.current = null;
+      }
+      if (status.status === 'ready') {
+        // The ready state fades out after a few seconds (S13, L21).
+        modelStatusTimerRef.current = setTimeout(() => {
+          setModelStatusMessage(null);
+          modelStatusTimerRef.current = null;
+        }, 4000);
+      }
+    },
+    [hasCloudKeys]
+  );
 
   const addToast = (
     type: ToastMessage['type'],
@@ -125,6 +135,42 @@ export default function App() {
   const removeToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
+
+  // Desktop only: follow the model state and show main-process notices.
+  useEffect(() => {
+    if (!isDesktop) return;
+    const bridge = getDesktopBridge();
+    if (!bridge) return;
+
+    let active = true;
+    const applyStatus = (status: DesktopModelStatus) => {
+      if (active) showDesktopModelStatus(status);
+    };
+
+    bridge
+      .getModelStatus()
+      .then(applyStatus)
+      .catch(() => undefined);
+    const unsubscribeStatus = bridge.onModelStatus(applyStatus);
+    const unsubscribeNotice = bridge.onNotice((notice) => {
+      if (!active) return;
+      setToasts((previous) => [
+        ...previous,
+        {
+          id: crypto.randomUUID(),
+          type: notice.type,
+          title: notice.title,
+          description: notice.description,
+        },
+      ]);
+    });
+
+    return () => {
+      active = false;
+      unsubscribeStatus();
+      unsubscribeNotice();
+    };
+  }, [isDesktop, showDesktopModelStatus]);
   const [audioSettings, setAudioSettings] = useState<AudioSettings>({
     noiseSuppression: true,
     autoGainControl: true,
@@ -162,7 +208,6 @@ export default function App() {
   const animationFrameRef = useRef<number | null>(null);
   const barsRef = useRef<(HTMLDivElement | null)[]>([]);
   const capsuleDotsRef = useRef<(HTMLDivElement | null)[]>([]);
-  const capsuleContainerRef = useRef<HTMLDivElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
   const stopVisualizer = useCallback(() => {
@@ -207,13 +252,6 @@ export default function App() {
       if (!analyserRef.current) return;
 
       analyserRef.current.getByteFrequencyData(dataArray);
-
-      let sum = 0;
-      for (let i = 0; i < dataArray.length; i++) {
-        sum += dataArray[i];
-      }
-      const average = sum / dataArray.length;
-      const normalizedVol = Math.min(average / 100, 1);
 
       if (barsRef.current[0]) {
         const val = dataArray[10] / 255;
@@ -355,7 +393,7 @@ export default function App() {
         setRecordingTime((prev) => prev + 1);
       }, 1000);
 
-      if (model === 'local') {
+      if (model === 'local' && !isDesktop) {
         if (!localTranscriberRef.current) {
           localTranscriberRef.current = new LocalTranscriber(
             (text) => setCurrentText(text),
@@ -397,17 +435,27 @@ export default function App() {
               setError('No se detectó voz clara.');
             }
           } catch (err: any) {
-            console.error('Cloud transcription failed:', err);
-            addToast(
-              'warning',
-              'Transcription Failed',
-              'All cloud providers failed. Switch to Local mode and try recording again.',
-              [
-                { label: 'Claude.ai', url: 'https://claude.ai' },
-                { label: 'OpenRouter', url: 'https://openrouter.ai' },
-              ]
-            );
-            setError('Cloud transcription failed. Switch to Local mode and record again.');
+            console.error('Transcription failed:', err);
+            if (isDesktop) {
+              // The local engine reports why it could not run, so the user
+              // gets an actionable message instead of the cloud-only copy.
+              const message =
+                err?.message ||
+                'The local model and the cloud providers could not transcribe this recording.';
+              addToast('error', 'Transcription Failed', message);
+              setError(message);
+            } else {
+              addToast(
+                'warning',
+                'Transcription Failed',
+                'All cloud providers failed. Switch to Local mode and try recording again.',
+                [
+                  { label: 'Claude.ai', url: 'https://claude.ai' },
+                  { label: 'OpenRouter', url: 'https://openrouter.ai' },
+                ]
+              );
+              setError('Cloud transcription failed. Switch to Local mode and record again.');
+            }
           } finally {
             setIsProcessing(false);
           }
@@ -442,7 +490,7 @@ export default function App() {
       setIsProcessing(true);
     }
 
-    if (model === 'local') {
+    if (model === 'local' && !isDesktop) {
       localTranscriberRef.current?.stop();
       if (!discard && currentText.trim()) {
         addResult(currentText);
@@ -549,11 +597,6 @@ export default function App() {
       );
       setError(isQuota ? 'Tokens agotados. Revisa tu cuenta.' : 'Error en el Magic Format.');
     }
-  };
-
-  const handleClearHistory = () => {
-    setHistory(clearHistory());
-    setIsClearModalOpen(false);
   };
 
   const handleFileUpload = async (file: File) => {
@@ -748,6 +791,43 @@ export default function App() {
                 <br />
                 Máximo 10MB
               </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Local model status (desktop only, S13): spinner while it works, a
+          static dot when it is ready, nothing when it failed. */}
+      <AnimatePresence>
+        {isDesktop && modelStatusMessage && (
+          <motion.div
+            key="model-status"
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-x-0 bottom-16 z-50 flex justify-center"
+          >
+            <div
+              role="status"
+              className="flex items-center gap-2 rounded-full border border-white/10 bg-[#151619] px-3 py-1.5 text-xs text-white/70 shadow-[0_8px_32px_rgba(0,0,0,0.8)]"
+            >
+              {modelStatusMessage.indicator === 'spinner' && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/20 border-t-white/80 motion-reduce:hidden"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="hidden h-2 w-2 animate-pulse rounded-full bg-white/70 motion-reduce:block"
+                  />
+                </>
+              )}
+              {modelStatusMessage.indicator === 'dot' && (
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-green-400" />
+              )}
+              <span>{modelStatusMessage.message}</span>
             </div>
           </motion.div>
         )}
