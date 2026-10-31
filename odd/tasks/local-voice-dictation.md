@@ -32,7 +32,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 ### Phase 1: Remove bundled API keys
 
-- [ ] 1.1 User action: revoke or rotate the Google key used for the bootcamp demo in Google Cloud Console | S8 | user | commit: —
+- [x] 1.1 User action: revoke or rotate the Google key used for the bootcamp demo in Google Cloud Console | S8 | user | commit: —
 - [x] 1.2 Remove `VITE_*_API_KEY` fallbacks from `src/App.tsx` and `src/services/AIOrchestrator.ts`; providers use only keys entered in Settings | S8 | inline | commit: 91b6710
 - [x] 1.3 Remove unused `process.env.*_API_KEY` entries from `vite.config.ts` | S8 | inline | commit: 91b6710
 - [x] 1.4 Update `.env.example` and README: keys are entered in Settings, never in env files | S8 | inline | commit: 91b6710
@@ -200,3 +200,5 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
   - D7 dictionary: word replacement first; hotwords as an opt-in later, with regression checks.
   - Speed: load the model once at app start and keep it in memory; use 4 threads. Re-measure on an idle machine during Phase 5.
   - Delivery: the spike commit (bc0be18) is throwaway evidence, not product code; review slices are Phase 1 (91b6710), Phase 3, then Phase 5.
+
+- **L17** (user, verbatim): "Sí, Docker Search es mío. Levantar el Docker está levantado. Revocar la API de Google está revocada." — 1.1 done by the user; `docs/research/` belongs to the user and stays out of feature commits.
