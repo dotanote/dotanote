@@ -29,7 +29,7 @@ _Screenshots use sample data._
 | Global hotkey and paste into any app                    | Next (proven in `spikes/desktop-macos/`)     |
 | Windows, Apple Silicon, on-device engine on the web     | Planned                                      |
 
-Known issues: on the very first desktop run, the app can stay on `Loading model…` after downloading the model (restarting it loads the model); local transcripts currently come back without punctuation. Both are being fixed.
+Known issue: the first desktop start takes a few minutes, mostly to unpack the model (about 1–2 minutes after the download).
 
 The full plan, decisions and evidence live in [`odd/tasks/local-voice-dictation.md`](odd/tasks/local-voice-dictation.md).
 
@@ -63,6 +63,7 @@ The status area above the record button shows the local model:
 | Message                                            | When                                                            | Indicator  |
 | -------------------------------------------------- | --------------------------------------------------------------- | ---------- |
 | `Downloading model… N%`                            | First start only                                                | Spinner    |
+| `Extracting model…`                                | First start only, after the download (1–2 min)                  | Spinner    |
 | `Loading model…`                                   | Every start (about 10 s)                                        | Spinner    |
 | `Model ready`                                      | Ready to dictate; fades out                                     | Static dot |
 | `Model unavailable — using cloud`                  | Model failed, a cloud key is set                                | None       |
@@ -112,7 +113,7 @@ Two contracts keep speech-to-text and rewriting apart (`src/types.ts`):
 
 `AIOrchestrator` tries each engine or provider in order and returns the first success. Only providers with a key entered in Settings take part.
 
-**On-device path (desktop):** the renderer decodes the recording and resamples it to 16 kHz mono (`src/lib/audio.ts`), then sends the samples over IPC to the Electron main process. The main process keeps one `sherpa-onnx` recognizer in memory (4 threads). If the model is not ready yet, the cloud engines take over.
+**On-device path (desktop):** the renderer decodes the recording and resamples it to 16 kHz mono with an anti-aliasing filter (`src/lib/audio.ts`), then sends the samples over IPC to the Electron main process. The main process keeps one `sherpa-onnx` recognizer in memory (4 threads). If the model is not ready yet, the cloud engines take over.
 
 **Electron security:** context isolation, sandbox and no Node.js in the renderer. The page only reaches the main process through the small `window.dotanoteDesktop` bridge; navigation and new windows are blocked, and only the app's own page may use the microphone.
 
@@ -131,10 +132,11 @@ Two contracts keep speech-to-text and rewriting apart (`src/types.ts`):
 
 Desktop environment variables:
 
-| Variable                  | Purpose                                                              |
-| ------------------------- | -------------------------------------------------------------------- |
-| `DOTANOTE_MODEL_DIR`      | Use an existing model folder instead of downloading one.             |
-| `DOTANOTE_DEV_SERVER_URL` | Dev server for `pnpm desktop:dev` (default `http://127.0.0.1:3000`). |
+| Variable                  | Purpose                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `DOTANOTE_MODEL_DIR`      | Use an existing model folder instead of downloading one.                                                                  |
+| `DOTANOTE_DEV_SERVER_URL` | Dev server for `pnpm desktop:dev` (default `http://127.0.0.1:3000`).                                                      |
+| `DOTANOTE_MODEL_URL`      | Development only: download the model archive (`.tar.bz2`) from another URL, e.g. a local server, to test the first start. |
 
 Stack: TypeScript, React 19, Vite 6, Tailwind CSS 4, Electron, `sherpa-onnx-node`, Vitest + Testing Library, ESLint, Prettier.
 

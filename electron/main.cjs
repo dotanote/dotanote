@@ -32,6 +32,7 @@ app.setName('dotanote');
 let mainWindow = null;
 let devServerProcess = null;
 let lastNotice = null;
+let lastModelStatus = null;
 
 /**
  * The local model: download, verification and the single recognizer.
@@ -42,7 +43,18 @@ let lastNotice = null;
 const modelService = createModelService({
   getUserDataPath: () => app.getPath('userData'),
   envOverride: process.env.DOTANOTE_MODEL_DIR,
+  archiveUrl: process.env.DOTANOTE_MODEL_URL,
   onStatusChange: (status) => {
+    // Every step of the model lifecycle is logged, so a first run that takes
+    // minutes can be followed in the terminal (T5.3).
+    if (status.status !== lastModelStatus) {
+      lastModelStatus = status.status;
+      console.log(
+        `MODEL_STATUS status=${status.status}` +
+          (status.message ? ` message=${JSON.stringify(status.message)}` : '')
+      );
+    }
+
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(CHANNELS.modelStatusChanged, status);
     }

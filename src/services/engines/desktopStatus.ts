@@ -46,6 +46,11 @@ export function describeDesktopModelStatus(
         message: `Downloading model… ${percent}%`,
       };
     }
+    case 'extracting':
+      // The archive is unpacked before the model can be loaded, and that
+      // takes a couple of minutes on the Mac Intel. It gets its own copy so
+      // it is never read as the model being loaded (S13, L21).
+      return { type: 'info', indicator: 'spinner', message: 'Extracting model…' };
     case 'loading':
       return { type: 'info', indicator: 'spinner', message: 'Loading model…' };
     case 'ready':

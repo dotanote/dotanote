@@ -9,7 +9,7 @@ const {
   NUM_THREADS,
   PROVIDER_NAME,
   copySamplesToLocalBuffer,
-  createRecognizer,
+  createRecognizer: createSherpaRecognizer,
   transcribeSamples,
 } = require('./recognizer.cjs');
 
@@ -22,10 +22,23 @@ const MODEL_DOWNLOAD_BYTES = 487 * 1024 * 1024;
  * It knows where the model lives, whether it is complete, how to download it
  * and it keeps the single recognizer instance alive. The Electron main
  * process only forwards status changes to the renderer.
+ *
+ * The download step, the recognizer and the verification are injectable, so
+ * the first-run path can be tested without the network and without the model
+ * on disk.
  */
-function createModelService({ getUserDataPath, envOverride, onStatusChange }) {
+function createModelService({
+  getUserDataPath,
+  envOverride,
+  archiveUrl,
+  downloadModel = downloadAndExtractModel,
+  createRecognizer = createSherpaRecognizer,
+  verifyModel = verifyModelDirectory,
+  onStatusChange,
+}) {
   let recognizer = null;
   let preparation = null;
+  let preparing = false;
   let status = { status: 'loading', modelName: MODEL_NAME };
 
   /** Folder that holds the model. */
@@ -55,7 +68,7 @@ function createModelService({ getUserDataPath, envOverride, onStatusChange }) {
     }
 
     const modelDirectory = directory();
-    const verification = verifyModelDirectory(modelDirectory);
+    const verification = verifyModel(modelDirectory);
     if (!verification.ok) {
       const details = verification.missing
         .map((file) => `${file.name} (${file.reason})`)
@@ -71,19 +84,18 @@ function createModelService({ getUserDataPath, envOverride, onStatusChange }) {
   }
 
   /**
-   * Makes sure a usable model exists, downloading it when needed.
+   * Downloads, extracts and loads the model.
    *
-   * The download runs in the background: the window opens straight away and
-   * the renderer follows the state changes.
+   * Every step publishes a status, so the renderer never waits in silence:
+   * `downloading` (with the real percentage), `extracting`, `loading` and
+   * `ready`. Any failure ends in `error` with a message.
    */
-  async function prepare({ force = false } = {}) {
-    if (preparation && !force) {
-      return preparation;
-    }
+  async function runPreparation() {
+    preparing = true;
 
-    preparation = (async () => {
+    try {
       const modelDirectory = directory();
-      let verification = verifyModelDirectory(modelDirectory);
+      let verification = verifyModel(modelDirectory);
 
       if (!verification.ok) {
         if (envOverride) {
@@ -99,19 +111,30 @@ function createModelService({ getUserDataPath, envOverride, onStatusChange }) {
 
         setStatus({ status: 'downloading', progress: 0 });
 
-        await downloadAndExtractModel({
+        const downloadStartedAt = Date.now();
+        await downloadModel({
           modelsDirectory: path.dirname(modelDirectory),
+          url: archiveUrl,
           onProgress: (progress) =>
             setStatus({
               status: 'downloading',
-              progress: progress.ratio,
+              // The server may answer without a Content-Length; the archive
+              // size is then the reference, so the percentage always moves.
+              progress: progress.totalBytes
+                ? progress.ratio
+                : Math.min(1, progress.downloadedBytes / MODEL_DOWNLOAD_BYTES),
               downloadedBytes: progress.downloadedBytes,
               totalBytes: progress.totalBytes || MODEL_DOWNLOAD_BYTES,
             }),
-          onExtracting: () => setStatus({ status: 'extracting', progress: 1 }),
+          onExtracting: () => {
+            // The download is done; the archive is unpacked from here on.
+            console.log(`MODEL_DOWNLOAD_DONE elapsed_ms=${Date.now() - downloadStartedAt}`);
+            setStatus({ status: 'extracting', progress: 1 });
+          },
         });
+        console.log(`MODEL_EXTRACTED elapsed_ms=${Date.now() - downloadStartedAt}`);
 
-        verification = verifyModelDirectory(modelDirectory);
+        verification = verifyModel(modelDirectory);
         if (!verification.ok) {
           const details = verification.missing
             .map((file) => `${file.name} (${file.reason})`)
@@ -127,7 +150,28 @@ function createModelService({ getUserDataPath, envOverride, onStatusChange }) {
       setStatus({ status: 'loading' });
       ensureRecognizer();
       setStatus({ status: 'ready', progress: 1 });
-    })().catch((error) => {
+    } finally {
+      preparing = false;
+    }
+  }
+
+  /**
+   * Makes sure a usable model exists, downloading it when needed.
+   *
+   * The download runs in the background: the window opens straight away and
+   * the renderer follows the state changes.
+   */
+  async function prepare({ force = false } = {}) {
+    // A preparation that is still running is never started twice: two
+    // downloads would write over the same archive.
+    if (preparing) {
+      return preparation;
+    }
+    if (preparation && !force) {
+      return preparation;
+    }
+
+    preparation = runPreparation().catch((error) => {
       setStatus({
         status: 'error',
         message: error?.message ?? 'The local model could not be prepared.',

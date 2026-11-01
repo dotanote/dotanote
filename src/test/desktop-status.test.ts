@@ -51,6 +51,28 @@ describe('model status copy (S13)', () => {
     expect(message.message).not.toContain('%');
   });
 
+  it('reports the extraction as its own step', () => {
+    const message = describeDesktopModelStatus(status({ status: 'extracting' }), {
+      hasCloudKeys: false,
+    });
+
+    expect(message.message).toBe('Extracting model…');
+    expect(message.indicator).toBe('spinner');
+    expect(message.message).not.toContain('%');
+  });
+
+  it('never shows the loading copy for a step that is not loading', () => {
+    const steps = ['missing', 'downloading', 'extracting', 'ready', 'error'] as const;
+
+    for (const step of steps) {
+      const message = describeDesktopModelStatus(status({ status: step }), {
+        hasCloudKeys: false,
+      });
+
+      expect(message.message).not.toBe('Loading model…');
+    }
+  });
+
   it('reports that the model is ready', () => {
     const message = describeDesktopModelStatus(status({ status: 'ready' }), {
       hasCloudKeys: false,
