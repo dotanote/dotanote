@@ -71,7 +71,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 - [x] 5.1 Electron shell loading the existing React UI (dev + production builds) | S3 | inline | commit: d53baaf
 - [x] 5.2 `DesktopParakeetEngine`: IPC to the main process running `sherpa-onnx-node` | S1, S3 | inline | commit: 9b3aaa9
-- [ ] 5.3 Model download to the app data folder with progress | S1, S13; built and verified, waiting for the first real 487 MB download | inline | commit: e7f2aec, 126b2d3, f6bafa2
+- [x] 5.3 Model download to the app data folder with progress | S1, S13 | inline | commit: e7f2aec, 126b2d3, f6bafa2, bd3178b
 - [ ] 5.4 Global hotkey (toggle) that works while other apps are focused; configurable | S4 | inline | commit: —
 - [ ] 5.5 Insert transcribed text at the cursor of the focused app (D5); also save to history and keep clipboard behavior | S4, S5 | inline | commit: —
 - [ ] 5.6 macOS permission onboarding (Microphone, Accessibility) | S3, S4 | inline | commit: —
@@ -222,3 +222,8 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
   - Observation: in-app transcripts have no punctuation or capitals, while the spike produced them for similar speech ("Hey, estamos grabando la prueba de sonido. Es sencillo, está en español."). To investigate with 5.3.
 
 - **L25** (evidence, 2026-11-01): `dotanote/dotanote` had been created with GitHub _Import_ (a copy), so the public `Sebastianlopez-dev/dotanote` still existed. Every branch head of the personal repo was confirmed inside the organization repo, the user enabled private contributions on their profile, and the personal repository was deleted (the authenticated API answers 404). One private repository remains: `https://github.com/dotanote/dotanote`.
+
+- **L26** (evidence + decisions, 2026-11-01):
+  - 5.3 root cause (worker, reproduced in isolation with the real 487 MB archive): nothing hung. After the download the model is unpacked for 64–142 s; the `extracting` status had no copy and fell back to `Loading model…`, so the user read it as stuck. Fixed in bd3178b with `Extracting model…` (spinner, no percentage; an addition to the S13 wording), a log line per status, a double-download guard and a dev-only `DOTANOTE_MODEL_URL`. Isolated first start: downloading → extracting → loading → ready in 67.5 s, then a correct transcript. 5.3 closed.
+  - Missing punctuation (L24) is not caused by our code: the same WAV gives punctuated text through the spike and the production path. The same investigation found that the linear 48→16 kHz resampler aliased 16–24 kHz into the speech band and cost words ("dictado" → "pictado"); replaced by a Kaiser-windowed sinc filter in 0e644ef.
+  - Hosting decision for the web: Cloudflare (Pages) for `dotanote.com` (landing, public `dotanote/website`) and `app.dotanote.com` (this repo, `main`, cloud mode). Vercel Hobby cannot deploy private repositories owned by a GitHub organization and forbids commercial use. The domain stays registered at Hostinger (expires 2027-04-10); nameservers move to Cloudflare. DNS check: no MX, SPF, DKIM or DMARC records exist yet, so mail to @dotanote.com is not delivered. Hosted builds pinned to Node 24 and pnpm 12.6.0 (96cfdbb); a clean clone installs with `--frozen-lockfile` and builds.
