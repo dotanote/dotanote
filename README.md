@@ -44,15 +44,15 @@ _Screenshots use sample transcription history and vocabulary for demonstration._
 
 ### Keyboard Shortcuts
 
-| Shortcut                                | Action                                  |
-| --------------------------------------- | --------------------------------------- |
-| `Ctrl + Space`                          | Toggle recording                        |
-| `Cmd + Z` (macOS) / `Alt + Z` (others)  | Push-to-talk (hold to record)           |
-| `Cmd/Ctrl + J`                          | Toggle sidebar                          |
-| `Cmd/Ctrl + L`                          | Toggle stats dashboard                  |
-| `Cmd/Ctrl + K`                          | Focus mode (hide all panels)            |
-| `Cmd/Ctrl + P` or `Cmd/Ctrl + ,`        | Open or close General settings          |
-| `Cmd/Ctrl + N`                          | Open or close Magic Formats settings    |
+| Shortcut                               | Action                               |
+| -------------------------------------- | ------------------------------------ |
+| `Ctrl + Space`                         | Toggle recording                     |
+| `Cmd + Z` (macOS) / `Alt + Z` (others) | Push-to-talk (hold to record)        |
+| `Cmd/Ctrl + J`                         | Toggle sidebar                       |
+| `Cmd/Ctrl + L`                         | Toggle stats dashboard               |
+| `Cmd/Ctrl + K`                         | Focus mode (hide all panels)         |
+| `Cmd/Ctrl + P` or `Cmd/Ctrl + ,`       | Open or close General settings       |
+| `Cmd/Ctrl + N`                         | Open or close Magic Formats settings |
 
 Shortcuts work while the dotanote window is focused.
 
