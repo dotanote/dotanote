@@ -14,6 +14,57 @@
 export const TARGET_SAMPLE_RATE = 16000;
 
 /**
+ * Half width of the resampling filter, in samples of the target rate.
+ *
+ * The window is that wide, so the filter is the same for every pair of
+ * sample rates. Sixteen samples give a transition band of about 2 kHz, which
+ * keeps the speech band intact and drops everything above the target rate.
+ */
+const RESAMPLE_FILTER_HALF_WIDTH = 16;
+
+/** Kaiser window parameter: about 80 dB of stopband attenuation. */
+const RESAMPLE_KAISER_BETA = 8.6;
+
+/** The modified Bessel function of the first kind, order zero. */
+function besselI0(value: number): number {
+  let sum = 1;
+  let term = 1;
+  const quarter = (value * value) / 4;
+
+  for (let index = 1; index < 40; index += 1) {
+    term *= quarter / (index * index);
+    sum += term;
+    if (term < sum * 1e-12) {
+      break;
+    }
+  }
+
+  return sum;
+}
+
+/** The Kaiser window, from 1 in the center to 0 at the edges. */
+function kaiserWindow(position: number): number {
+  if (position <= -1 || position >= 1) {
+    return 0;
+  }
+
+  const argument = RESAMPLE_KAISER_BETA * Math.sqrt(1 - position * position);
+
+  return besselI0(argument) / besselI0(RESAMPLE_KAISER_BETA);
+}
+
+/** The sinc function, normalized so that sinc(0) is 1. */
+function sinc(value: number): number {
+  if (value === 0) {
+    return 1;
+  }
+
+  const angle = Math.PI * value;
+
+  return Math.sin(angle) / angle;
+}
+
+/**
  * The part of `AudioBuffer` this module needs. Declaring it structurally
  * keeps the helpers testable without the Web Audio API.
  */
@@ -59,11 +110,17 @@ export function downmixToMono(channels: Float32Array[]): Float32Array {
 }
 
 /**
- * Resamples mono samples with linear interpolation.
+ * Resamples mono samples with a band-limited (windowed sinc) filter.
  *
- * The right edge reuses the last sample instead of padding with silence, and
- * the result is always a copy, so callers can hand it to native code without
- * sharing memory with the decoded buffer.
+ * The microphone of a laptop records at 48 kHz, so the 16 kHz the model
+ * wants has to be built from a signal that carries audio up to 24 kHz. A
+ * plain interpolation folds that audio back into the speech band, where it
+ * sounds like noise and makes the recognizer miss words. The filter below
+ * removes everything above the target rate before it resamples.
+ *
+ * The result is always a copy, so callers can hand it to native code without
+ * sharing memory with the decoded buffer. The first and last filter widths
+ * fade out, because the signal does not exist there.
  */
 export function resampleToMono(
   samples: Float32Array,
@@ -88,16 +145,39 @@ export function resampleToMono(
     Math.round((samples.length * outputSampleRate) / inputSampleRate)
   );
   const output = new Float32Array(outputLength);
-  const ratio = inputSampleRate / outputSampleRate;
+
+  // Input samples per output sample.
+  const step = inputSampleRate / outputSampleRate;
+  // Cutoff at the target rate, so nothing above it reaches the output.
+  const bandwidth = Math.min(1, outputSampleRate / inputSampleRate);
+  // Taps on each side of the center, in input samples.
+  const halfTaps = Math.ceil(RESAMPLE_FILTER_HALF_WIDTH * step);
 
   for (let index = 0; index < outputLength; index += 1) {
-    const position = index * ratio;
-    const leftIndex = Math.floor(position);
-    const rightIndex = Math.min(leftIndex + 1, samples.length - 1);
-    const fraction = position - leftIndex;
-    const left = samples[leftIndex] ?? 0;
-    const right = samples[rightIndex] ?? left;
-    output[index] = left + (right - left) * fraction;
+    const center = index * step;
+    const base = Math.floor(center);
+    let sum = 0;
+    let weightSum = 0;
+
+    for (let tap = -halfTaps; tap <= halfTaps; tap += 1) {
+      const position = base + tap;
+      const distance = position - center;
+      const window = kaiserWindow(distance / (RESAMPLE_FILTER_HALF_WIDTH * step));
+      const weight = bandwidth * sinc(bandwidth * distance) * window;
+
+      weightSum += weight;
+
+      const sample = samples[position];
+      if (sample === undefined) {
+        continue;
+      }
+
+      sum += sample * weight;
+    }
+
+    // Dividing by the weight of the whole filter keeps the level of the
+    // signal; the edges fade out, because half of the filter has no samples.
+    output[index] = weightSum === 0 ? 0 : sum / weightSum;
   }
 
   return output;

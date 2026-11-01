@@ -82,7 +82,9 @@ describe('DesktopParakeetEngine (T5.2)', () => {
     const samples = transcribe.mock.calls[0][0];
     expect(samples).toBeInstanceOf(Float32Array);
     expect(samples.length).toBe(1600);
-    expect(samples[0]).toBeCloseTo(0.5, 6);
+    // The resampling filter fades the edges, so the level is checked in the
+    // middle of the recording.
+    expect(samples[800]).toBeCloseTo(0.5, 6);
   });
 
   it('maps the bridge result and metadata', async () => {
