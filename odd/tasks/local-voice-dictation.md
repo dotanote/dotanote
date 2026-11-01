@@ -1,7 +1,7 @@
 # Feature: local-voice-dictation
 
-On-device speech-to-text (Parakeet TDT 0.6B v3 + sherpa-onnx), first as a desktop app on one computer (macOS Intel), then a recruiter demo, the local engine on the web, Windows and Apple Silicon, with dictation into the focused field of any app.
-Execution order (L13): Phase 0 → 1 → 2 → 3 → 5 → 9 → 4 → 8 → 6 → 7.
+On-device speech-to-text with sherpa-onnx, first as a desktop app on one computer (macOS Intel) with three local models to choose from (Parakeet TDT 0.6B v3, Parakeet Ultra, Nemotron 3.5 Streaming), then a recruiter demo, the local engine on the web, Windows and Apple Silicon, with dictation into the focused field of any app.
+Execution order (L30, replaces L13): Phase 0 → 1 → 2 → 3 → 5 (5.1–5.3) → 10 → 11 → 12 → 5 (5.4–5.8) → 9 → 4 → 8 → 6 → 7.
 Source of truth for this feature. OpenProject mirrors it via `node tools/openproject/sync.mjs`. Read until `## Log`.
 
 ## Specs
@@ -19,6 +19,10 @@ Source of truth for this feature. OpenProject mirrors it via `node tools/openpro
 - **S12** Keep the app: "Me da un poco de temor cambiar todo lo que hemos hecho hasta ahora y cambiar el enfoque, porque ya no tendría la app armada" — "me da temor pensar en el mantenimiento."
 - **S13** Model status: "Clarifiquemos si es necesario, en esta etapa, poner una pequeña frase que avise cuando el modelo esté cargado. Por ejemplo: primero \"waiting\", de modo \"charging\", y después \"status correct\" o something like that. Pero tú sabes las palabras. Yo solamente estoy dando convenciones, que me den a entender que el modelo ya está listo." — Wording (L20): `Downloading model… N%` → `Loading model…` → `Model ready`; on failure `Model unavailable — using cloud` or `Model unavailable`; dictating while loading uses cloud keys if present, else shows `Model still loading — try again in a few seconds`. Visual (L21): spinner, never a progress bar; percentage text only while downloading on first launch.
 - **S10** Tracking: "crear un openproyect para hacer el tracking de como está la app ahora y cuales son los siguientes pasos a seguir" — "Quiero poder presentarlo paso a paso para cuando alguun reclutador me lo pida" — "prefiero tener el ODD + openproyect"
+- **S14** Three models: "hay que actualizar el open project, actualizar las tareas que tenemos pendientes y enfocarnos en reconstruir esta nueva forma de pensar para manejar tres modelos. Al menos me gustaría manejar Nemotron y, además, tener el que ya tenemos, pero en versión ultra. Luego creo que vamos a hacer algunos tests de esto." — Read as (L30): Parakeet TDT 0.6B v3 (current), Parakeet Ultra and Nemotron 3.5 ASR Streaming 0.6B.
+- **S15** Own benchmark: "Juntá 20 a 30 audios tuyos con su transcripción correcta: español, nombres de producto, ruido, frases largas y cortas." — "Medí WER y latencia con Parakeet int8, Whisper large-v3-turbo (también corre en sherpa-onnx), Groq y Gemini." — "Si Parakeet sale con un WER bajo en tus audios, el modelo ya alcanza y tenés que invertir en latencia y post-procesado. Si no, el mismo benchmark te dice cuál conviene."
+- **S16** Post-processing: "Nombres propios: "Parakeet" salió como "para que Eti" y "sherpa onnx" como "Serpa Ongs". Además, el hotword de "dotanote" rompió "Kubernetes". Eso se arregla con post-procesado: un diccionario de reemplazos o un LLM liviano. Cambiar de modelo de voz no lo resuelve." — "El diferencial de Wispr Flow es el post-procesado, no el ASR. Vos ya tenés una base para eso: Magic Format."
+- **S17** Learning from other apps: "Handy y VoiceInk tienen el código abierto, así que podés leer cómo lo hacen sin desarmar nada. Y desarmar Wispr Flow te traería un riesgo legal (sus términos) sin ganar información, porque ellos mismos ya publicaron su arquitectura."
 
 ## Tasks
 
@@ -77,6 +81,31 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [ ] 5.6 macOS permission onboarding (Microphone, Accessibility) | S3, S4 | inline | commit: —
 - [ ] 5.7 Store user API keys with `safeStorage` | S8 | inline | commit: —
 - [ ] 5.8 Packaging: macOS x64 `.dmg` (Windows installer moves to 8.3) | S3 | inline | commit: —
+
+### Phase 10: Three local models (desktop)
+
+- [ ] 10.1 Spike — on the i7-9750H with `sherpa-onnx-node` 2.0.1: run Nemotron 3.5 Streaming int8 (`OnlineRecognizer`, Spanish language option) and a Parakeet Ultra int8 conversion (`nemo_transducer`); record load time, RTF and RSS; pick the Ultra source and pin its revision and SHA-256 (L29) | S14 | spike | commit: —
+- [ ] 10.2 Model catalog in the main process: id, name, kind (offline or streaming), download URL, pinned revision, SHA-256, size, license | S14 | inline | commit: —
+- [ ] 10.3 Per-model download, SHA-256 verification (replaces the size-only check, L22) and status; installed models live side by side in the app data folder | S14, S13 | inline | commit: —
+- [ ] 10.4 Recognizer adapter: one interface over `OfflineRecognizer` (Parakeet v3, Ultra) and `OnlineRecognizer` (Nemotron); one active model in memory, switching releases the previous one | S14 | inline | commit: —
+- [ ] 10.5 PCM capture in the renderer (AudioWorklet, 16 kHz mono) instead of MediaRecorder webm/opus, with frames sent to the main process while recording (needed by Nemotron) | S14 | inline | commit: —
+- [ ] 10.6 Model selector in Settings; the history metadata names the model that transcribed each entry | S14, S5 | inline | commit: —
+- [ ] 10.7 Licenses and attribution in Settings: CC BY 4.0 (NVIDIA Parakeet v3, Moondream Parakeet Ultra), OpenMDW-1.1 (Nemotron 3.5) | S14, S1 | inline | commit: —
+
+### Phase 11: Own benchmark
+
+- [ ] 11.1 User action: record 20–30 clips with their correct transcript (Spanish, product names, noise, long and short phrases); kept out of git unless the user decides otherwise | S15 | user | commit: —
+- [ ] 11.2 Benchmark script over the real main-process path (extends `pnpm desktop:smoke`): WER and CER with one text normalizer, load time, transcription time p50/p95, RSS, per model | S15 | inline | commit: —
+- [ ] 11.3 Run Parakeet v3 int8, Parakeet Ultra, Nemotron 3.5 and Whisper large-v3-turbo (sherpa-onnx), plus Groq and Gemini with the user's keys as cloud references | S15, S14 | inline | commit: —
+- [ ] 11.4 Record the results in the Log and choose the default model and the next investment (latency or post-processing) | S15 | inline | commit: —
+
+### Phase 12: Latency and post-processing (ordered by the Phase 11 results)
+
+- [ ] 12.1 Run the recognizer in an Electron `utilityProcess`, so decoding no longer blocks the main process | S15 | inline | commit: —
+- [ ] 12.2 Decode while recording: Silero VAD (bundled in sherpa-onnx) with pre-roll and pause-aware chunks for the offline models, live partial text for Nemotron | S15, S14 | inline | commit: —
+- [ ] 12.3 Replacement dictionary on the local path (D7: replacement first), covering "Parakeet", "sherpa-onnx" and "dotanote" without the hotword regression on "Kubernetes" | S16 | inline | commit: —
+- [ ] 12.4 Optional Magic Format pass over local transcripts (cloud key, S7) | S16, S7 | inline | commit: —
+- [ ] 12.5 Wire the unused `vadSensitivity` setting to the VAD of 12.2, or remove it | S15 | inline | commit: —
 
 ### Phase 9: Recruiter demo
 
@@ -229,3 +258,39 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
   - Hosting decision for the web: Cloudflare (Pages) for `dotanote.com` (landing, public `dotanote/website`) and `app.dotanote.com` (this repo, `main`, cloud mode). Vercel Hobby cannot deploy private repositories owned by a GitHub organization and forbids commercial use. The domain stays registered at Hostinger (expires 2027-04-10); nameservers move to Cloudflare. DNS check: no MX, SPF, DKIM or DMARC records exist yet, so mail to @dotanote.com is not delivered. Hosted builds pinned to Node 24 and pnpm 12.6.0 (96cfdbb); a clean clone installs with `--frozen-lockfile` and builds.
 
 - **L27** (user, verbatim): "no tengo proveedor. fue un error, me refería a que tenia mal el mail en hostinguer y lo actualicé" — No mailbox on @dotanote.com; the user corrected the contact email of their Hostinger account. The missing MX records in L26 are therefore expected. Optional hardening when the DNS moves to Cloudflare: declare that the domain sends no mail (null MX, `v=spf1 -all`, DMARC `p=reject`) so nobody can spoof @dotanote.com.
+
+- **L28** (user, verbatim, 2026-11-01): "No me molesta más nada. Realmente me he dado cuenta de que me falta mucho por aprender y nos falta mucho por desarrollar. Hay cosas que tenemos que cambiar en prioridades, en la estructura y en cómo estamos procesando todo. Creo que simplemente hay que actualizar el open project, actualizar las tareas que tenemos pendientes y enfocarnos en reconstruir esta nueva forma de pensar para manejar tres modelos. Al menos me gustaría manejar Nemotron y, además, tener el que ya tenemos, pero en versión ultra. Luego creo que vamos a hacer algunos tests de esto.
+
+  Yo voy a colocar aquí unas recomendaciones que me dieron. Podríamos colocarlas como parte del proceso que vamos a hacer.
+
+  ya usás el mismo modelo que eligen las dos mejores apps open source. Hay modelos con mejor WER (tasa de error de palabras), como Qwen3-ASR-1.7B, pero pesan unos 2 GB y son más lentos. Además, el benchmark de Handy no está hecho sobre español.
+
+  Dónde está tu brecha de verdad
+
+  Según tu propia evidencia en odd/tasks/local-voice-dictation.md:
+  1. Latencia: en tu i7-9750H, el clip de 31,7 s tardó unos 15 s (RTF 0,49). Wispr Flow apunta a 700 ms. El problema no es la calidad del modelo: es el hardware Intel y que la transcripción arranca recién cuando terminás de hablar.
+  2. Nombres propios: "Parakeet" salió como "para que Eti" y "sherpa onnx" como "Serpa Ongs". Además, el hotword de "dotanote" rompió "Kubernetes". Eso se arregla con post-procesado: un diccionario de reemplazos o un LLM liviano. Cambiar de modelo de voz no lo resuelve.
+  3. El diferencial de Wispr Flow es el post-procesado, no el ASR. Vos ya tenés una base para eso: Magic Format.
+
+  Cómo decidirlo con datos
+
+  Armá un benchmark propio:
+  - Juntá 20 a 30 audios tuyos con su transcripción correcta: español, nombres de producto, ruido, frases largas y cortas.
+  - Medí WER y latencia con Parakeet int8, Whisper large-v3-turbo (también corre en sherpa-onnx), Groq y Gemini.
+  - Ya tenés la base: pnpm desktop:smoke <wav> hace pasar un WAV por el camino real del proceso principal.
+
+  Si Parakeet sale con un WER bajo en tus audios, el modelo ya alcanza y tenés que invertir en latencia y post-procesado. Si no, el mismo benchmark te dice cuál conviene.
+
+  Sobre REA: Handy y VoiceInk tienen el código abierto, así que podés leer cómo lo hacen sin desarmar nada. Y desarmar Wispr Flow te traería un riesgo legal (sus términos) sin ganar información, porque ellos mismos ya publicaron su arquitectura."
+
+- **L29** (evidence, 2026-11-01):
+  - `main` = 8d8a797: lint 0 errors, type-check clean, 135 tests pass, build passes. `pnpm desktop:smoke spikes/desktop-macos/recordings/spanish-30s.wav` (31.7 s): `MODEL_LOADED threads=4 elapsed_ms=5596`, total 9628 ms, so transcription took about 4.0 s (RTF ≈ 0.13), not the ~15 s of L15 (measured while other work ran). One run; Phase 11 measures it properly.
+  - Handy (`github.com/cjpais/Handy`, read-only): captures PCM at 16 kHz, runs Silero VAD during capture (450 ms pre-roll), decodes streaming models live and long audio in pause-delimited chunks, runs transcribe.cpp GGUF Q8_0 in a supervised worker process with idle unload, applies custom words as decoder vocabulary or fuzzy text correction, and ships a catalog of 73 ASR models with pinned revisions and SHA-256. dotanote today: `getUserMedia` per recording, MediaRecorder webm/opus decoded and resampled after the stop, no VAD (`vadSensitivity` is not wired), synchronous `decode()` on the Electron main process, the dictionary reaches only the cloud prompt.
+  - Runtime: all three models run on sherpa-onnx. Nemotron 3.5: official k2-fsa package `sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11` (streaming transducer, language set per stream; support added in k2-fsa/sherpa-onnx#3671, June 2026; OpenMDW-1.1). Parakeet Ultra: community conversions only, same 4-file `nemo_transducer` int8 layout as v3 (`erponce/sherpa-onnx-parakeet-ultra-tdt-0.6b-v3-int8`, `mldecode/parakeet-ultra-onnx-int8`, `tpmaerk/parakeet-ultra-sherpa-onnx-int8`; CC BY 4.0). Whether `sherpa-onnx-node` 2.0.1 already includes the Nemotron 3.5 support is not verified → 10.1.
+  - Notion research "Research STT local — alternativas a Parakeet 0.6B v3" (FLEURS Spanish, Handy benchmark, Ryzen 4750U): v3 WER 3.65 % 13.7× CPU; Ultra 3.06 % 13.3×; Nemotron 3.5 6.30 % 10.6×. Not measured on dotanote's hardware or Spanish dictation.
+
+- **L30** (decisions, 2026-11-01):
+  - Order: the three-model work (Phase 10) comes right after 5.3, then the benchmark (Phase 11), then latency and post-processing (Phase 12) in the order the benchmark shows; 5.4–5.8, Phase 9 and the rest follow unchanged.
+  - The three models are Parakeet TDT 0.6B v3 (kept as the quality fallback), Parakeet Ultra and Nemotron 3.5 Streaming, all on sherpa-onnx: no runtime change. Nemotron is the live-text option; the published Spanish numbers favor v3/Ultra for push-to-talk, so the default is decided by 11.4, not now.
+  - Third-party model files (Ultra) are pinned by revision and SHA-256, like Handy's catalog.
+  - S17: other apps are studied through their open source code and published docs only; no reverse engineering of closed apps.
