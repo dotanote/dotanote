@@ -12,6 +12,7 @@ AGENTS.md
 CLAUDE.md
 memory.md
 implementation_plan*.md
+docs/research/
 
 # Temp / tool-generated directories
 .uipro-temp/
