@@ -23,6 +23,7 @@ Source of truth for this feature. OpenProject mirrors it via `node tools/openpro
 - **S15** Own benchmark: "Juntá 20 a 30 audios tuyos con su transcripción correcta: español, nombres de producto, ruido, frases largas y cortas." — "Medí WER y latencia con Parakeet int8, Whisper large-v3-turbo (también corre en sherpa-onnx), Groq y Gemini." — "Si Parakeet sale con un WER bajo en tus audios, el modelo ya alcanza y tenés que invertir en latencia y post-procesado. Si no, el mismo benchmark te dice cuál conviene."
 - **S16** Post-processing: "Nombres propios: "Parakeet" salió como "para que Eti" y "sherpa onnx" como "Serpa Ongs". Además, el hotword de "dotanote" rompió "Kubernetes". Eso se arregla con post-procesado: un diccionario de reemplazos o un LLM liviano. Cambiar de modelo de voz no lo resuelve." — "El diferencial de Wispr Flow es el post-procesado, no el ASR. Vos ya tenés una base para eso: Magic Format."
 - **S17** Learning from other apps: "Handy y VoiceInk tienen el código abierto, así que podés leer cómo lo hacen sin desarmar nada. Y desarmar Wispr Flow te traería un riesgo legal (sus términos) sin ganar información, porque ellos mismos ya publicaron su arquitectura."
+- **S18** Code presentation: "si tuvieramos qeu mejorar la presentacion del codigo y retirar emojis y exceso de comentarios esa seria una tarea para ahora o para despues?" — Rule (L31): comments explain only the why the code cannot show; no plan IDs (S#, L#, T#, D#) in code, they go in the commit; every file touched in Phases 10–12 is cleaned in the same change (comments and `any`); one final pass before Phase 9.
 
 ## Tasks
 
@@ -109,6 +110,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 ### Phase 9: Recruiter demo
 
+- [ ] 9.0 Code presentation pass before the demo, over files no task has cleaned yet: trim comments to the why, remove plan IDs from code, replace `any` and fix the `no-unsafe-*` lint warnings | S18 | inline | commit: —
 - [ ] 9.1 Record a short video: hotkey → speak → text appears in another app (TextEdit, browser form) | S11 | user | commit: —
 - [ ] 9.2 Demo page on the project domain: the video, plus the web app in cloud mode (visitor's own keys) | S11, S8 | inline | commit: —
 - [ ] 9.3 User action: choose the static host for the domain and point DNS to it | S11 | user | commit: —
@@ -294,3 +296,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
   - The three models are Parakeet TDT 0.6B v3 (kept as the quality fallback), Parakeet Ultra and Nemotron 3.5 Streaming, all on sherpa-onnx: no runtime change. Nemotron is the live-text option; the published Spanish numbers favor v3/Ultra for push-to-talk, so the default is decided by 11.4, not now.
   - Third-party model files (Ultra) are pinned by revision and SHA-256, like Handy's catalog.
   - S17: other apps are studied through their open source code and published docs only; no reverse engineering of closed apps.
+
+- **L31** (user, verbatim): "si tuvieramos qeu mejorar la presentacion del codigo y retirar emojis y exceso de comentarios esa seria una tarea para ahora o para despues?" — then "si" to fixing the rule now and doing the cleanup later.
+  - Evidence: no emojis in `src/` or `electron/` source; comment lines reach 36 % (`desktopStatus.ts`), 32 % (`preload.cjs`) and 25 % (`audio.ts`, `model-files.cjs`); 41 plan-ID references in code comments; of the 147 lint warnings most are `no-unsafe-*` (99) and `no-explicit-any` (15).
+  - Decision: the rule in S18 applies from Phase 10 on (also written in the local, git-ignored `AGENTS.md`, so every agent on this machine follows it); no separate cleanup now, because Phase 10 rewrites the files with the most comments; 9.0 is the final pass.
