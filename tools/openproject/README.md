@@ -26,13 +26,13 @@ Only lines under `## Tasks` are parsed. Parsing stops at `## Log`.
 
 ## How the ODD maps to OpenProject
 
-| Markdown                                                 | OpenProject work package                                                                           |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `odd/tasks/<feature>.md`                                 | **Epic** `[<feature>] ODD feature`                                                                 |
-| `### Phase N: ...` under `## Tasks`                      | **Feature** `[<feature> PN] Phase N: ...` (child of the Epic)                                      |
-| `- [ ] <id> <task> \| S# \| route \| commit: <sha or —>` | **Task** `[<feature> <id>] <task>` (child of the Feature); S#, route and commit in its description |
-| `- [x] ...`                                              | Same Task with status **Closed**                                                                   |
-| `openspec/changes/archive/<name>/tasks.md`               | Epic `[<name>] OpenSpec change (archived)` and children, closed                                    |
+| Markdown                                                 | OpenProject work package                                                                                                                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `odd/tasks/<feature>.md`                                 | **Epic** `[<feature>] ODD feature`                                                                                                                                        |
+| `### Phase N: ...` under `## Tasks`                      | **Feature** `[<feature> PN] Phase N: ...` (child of the Epic)                                                                                                             |
+| `- [ ] <id> <task> \| S# \| route \| commit: <sha or —>` | **Task** `[<feature> <id>] <task>` (child of the Feature); S#, route and commit in its description, each commit sha linked to `github.com/dotanote/dotanote/commit/<sha>` |
+| `- [x] ...`                                              | Same Task with status **Closed**                                                                                                                                          |
+| `openspec/changes/archive/<name>/tasks.md`               | Epic `[<name>] OpenSpec change (archived)` and children, closed                                                                                                           |
 
 The bracketed prefix (`[<feature> <id>]`) is the stable key. The script uses it to find work packages on later runs. The task text is everything before the first `|`.
 

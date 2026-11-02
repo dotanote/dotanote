@@ -27,6 +27,7 @@ const dryRun = process.argv.includes('--dry-run');
 const PROJECT_IDENTIFIER = 'dotanote';
 const PROJECT_NAME = 'dotanote';
 const SUBJECT_MAX = 255;
+const COMMIT_URL = 'https://github.com/dotanote/dotanote/commit';
 
 function loadEnv() {
   const envPath = join(here, '.env');
@@ -78,10 +79,15 @@ function describeFields([specs, route, commit]) {
   return [
     specs && `Specs: ${specs.trim()}`,
     route && `Route: ${route.trim()}`,
-    commit && `Commit: ${commit.replace(/^\s*commit:\s*/, '').trim()}`,
+    commit && `Commit: ${linkCommits(commit.replace(/^\s*commit:\s*/, '').trim())}`,
   ]
     .filter(Boolean)
     .join(' · ');
+}
+
+// "e7f2aec, bd3178b" -> "[e7f2aec](<url>/e7f2aec), [bd3178b](<url>/bd3178b)"; "—" stays as is.
+function linkCommits(commits) {
+  return commits.replace(/\b[0-9a-f]{7,40}\b/g, (sha) => `[${sha}](${COMMIT_URL}/${sha})`);
 }
 
 // ---------- OpenSpec archive parsing ----------
