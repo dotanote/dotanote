@@ -415,12 +415,25 @@ describe('choosing a model', () => {
     );
   });
 
-  it('refuses the streaming model with a clear error', async () => {
+  it('loads the streaming model like any other when the choice is not remembered', async () => {
     const installModel = vi.fn((): Promise<VerificationResult> => Promise.resolve(verifiedResult()));
     const { service } = createService({ installModel });
 
-    await expect(service.selectModel(NEMOTRON_ID)).rejects.toThrow(/not supported yet/i);
+    await service.selectModel(NEMOTRON_ID, { persist: false });
+
+    expect(service.getModelCatalog().activeModelId).toBe(NEMOTRON_ID);
+  });
+
+  it('refuses a remembered choice of a model the settings cannot offer, before any install', async () => {
+    const installModel = vi.fn((): Promise<VerificationResult> => Promise.resolve(verifiedResult()));
+    const { service } = createService({ installModel });
+    await service.prepare();
+    installModel.mockClear();
+
+    await expect(service.selectModel(NEMOTRON_ID)).rejects.toThrow(/cannot be chosen yet/i);
+
     expect(installModel).not.toHaveBeenCalled();
+    expect(service.getModelCatalog().activeModelId).toBe(MODEL_ID);
   });
 
   it('loads the chosen model and releases the previous one', async () => {

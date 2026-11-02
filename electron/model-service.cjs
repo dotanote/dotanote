@@ -18,6 +18,7 @@ const {
   NUM_THREADS,
   PROVIDER_NAME,
   copySamplesToLocalBuffer,
+  canSelectModel,
   createRecognizer: createSherpaRecognizer,
   supportsModel,
 } = require('./recognizer.cjs');
@@ -380,6 +381,11 @@ function createModelService({
       }
       if (!supportsModel(model)) {
         throw new Error(`The model ${model.displayName} is not supported yet.`);
+      }
+      // A remembered choice must be one the next start can reopen; the smoke
+      // check does not remember, so it may still load any supported model.
+      if (options.persist !== false && !canSelectModel(model)) {
+        throw new Error(`The model ${model.displayName} cannot be chosen yet.`);
       }
       if (model.id === activeModelId && recognizer) {
         return getModelCatalog();

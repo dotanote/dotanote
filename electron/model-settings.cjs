@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { getDefaultModel, getModelById } = require('./model-catalog.cjs');
-const { supportsModel } = require('./recognizer.cjs');
+const { canSelectModel } = require('./recognizer.cjs');
 
 const SETTINGS_FILE_PATH = ['settings', 'local-model.json'];
 
@@ -15,8 +15,9 @@ function resolveSettingsPath(userDataPath) {
 /**
  * The model the user chose, or the default one.
  *
- * A missing, broken, unknown or unsupported file falls back to the default
- * model: the app must always start with a model it can run.
+ * A missing, broken, unknown or not selectable file falls back to the default
+ * model: the app must always start with a model it can run and the settings
+ * can offer.
  */
 function readSelectedModelId(userDataPath) {
   try {
@@ -24,7 +25,7 @@ function readSelectedModelId(userDataPath) {
     const parsed = JSON.parse(raw);
     const model = typeof parsed?.modelId === 'string' ? getModelById(parsed.modelId) : undefined;
 
-    return model && supportsModel(model) ? model.id : getDefaultModel().id;
+    return model && canSelectModel(model) ? model.id : getDefaultModel().id;
   } catch {
     return getDefaultModel().id;
   }
