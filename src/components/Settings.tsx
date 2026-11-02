@@ -761,9 +761,9 @@ function GeneralSettings({
             onChange={(val) => updateSetting('language', val)}
             options={[
               { value: 'en', label: 'English' },
-              { value: 'es', label: 'Español' },
-              { value: 'fr', label: 'Français' },
-              { value: 'pt', label: 'Português' },
+              { value: 'es', label: 'Spanish' },
+              { value: 'fr', label: 'French' },
+              { value: 'pt', label: 'Portuguese' },
               { value: 'auto', label: 'Auto-detect' },
             ]}
           />

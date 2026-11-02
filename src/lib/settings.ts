@@ -20,35 +20,35 @@ export function createDefaultMagicFormats(): MagicFormat[] {
       id: 'default',
       name: 'Executive',
       prompt:
-        'Actúa como un asistente ejecutivo experto. Transforma esta transcripción en una nota profesional y estructurada.',
+        'Act as an expert executive assistant. Transform this transcript into a professional, structured note. Preserve the original language.',
       isDefault: true,
       isPinned: true,
     },
     {
       id: 'formal',
       name: 'Formal',
-      prompt: 'Reescribe este texto con un tono altamente profesional, formal y corporativo.',
+      prompt:
+        'Rewrite this text in a highly professional, formal, corporate tone. Preserve the original language.',
       isPinned: true,
     },
     {
       id: 'casual',
       name: 'Casual',
-      prompt: 'Reescribe este texto con un tono cercano, amigable y conversacional.',
+      prompt:
+        'Rewrite this text in a warm, friendly, conversational tone. Preserve the original language.',
       isPinned: true,
     },
     {
       id: 'puntual',
-      name: 'Puntual',
+      name: 'Key Points',
       prompt:
-        'Extrae los puntos clave de este texto y preséntalos en una lista de viñetas (bullet points) concisa.',
+        'Extract the key points from this text and present them as a concise bulleted list. Preserve the original language.',
       isPinned: true,
     },
   ];
 }
 
 /**
- * True when the app uses the keys of the user.
- *
  * The switch in Settings decides whether the stored keys are used at all, so
  * a key that is stored while the switch is off does not count.
  */
@@ -65,8 +65,6 @@ export function hasApiKeys(config: AIConfig): boolean {
 }
 
 /**
- * True when the cloud can transcribe.
- *
  * Only Groq and Gemini transcribe; the other providers rewrite text.
  */
 export function hasTranscriptionKeys(config: AIConfig): boolean {
@@ -117,12 +115,34 @@ export function loadGeneralSettings(): GeneralSettings {
   }
 }
 
+const LEGACY_FORMAT_PROMPTS: Record<string, string> = {
+  default:
+    'Actúa como un asistente ejecutivo experto. Transforma esta transcripción en una nota profesional y estructurada.',
+  formal: 'Reescribe este texto con un tono altamente profesional, formal y corporativo.',
+  casual: 'Reescribe este texto con un tono cercano, amigable y conversacional.',
+  puntual:
+    'Extrae los puntos clave de este texto y preséntalos en una lista de viñetas (bullet points) concisa.',
+};
+
 export function loadMagicFormats(): MagicFormat[] {
   const saved = localStorage.getItem('vnote_formats');
   if (!saved) return createDefaultMagicFormats();
   try {
     const parsed = JSON.parse(saved) as MagicFormat[];
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const defaults = createDefaultMagicFormats();
+      return parsed.map((format) => {
+        const builtin = defaults.find((candidate) => candidate.id === format.id);
+        if (!builtin) return format;
+        // Exact matching preserves edits while updating untouched built-in copy.
+        return {
+          ...format,
+          name: format.id === 'puntual' && format.name === 'Puntual' ? builtin.name : format.name,
+          prompt:
+            format.prompt === LEGACY_FORMAT_PROMPTS[format.id] ? builtin.prompt : format.prompt,
+        };
+      });
+    }
     return createDefaultMagicFormats();
   } catch {
     return createDefaultMagicFormats();

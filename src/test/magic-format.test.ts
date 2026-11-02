@@ -20,7 +20,7 @@ describe('createDefaultMagicFormats', () => {
     });
   });
 
-  it('has Formal, Casual, and Puntual formats', () => {
+  it('has Formal, Casual, and Key Points formats', () => {
     const formats = createDefaultMagicFormats();
     expect(formats.find((f) => f.id === 'formal')).toMatchObject({
       name: 'Formal',
@@ -31,7 +31,7 @@ describe('createDefaultMagicFormats', () => {
       isPinned: true,
     });
     expect(formats.find((f) => f.id === 'puntual')).toMatchObject({
-      name: 'Puntual',
+      name: 'Key Points',
       isPinned: true,
     });
   });
@@ -100,14 +100,14 @@ describe('getFormatPrompt', () => {
   it('returns the prompt for the selected format by id', () => {
     const formats = createDefaultMagicFormats();
     const prompt = getFormatPrompt(formats, 'casual');
-    expect(prompt).toBe('Reescribe este texto con un tono cercano, amigable y conversacional.');
+    expect(prompt).toBe('Rewrite this text in a warm, friendly, conversational tone. Preserve the original language.');
   });
 
   it('returns the default prompt when no id is provided', () => {
     const formats = createDefaultMagicFormats();
     const prompt = getFormatPrompt(formats, undefined);
     expect(prompt).toBe(
-      'Actúa como un asistente ejecutivo experto. Transforma esta transcripción en una nota profesional y estructurada.'
+      'Act as an expert executive assistant. Transform this transcript into a professional, structured note. Preserve the original language.'
     );
   });
 
@@ -115,7 +115,7 @@ describe('getFormatPrompt', () => {
     const formats = createDefaultMagicFormats();
     const prompt = getFormatPrompt(formats, 'nonexistent');
     expect(prompt).toBe(
-      'Actúa como un asistente ejecutivo experto. Transforma esta transcripción en una nota profesional y estructurada.'
+      'Act as an expert executive assistant. Transform this transcript into a professional, structured note. Preserve the original language.'
     );
   });
 
