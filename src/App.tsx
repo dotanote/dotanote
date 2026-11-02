@@ -30,6 +30,7 @@ import {
   saveHistory,
 } from './lib/history';
 import { getFormatPrompt } from './lib/magic-format';
+import { OutputLanguage, withOutputLanguage } from './lib/output-language';
 import {
   loadDictionary,
   saveDictionary,
@@ -598,6 +599,14 @@ export default function App() {
     setHistory((prev) => togglePinEntry(prev, id));
   };
 
+  const handleOutputLanguageChange = (id: string, language: OutputLanguage) => {
+    setHistory((previous) => previous.map((entry) =>
+      entry.id === id && !entry.isEnhancing && !entry.enhancedText
+        ? { ...entry, outputLanguage: language }
+        : entry
+    ));
+  };
+
   const handleEnhance = async (id: string, formatId?: string) => {
     const item = history.find((h) => h.id === id);
     if (!item || item.enhancedText || item.isEnhancing || !orchestrator) return;
@@ -605,7 +614,7 @@ export default function App() {
     setHistory((prev) => prev.map((h) => (h.id === id ? { ...h, isEnhancing: true } : h)));
 
     try {
-      const customPrompt = getFormatPrompt(magicFormats, formatId);
+      const customPrompt = withOutputLanguage(getFormatPrompt(magicFormats, formatId), item.outputLanguage);
 
       const { text, metadata } = await orchestrator.enhance(item.text, customPrompt);
       setHistory((prev) =>
@@ -786,6 +795,7 @@ export default function App() {
               onDelete={deleteResult}
               onCopy={copyToClipboard}
               onEnhance={(id, formatId) => void handleEnhance(id, formatId)}
+              onOutputLanguageChange={handleOutputLanguageChange}
               copiedId={copiedId}
               onUploadClick={() => fileInputRef.current?.click()}
               isProcessingFile={isProcessingFile}

@@ -127,8 +127,8 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [x] 9.5 Translate the remaining Spanish UI copy to English (upload button and tooltip, empty and processing states, drop zone, error messages, Magic Format help, pin hint, placeholder and alert); the dictation language selector and the default Magic Format prompts stay as they are | S20, S18 | inline | commit: 346fe0c
 - [x] 9.6 Show the errors the app already detects (microphone denied, file too large, unsupported format, no clear speech, Magic Format failed, orchestrator not ready): `setError` writes to a discarded state, so today they are silent; surface them through the existing toast | S21, S5, S9 | inline | commit: a6a5f8f
 - [x] 9.7 Capture reference images of the app for the landing page designer (01-home-empty to 09-dictionary, optional 10-record-flow.mp4) into the dotanote-website repo; no code change | S22, S11 | inline | commit: — (files in dotanote-website, not committed)
-- [x] 9.8 Translate the remaining default Magic Format names/prompts and Web Speech error; preserve customized saved formats | S23, S18 | inline | commit: —
-- [ ] 9.9 Independent per-card Magic Format output language (Original, EN, ES, FR, PT), styled like the recording capsule selector; persist choices, retain original text, no call on selection | S23, S5, S7, S8, S9 | inline | commit: —
+- [x] 9.8 Translate the remaining default Magic Format names/prompts and Web Speech error; preserve customized saved formats | S23, S18 | inline | commit: cbd588b
+- [x] 9.9 Independent per-card Magic Format output language (Original, EN, ES, FR, PT), styled like the recording capsule selector; persist choices, retain original text, no call on selection | S23, S5, S7, S8, S9 | inline | commit: —
 - [ ] 9.3 User action: choose the static host for the domain and point DNS to it | S11 | user | commit: —
 
 ### Phase 8: Desktop app — Windows
@@ -392,7 +392,9 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
   | 8 | feat/dictation-08-free-app | fbb008b | Free/account-less UI cleanup |
   | 9 | feat/dictation-09-english-ui | fc1333e | English interface copy |
   | 10 | fix/dictation-10-visible-errors | 04f7d03 | Error toasts and capture delivery log |
-  | 11 | feat/dictation-11-english-defaults | pending commit | English built-in formats and remaining labels/error |
+  | 11 | feat/dictation-11-english-defaults | cbd588b | English built-in formats and remaining labels/error |
   | 12 | feat/local-voice-dictation | pending commit | Per-card Magic Format language and delivery record |
 
   PR 1 targets main; every later PR targets the preceding branch. Existing large atomic commits stay cohesive with their tests; report over-budget ranges explicitly rather than rewriting shared history or creating artificial test-only slices. The repository has no .github policy/template, required issue/type checks, or size:exception label; do not invent those as repository enforcement. Current integration verification: 274 tests, types, lint (0 errors/44 warnings), build and v3 smoke pass; historic slice checks are recorded in their original evidence entries, not claimed as freshly rerun during delivery. Manual in-window microphone verification remains user work; no paid cloud requests were made.
+
+- **L51** (delivery progress): user authorized the issue/label setup; issue https://github.com/dotanote/dotanote/issues/1 has status:approved. Task 9.8 is commit cbd588b. Task 9.9 is the next coherent work unit, with its tests, README and sample screenshot; no history rewrite or force push is used. Native review remains off.
