@@ -46,6 +46,35 @@ export function createDefaultMagicFormats(): MagicFormat[] {
   ];
 }
 
+/**
+ * True when the app uses the keys of the user.
+ *
+ * The switch in Settings decides whether the stored keys are used at all, so
+ * a key that is stored while the switch is off does not count.
+ */
+export function hasApiKeys(config: AIConfig): boolean {
+  if (!config.useCustomKeys) return false;
+
+  return Boolean(
+    config.groqKey ||
+    config.geminiKey ||
+    config.anthropicKey ||
+    config.qwenKey ||
+    config.openRouterKey
+  );
+}
+
+/**
+ * True when the cloud can transcribe.
+ *
+ * Only Groq and Gemini transcribe; the other providers rewrite text.
+ */
+export function hasTranscriptionKeys(config: AIConfig): boolean {
+  if (!config.useCustomKeys) return false;
+
+  return Boolean(config.groqKey || config.geminiKey);
+}
+
 export function loadAIConfig(): AIConfig {
   const saved = localStorage.getItem('vnote_ai_config');
   if (!saved) return createDefaultAIConfig();
@@ -78,8 +107,10 @@ export function loadGeneralSettings(): GeneralSettings {
       settings.autoExportFormat = parsed.autoExportFormat as GeneralSettings['autoExportFormat'];
     }
     if (typeof parsed.showHints === 'boolean') settings.showHints = parsed.showHints;
-    if (typeof parsed.defaultSidebarVisible === 'boolean') settings.defaultSidebarVisible = parsed.defaultSidebarVisible;
-    if (typeof parsed.defaultDashboardVisible === 'boolean') settings.defaultDashboardVisible = parsed.defaultDashboardVisible;
+    if (typeof parsed.defaultSidebarVisible === 'boolean')
+      settings.defaultSidebarVisible = parsed.defaultSidebarVisible;
+    if (typeof parsed.defaultDashboardVisible === 'boolean')
+      settings.defaultDashboardVisible = parsed.defaultDashboardVisible;
     return settings;
   } catch {
     return createDefaultGeneralSettings();

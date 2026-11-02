@@ -2,6 +2,8 @@
 
 Speak instead of typing. dotanote turns your voice into text and keeps every transcript in a history you can copy from. The desktop app runs the speech model on your own computer, so the audio never leaves it.
 
+The app is free: it has no accounts, no subscriptions and no plan tiers. The desktop app transcribes on your own computer; the web app uses the API keys you enter yourself.
+
 ![dotanote home view with transcription history and stats dashboard](docs/screenshots/home.png)
 
 _Screenshots use sample data._
@@ -50,7 +52,7 @@ pnpm install
 | Web app     | `pnpm dev`     | Open `http://localhost:3000`                  |
 | Desktop app | `pnpm desktop` | The first start downloads the model (~487 MB) |
 
-**API keys** go in **Settings → AI Providers** (turn on Custom API mode). They are never read from environment variables, so no key ends up in a build. Cloud providers receive the audio or text you send them.
+**API keys** go in **Settings → AI Providers** (turn the switch on and add your own). They are never read from environment variables, so no key ends up in a build. Cloud providers receive the audio or text you send them.
 
 **macOS permissions:** the desktop app asks for the Microphone on its first start. Without it, macOS records silence instead of failing, so the app warns you.
 
