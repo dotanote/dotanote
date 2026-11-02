@@ -14,6 +14,7 @@ const CHANNELS = {
   modelDownload: 'dotanote:model-download',
   modelStatusChanged: 'dotanote:model-status-changed',
   modelCatalog: 'dotanote:model-catalog',
+  selectModel: 'dotanote:select-model',
   notice: 'dotanote:notice',
 };
 
@@ -49,6 +50,11 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
   /** The state of every model of the catalog. */
   getModelCatalog() {
     return ipcRenderer.invoke(CHANNELS.modelCatalog);
+  },
+
+  /** Switches to another model of the catalog. */
+  selectModel(modelId) {
+    return ipcRenderer.invoke(CHANNELS.selectModel, modelId);
   },
 
   /** Subscribes to model state changes. Returns an unsubscribe function. */

@@ -38,6 +38,13 @@ function installDesktopBridge(status: DesktopModelStatus) {
     transcribe,
     getModelStatus: vi.fn().mockResolvedValue(status),
     downloadModel: vi.fn(),
+    getModelCatalog: vi.fn().mockResolvedValue({
+      defaultModelId: 'parakeet-tdt-0.6b-v3-int8',
+      activeModelId: 'parakeet-tdt-0.6b-v3-int8',
+      activeModelName: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8',
+      models: [],
+    }),
+    selectModel: vi.fn(),
     onModelStatus: vi.fn().mockReturnValue(() => undefined),
     onNotice: vi.fn().mockReturnValue(() => undefined),
   };
@@ -66,7 +73,7 @@ class FakeAudioContext {
   }
 }
 
-describe('dictating while the local model is loading (T5.2, S13)', () => {
+describe('dictating while the local model is loading', () => {
   beforeEach(() => {
     (window as unknown as { AudioContext?: unknown }).AudioContext = FakeAudioContext;
   });

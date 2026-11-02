@@ -2,8 +2,11 @@ import { AudioContextLike, decodeBlobToMono16k } from '../../lib/audio';
 import { DesktopBridge, ModelMetadata, TranscriptionEngine } from '../../types';
 import { modelNotReadyMessage } from './desktopStatus';
 
-/** Name of the on-device model, as shown in the history metadata (S1). */
+/** Name of the on-device model, as shown in the history metadata. */
 export const DESKTOP_MODEL_NAME = 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8';
+
+/** Id of the on-device model, as shown in the history metadata. */
+export const DESKTOP_MODEL_ID = 'parakeet-tdt-0.6b-v3-int8';
 
 /** Provider name shown in the history metadata. */
 export const DESKTOP_PROVIDER_NAME = 'Local (sherpa-onnx)';
@@ -11,7 +14,7 @@ export const DESKTOP_PROVIDER_NAME = 'Local (sherpa-onnx)';
 /**
  * Raised when the desktop app is asked to transcribe before the local model
  * is ready. The orchestrator catches it and falls back to the cloud engines
- * when the user entered a key (S1, S8).
+ * when the user entered a key.
  */
 export class DesktopModelNotReadyError extends Error {
   constructor(message = 'The local speech model is not ready yet.') {
@@ -21,10 +24,10 @@ export class DesktopModelNotReadyError extends Error {
 }
 
 /**
- * On-device transcription for the Electron build (task T5.2).
+ * On-device transcription for the Electron build.
  *
  * The renderer decodes the recording, downmixes and resamples it to 16 kHz
- * mono (task T4.1) and sends the samples over IPC. The main process keeps a
+ * mono and sends the samples over IPC. The main process keeps a
  * single `sherpa-onnx` recognizer in memory and returns the transcript.
  */
 export class DesktopParakeetEngine implements TranscriptionEngine {
@@ -42,7 +45,7 @@ export class DesktopParakeetEngine implements TranscriptionEngine {
     const status = await this.bridge.getModelStatus();
     if (status.status !== 'ready') {
       // The orchestrator catches this and falls back to the cloud engines
-      // when the user entered a key (S13).
+      // when the user entered a key.
       throw new DesktopModelNotReadyError(modelNotReadyMessage(status));
     }
 
@@ -56,6 +59,7 @@ export class DesktopParakeetEngine implements TranscriptionEngine {
     return {
       text: result.text,
       metadata: {
+        modelId: result.metadata?.modelId ?? DESKTOP_MODEL_ID,
         modelName: result.metadata?.modelName ?? DESKTOP_MODEL_NAME,
         providerName: result.metadata?.providerName ?? DESKTOP_PROVIDER_NAME,
       },

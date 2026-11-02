@@ -10,7 +10,8 @@ const sherpa = require('sherpa-onnx-node');
 const { app, BrowserWindow, ipcMain, session, shell, systemPreferences } = electron;
 
 const { createModelService } = require('./model-service.cjs');
-const { MODEL_NAME, sherpaVersion } = require('./recognizer.cjs');
+const { getDefaultModel } = require('./model-catalog.cjs');
+const { sherpaVersion } = require('./recognizer.cjs');
 
 /** Root of the repository, used to find the Vite build and the dev server. */
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -25,6 +26,7 @@ const CHANNELS = {
   modelDownload: 'dotanote:model-download',
   modelStatusChanged: 'dotanote:model-status-changed',
   modelCatalog: 'dotanote:model-catalog',
+  selectModel: 'dotanote:select-model',
   notice: 'dotanote:notice',
 };
 
@@ -133,6 +135,15 @@ function registerIpcHandlers() {
   ipcMain.handle(CHANNELS.modelStatus, () => modelService.getStatus());
 
   ipcMain.handle(CHANNELS.modelCatalog, () => modelService.getModelCatalog());
+
+  ipcMain.handle(CHANNELS.selectModel, async (_event, modelId) => {
+    try {
+      return await modelService.selectModel(modelId);
+    } catch (error) {
+      console.error('MODEL_SELECT_FAILED', error);
+      throw new Error(error?.message ?? 'The model could not be selected.', { cause: error });
+    }
+  });
 
   ipcMain.handle(CHANNELS.modelDownload, async () => modelService.download());
 }
@@ -309,7 +320,7 @@ async function loadRenderer() {
 }
 
 /** Headless check: transcribes a WAV through the production code path. */
-async function runSmoke(wavPath) {
+async function runSmoke(wavPath, modelId) {
   const startedAt = Date.now();
 
   // Same shape as the renderer payload: samples copied into an ArrayBuffer.
@@ -317,10 +328,12 @@ async function runSmoke(wavPath) {
   const payload = new Float32Array(wave.samples.length);
   payload.set(wave.samples);
 
+  // The check does not change the model the user chose.
+  await modelService.selectModel(modelId, { persist: false });
   const result = await modelService.transcribe(payload.buffer);
 
   console.log(
-    `SMOKE_OK sherpa_onnx_node=${sherpaVersion} model=${MODEL_NAME} ` +
+    `SMOKE_OK sherpa_onnx_node=${sherpaVersion} model=${result.metadata.modelId} ` +
       `wav=${wavPath} elapsed_ms=${Date.now() - startedAt} ` +
       `transcript=${result.text}`
   );
@@ -369,12 +382,16 @@ const smokeIndex = process.argv.indexOf('--smoke');
 if (smokeIndex >= 0) {
   const wavArgument = process.argv[smokeIndex + 1];
   if (!wavArgument) {
-    console.error('Usage: electron electron/main.cjs --smoke <wav>');
+    console.error('Usage: electron electron/main.cjs --smoke <wav> [--model <id>]');
     app.exit(2);
   } else {
+    const modelIndex = process.argv.indexOf('--model');
+    const modelArgument = modelIndex >= 0 ? process.argv[modelIndex + 1] : undefined;
+    const modelId = modelArgument ?? getDefaultModel().id;
+
     app
       .whenReady()
-      .then(() => runSmoke(path.resolve(wavArgument)))
+      .then(() => runSmoke(path.resolve(wavArgument), modelId))
       .catch((error) => {
         console.error('SMOKE_FAILED', error?.stack ?? error);
         app.exit(1);

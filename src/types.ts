@@ -25,6 +25,8 @@ export interface GeneralSettings {
 
 export interface ModelMetadata {
   modelName: string;
+  /** Id of the catalog model that produced the transcript. */
+  modelId?: string;
   providerName: string;
 }
 
@@ -70,6 +72,9 @@ export interface DesktopModelCatalogEntry {
 /** Every model of the catalog with its state, as the settings show them. */
 export interface DesktopModelCatalog {
   defaultModelId: string;
+  /** The model that is loaded right now. */
+  activeModelId: string;
+  activeModelName: string;
   models: DesktopModelCatalogEntry[];
 }
 
@@ -104,13 +109,10 @@ export interface DesktopBridge {
   getModelStatus(): Promise<DesktopModelStatus>;
   /** Starts (or retries) the model download. */
   downloadModel(): Promise<DesktopModelStatus>;
-  /**
-   * The state of every model of the catalog.
-   *
-   * Optional because a bridge built before the catalog existed does not have
-   * it, and the web build has no bridge at all.
-   */
-  getModelCatalog?(): Promise<DesktopModelCatalog>;
+  /** The state of every model of the catalog. */
+  getModelCatalog(): Promise<DesktopModelCatalog>;
+  /** Switches to another model of the catalog. */
+  selectModel(modelId: string): Promise<DesktopModelCatalog>;
   /** Subscribes to model state changes; returns an unsubscribe function. */
   onModelStatus(listener: (status: DesktopModelStatus) => void): () => void;
   /** Subscribes to notices from the main process. */
