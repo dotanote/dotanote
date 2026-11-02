@@ -29,15 +29,17 @@ export interface ModelMetadata {
 }
 
 /**
- * Lifecycle of the on-device Parakeet model inside the desktop app (T5.3).
+ * Lifecycle of an on-device model inside the desktop app.
  *
- * `missing` -> `downloading` -> `extracting` -> `loading` -> `ready`, with
- * `error` as the failure state. The renderer only mirrors these states.
+ * `not-installed` -> `downloading` -> `extracting` -> `verifying` -> `loading`
+ * -> `ready`, with `error` as the failure state. The renderer only mirrors
+ * these states.
  */
 export type DesktopModelState =
-  | 'missing'
+  | 'not-installed'
   | 'downloading'
   | 'extracting'
+  | 'verifying'
   | 'loading'
   | 'ready'
   | 'error';
@@ -45,12 +47,30 @@ export type DesktopModelState =
 export interface DesktopModelStatus {
   status: DesktopModelState;
   modelName: string;
+  /** Catalog model this state belongs to. */
+  modelId?: string;
   /** Download progress between 0 and 1. */
   progress?: number;
   downloadedBytes?: number;
   totalBytes?: number;
   /** Short English explanation, shown to the user when something fails. */
   message?: string;
+}
+
+/** The state of one model of the catalog. */
+export interface DesktopModelCatalogEntry {
+  modelId: string;
+  displayName: string;
+  kind: 'offline' | 'streaming';
+  status: DesktopModelState;
+  progress?: number;
+  message?: string;
+}
+
+/** Every model of the catalog with its state, as the settings show them. */
+export interface DesktopModelCatalog {
+  defaultModelId: string;
+  models: DesktopModelCatalogEntry[];
 }
 
 export interface DesktopTranscriptionResult {
@@ -61,7 +81,7 @@ export interface DesktopTranscriptionResult {
 
 /**
  * A message the Electron main process sends to the renderer, for example the
- * macOS microphone permission result (L19).
+ * macOS microphone permission result.
  */
 export interface DesktopNotice {
   type: 'info' | 'warning' | 'error';
@@ -70,7 +90,7 @@ export interface DesktopNotice {
 }
 
 /**
- * The only surface the Electron preload exposes to the React app (T5.1).
+ * The only surface the Electron preload exposes to the React app.
  *
  * The renderer never touches Node or Electron directly: it decodes the
  * recording, resamples it to 16 kHz mono and asks the main process to run
@@ -84,6 +104,13 @@ export interface DesktopBridge {
   getModelStatus(): Promise<DesktopModelStatus>;
   /** Starts (or retries) the model download. */
   downloadModel(): Promise<DesktopModelStatus>;
+  /**
+   * The state of every model of the catalog.
+   *
+   * Optional because a bridge built before the catalog existed does not have
+   * it, and the web build has no bridge at all.
+   */
+  getModelCatalog?(): Promise<DesktopModelCatalog>;
   /** Subscribes to model state changes; returns an unsubscribe function. */
   onModelStatus(listener: (status: DesktopModelStatus) => void): () => void;
   /** Subscribes to notices from the main process. */
@@ -94,7 +121,7 @@ export interface DesktopBridge {
  * Voice -> text.
  *
  * Every engine that turns a recording into text implements this contract:
- * the cloud providers today, and later the on-device Parakeet engine (S1).
+ * the cloud providers today, and later the on-device Parakeet engine.
  * The input stays an audio `Blob` plus the language/dictionary prompt so the
  * same call sites work for every engine; a local engine decodes the blob
  * itself.
@@ -110,7 +137,7 @@ export interface TranscriptionEngine {
 /**
  * Text -> text (Magic Format and other rewriting).
  *
- * These rewrites always run in the cloud (S7), so they have their own
+ * These rewrites always run in the cloud, so they have their own
  * contract and are never used to transcribe audio.
  */
 export interface EnhancementProvider {

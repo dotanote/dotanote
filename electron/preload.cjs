@@ -3,7 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 /**
- * The IPC contract between the renderer and the main process (task T5.1).
+ * The IPC contract between the renderer and the main process.
  *
  * The preload script runs sandboxed, so it cannot import other project files
  * and repeats the channel names the main process listens on.
@@ -13,12 +13,13 @@ const CHANNELS = {
   modelStatus: 'dotanote:model-status',
   modelDownload: 'dotanote:model-download',
   modelStatusChanged: 'dotanote:model-status-changed',
+  modelCatalog: 'dotanote:model-catalog',
   notice: 'dotanote:notice',
 };
 
 /**
  * The only API the React app can reach. Everything else stays in the main
- * process: no Node, no filesystem, no child processes (S2).
+ * process: no Node, no filesystem, no child processes.
  */
 contextBridge.exposeInMainWorld('dotanoteDesktop', {
   isDesktop: true,
@@ -43,6 +44,11 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
   /** Starts (or retries) the model download. */
   downloadModel() {
     return ipcRenderer.invoke(CHANNELS.modelDownload);
+  },
+
+  /** The state of every model of the catalog. */
+  getModelCatalog() {
+    return ipcRenderer.invoke(CHANNELS.modelCatalog);
   },
 
   /** Subscribes to model state changes. Returns an unsubscribe function. */
