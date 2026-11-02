@@ -26,7 +26,15 @@ interface ModelCatalogEntry {
 
 interface ModelCatalog {
   defaultModelId: string;
+  activeModelId: string;
+  activeModelName: string;
   models: ModelCatalogEntry[];
+}
+
+interface TranscriptionResult {
+  text: string;
+  metadata: { modelId?: string; modelName: string; providerName: string };
+  elapsedMs: number;
 }
 
 interface ModelService {
@@ -34,6 +42,8 @@ interface ModelService {
   getModelCatalog(): ModelCatalog;
   prepare(options?: { force?: boolean }): Promise<void>;
   download(): Promise<ModelServiceStatus>;
+  selectModel(modelId: string, options?: { persist?: boolean }): Promise<ModelCatalog>;
+  transcribe(buffer: ArrayBuffer): Promise<TranscriptionResult>;
 }
 
 interface ModelServiceModule {
@@ -44,6 +54,8 @@ const modelServiceModule = require('../../electron/model-service.cjs') as ModelS
 
 const MODEL_NAME = 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8';
 const MODEL_ID = 'parakeet-tdt-0.6b-v3-int8';
+const ULTRA_ID = 'parakeet-ultra-int8';
+const NEMOTRON_ID = 'nemotron-3.5-streaming-560ms-int8';
 
 interface DownloadProgress {
   downloadedBytes: number;
@@ -68,15 +80,25 @@ interface VerificationResult {
   hashed: number;
 }
 
+interface RecognizerAdapter {
+  modelId: string;
+  modelName: string;
+  kind: string;
+  transcribe(samples: Float32Array): string;
+  release(): void;
+}
+
 interface ServiceOverrides {
   installModel?: (options: InstallOptions) => Promise<VerificationResult>;
-  createRecognizer?: (modelDirectory: string) => unknown;
+  createRecognizer?: (model: { id: string; modelName: string }) => RecognizerAdapter;
   envOverride?: string;
+  readSelectedModelId?: (userDataPath: string) => string;
+  writeSelectedModelId?: (userDataPath: string, modelId: string) => void;
   verifyModel?: (
     directory: string,
     model: { id: string },
     options?: { onHash?: (fileName: string) => void }
-  ) => VerificationResult;
+  ) => VerificationResult | Promise<VerificationResult>;
 }
 
 function verifiedResult(overrides: Partial<VerificationResult> = {}): VerificationResult {
@@ -87,6 +109,16 @@ function verifiedResult(overrides: Partial<VerificationResult> = {}): Verificati
     markerUsed: false,
     hashed: 0,
     ...overrides,
+  };
+}
+
+function fakeAdapter(model: { id: string; modelName: string }): RecognizerAdapter {
+  return {
+    modelId: model.id,
+    modelName: model.modelName,
+    kind: 'offline',
+    transcribe: () => `text from ${model.id}`,
+    release: () => undefined,
   };
 }
 
@@ -114,7 +146,9 @@ function createService(overrides: ServiceOverrides = {}) {
     getUserDataPath: () => '/tmp/dotanote-test',
     envOverride: overrides.envOverride,
     installModel,
-    createRecognizer: overrides.createRecognizer ?? (() => ({ stub: true })),
+    createRecognizer: overrides.createRecognizer ?? fakeAdapter,
+    readSelectedModelId: overrides.readSelectedModelId ?? (() => MODEL_ID),
+    writeSelectedModelId: overrides.writeSelectedModelId ?? (() => undefined),
     verifyModel:
       overrides.verifyModel ??
       (() =>
@@ -274,7 +308,11 @@ describe('model service first run', () => {
 
   it('verifies the model once per start', async () => {
     const verifyModel = vi.fn(
-      (_directory: string, _model: { id: string }, options?: { onHash?: (fileName: string) => void }) => {
+      (
+        _directory: string,
+        _model: { id: string },
+        options?: { onHash?: (fileName: string) => void }
+      ) => {
         options?.onHash?.('encoder.int8.onnx');
         return verifiedResult({ hashed: 4 });
       }
@@ -327,6 +365,17 @@ describe('model service status per model', () => {
     expect(status.modelId).toBe(MODEL_ID);
     expect(status.modelName).toBe(MODEL_NAME);
   });
+
+  it('names the model that is active', async () => {
+    const { service } = createService();
+
+    await service.prepare();
+
+    const catalog = service.getModelCatalog();
+
+    expect(catalog.activeModelId).toBe(MODEL_ID);
+    expect(catalog.activeModelName).toBe(MODEL_NAME);
+  });
 });
 
 describe('model service with a developer override', () => {
@@ -354,6 +403,288 @@ describe('model service with a developer override', () => {
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
+  });
+});
+
+describe('choosing a model', () => {
+  it('rejects an id that the catalog does not know', async () => {
+    const { service } = createService();
+
+    await expect(service.selectModel('a-model-that-does-not-exist')).rejects.toThrow(
+      /unknown model/i
+    );
+  });
+
+  it('refuses the streaming model with a clear error', async () => {
+    const installModel = vi.fn((): Promise<VerificationResult> => Promise.resolve(verifiedResult()));
+    const { service } = createService({ installModel });
+
+    await expect(service.selectModel(NEMOTRON_ID)).rejects.toThrow(/not supported yet/i);
+    expect(installModel).not.toHaveBeenCalled();
+  });
+
+  it('loads the chosen model and releases the previous one', async () => {
+    const released: string[] = [];
+    const { service } = createService({
+      createRecognizer: (model: { id: string; modelName: string }) => ({
+        ...fakeAdapter(model),
+        release: () => released.push(model.id),
+      }),
+    });
+
+    await service.prepare();
+    await service.selectModel(ULTRA_ID);
+
+    expect(released).toEqual([MODEL_ID]);
+    expect(service.getModelCatalog().activeModelId).toBe(ULTRA_ID);
+  });
+
+  it('keeps the previous model when the new one cannot be loaded', async () => {
+    const released: string[] = [];
+    const { service } = createService({
+      createRecognizer: (model: { id: string; modelName: string }) => {
+        if (model.id === ULTRA_ID) {
+          throw new Error('the model file is not a model');
+        }
+        return { ...fakeAdapter(model), release: () => released.push(model.id) };
+      },
+    });
+
+    await service.prepare();
+
+    await expect(service.selectModel(ULTRA_ID)).rejects.toThrow(/not a model/);
+    expect(released).toEqual([]);
+    expect(service.getModelCatalog().activeModelId).toBe(MODEL_ID);
+  });
+
+  it('remembers the model the user chose', async () => {
+    const written: string[] = [];
+    const { service } = createService({
+      writeSelectedModelId: (_userDataPath: string, modelId: string) => {
+        written.push(modelId);
+      },
+    });
+
+    await service.selectModel(ULTRA_ID);
+
+    expect(written).toEqual([ULTRA_ID]);
+  });
+
+  it('does not remember the model when the caller asks it not to', async () => {
+    const written: string[] = [];
+    const { service } = createService({
+      writeSelectedModelId: (_userDataPath: string, modelId: string) => {
+        written.push(modelId);
+      },
+    });
+
+    await service.selectModel(ULTRA_ID, { persist: false });
+
+    expect(written).toEqual([]);
+  });
+
+  it('starts with the model that was chosen in a previous run', () => {
+    const { service } = createService({ readSelectedModelId: () => ULTRA_ID });
+
+    expect(service.getModelCatalog().activeModelId).toBe(ULTRA_ID);
+    expect(service.getStatus().modelId).toBe(ULTRA_ID);
+  });
+
+  it('waits for a running switch before it transcribes', async () => {
+    const order: string[] = [];
+    let openTheGate: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      openTheGate = resolve;
+    });
+
+    const { service } = createService({
+      createRecognizer: (model: { id: string; modelName: string }) => ({
+        ...fakeAdapter(model),
+        transcribe: () => {
+          order.push(`transcribe:${model.id}`);
+          return 'text';
+        },
+        release: () => order.push(`release:${model.id}`),
+      }),
+      // Parakeet v3 is installed; the other model still has to be downloaded.
+      verifyModel: (_directory: string, model: { id: string }) =>
+        model.id === ULTRA_ID
+          ? verifiedResult({
+              ok: false,
+              missing: [{ name: 'encoder.int8.onnx', reason: 'missing' }],
+            })
+          : verifiedResult({ markerUsed: true }),
+      installModel: async (options: InstallOptions) => {
+        order.push(`install:${options.model.id}`);
+        await gate;
+        return verifiedResult();
+      },
+    });
+
+    await service.prepare();
+
+    const switching = service.selectModel(ULTRA_ID);
+    const transcribing = service.transcribe(new Float32Array([0]).buffer);
+
+    // The transcription waits for the switch, so it cannot see a model that
+    // is half loaded.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(order).toEqual(['install:parakeet-ultra-int8']);
+
+    openTheGate?.();
+    await switching;
+    await transcribing;
+
+    expect(order).toEqual([
+      'install:parakeet-ultra-int8',
+      'release:parakeet-tdt-0.6b-v3-int8',
+      'transcribe:parakeet-ultra-int8',
+    ]);
+  });
+
+  it('names the model that transcribed in the result', async () => {
+    const { service } = createService();
+
+    await service.prepare();
+    const result = await service.transcribe(new Float32Array([0]).buffer);
+
+    expect(result.metadata.modelId).toBe(MODEL_ID);
+    expect(result.metadata.modelName).toBe(MODEL_NAME);
+    expect(result.text).toBe(`text from ${MODEL_ID}`);
+  });
+
+  it('does not let the startup preparation race a transcription', async () => {
+    const order: string[] = [];
+    const { service } = createService({
+      // The verification is slow, so the operations overlap.
+      verifyModel: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return verifiedResult({ hashed: 4 });
+      },
+      createRecognizer: (model: { id: string; modelName: string }) => {
+        order.push(`load:${model.id}`);
+        return {
+          ...fakeAdapter(model),
+          transcribe: () => {
+            order.push(`transcribe:${model.id}`);
+            return 'text';
+          },
+          release: () => order.push(`release:${model.id}`),
+        };
+      },
+    });
+
+    const preparing = service.prepare();
+    const transcribing = service.transcribe(new Float32Array([0]).buffer);
+
+    await Promise.all([preparing, transcribing]);
+
+    // The model is loaded once: a second load would hold two models in
+    // memory, because the first one is replaced without being released.
+    expect(order.filter((entry) => entry === `load:${MODEL_ID}`)).toHaveLength(1);
+    expect(order.filter((entry) => entry.startsWith('release:'))).toHaveLength(0);
+    expect(order[order.length - 1]).toBe(`transcribe:${MODEL_ID}`);
+  });
+
+  it('does not let the startup preparation race a switch', async () => {
+    const order: string[] = [];
+    const { service } = createService({
+      verifyModel: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return verifiedResult({ hashed: 4 });
+      },
+      createRecognizer: (model: { id: string; modelName: string }) => {
+        order.push(`load:${model.id}`);
+        return {
+          ...fakeAdapter(model),
+          transcribe: () => {
+            order.push(`transcribe:${model.id}`);
+            return 'text';
+          },
+          release: () => order.push(`release:${model.id}`),
+        };
+      },
+    });
+
+    const preparing = service.prepare();
+    const switching = service.selectModel(ULTRA_ID);
+    const transcribing = service.transcribe(new Float32Array([0]).buffer);
+
+    await Promise.all([preparing, switching, transcribing]);
+
+    // Every model is loaded once, the switch releases the model it replaces
+    // and the transcription runs with the model that is active.
+    expect(order.filter((entry) => entry === `load:${MODEL_ID}`)).toHaveLength(1);
+    expect(order.filter((entry) => entry === `load:${ULTRA_ID}`)).toHaveLength(1);
+    expect(order.filter((entry) => entry.startsWith('release:'))).toEqual([
+      `release:${MODEL_ID}`,
+    ]);
+    expect(order[order.length - 1]).toBe(`transcribe:${ULTRA_ID}`);
+    expect(service.getModelCatalog().activeModelId).toBe(ULTRA_ID);
+    expect(service.getStatus().status).toBe('ready');
+  });
+
+  it('keeps the model loaded when the choice cannot be saved', async () => {
+    const { service, statuses } = createService({
+      writeSelectedModelId: () => {
+        throw new Error('the disk is full');
+      },
+    });
+
+    await service.selectModel(ULTRA_ID);
+
+    expect(service.getModelCatalog().activeModelId).toBe(ULTRA_ID);
+    expect(statuses.some((status) => status.status === 'error')).toBe(false);
+    expect(service.getStatus().status).toBe('ready');
+  });
+
+  it('publishes the error of a failed switch to the renderer', async () => {
+    const { service, statuses } = createService({
+      createRecognizer: (model: { id: string; modelName: string }) => {
+        if (model.id === ULTRA_ID) {
+          throw new Error('the model file is not a model');
+        }
+        return fakeAdapter(model);
+      },
+    });
+
+    await service.prepare();
+    await expect(service.selectModel(ULTRA_ID)).rejects.toThrow(/not a model/);
+
+    const failure = statuses.find((status) => status.status === 'error');
+    expect(failure?.modelId).toBe(ULTRA_ID);
+    expect(failure?.message).toMatch(/not a model/);
+  });
+
+  it('ends with the first model active after a rapid switch back and forth', async () => {
+    const written: string[] = [];
+    const { service } = createService({
+      writeSelectedModelId: (_userDataPath: string, modelId: string) => {
+        written.push(modelId);
+      },
+    });
+
+    await Promise.all([
+      service.selectModel(ULTRA_ID),
+      service.selectModel(MODEL_ID),
+    ]);
+
+    expect(service.getModelCatalog().activeModelId).toBe(MODEL_ID);
+    expect(written[written.length - 1]).toBe(MODEL_ID);
+  });
+
+  it('keeps working after a switch was rejected', async () => {
+    const { service } = createService();
+    await service.prepare();
+
+    await expect(service.selectModel('a-model-that-does-not-exist')).rejects.toThrow(
+      /unknown model/i
+    );
+
+    const result = await service.transcribe(new Float32Array([0]).buffer);
+
+    expect(result.metadata.modelId).toBe(MODEL_ID);
+    expect(service.getModelCatalog().activeModelId).toBe(MODEL_ID);
   });
 });
 

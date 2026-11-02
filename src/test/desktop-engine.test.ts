@@ -5,6 +5,7 @@ import {
 } from '../services/engines/DesktopParakeetEngine';
 import {
   DesktopBridge,
+  DesktopModelCatalog,
   DesktopModelStatus,
   DesktopNotice,
   DesktopTranscriptionResult,
@@ -13,6 +14,13 @@ import {
 const READY_STATUS: DesktopModelStatus = {
   status: 'ready',
   modelName: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8',
+};
+
+const CATALOG: DesktopModelCatalog = {
+  defaultModelId: 'parakeet-tdt-0.6b-v3-int8',
+  activeModelId: 'parakeet-tdt-0.6b-v3-int8',
+  activeModelName: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8',
+  models: [],
 };
 
 function createTranscribeMock() {
@@ -36,6 +44,8 @@ function createBridge(
     transcribe,
     getModelStatus: vi.fn<() => Promise<DesktopModelStatus>>().mockResolvedValue(READY_STATUS),
     downloadModel: vi.fn<() => Promise<DesktopModelStatus>>().mockResolvedValue(READY_STATUS),
+    getModelCatalog: vi.fn<() => Promise<DesktopModelCatalog>>().mockResolvedValue(CATALOG),
+    selectModel: vi.fn<(modelId: string) => Promise<DesktopModelCatalog>>().mockResolvedValue(CATALOG),
     onModelStatus: vi
       .fn<(listener: (status: DesktopModelStatus) => void) => () => void>()
       .mockReturnValue(() => undefined),
@@ -71,7 +81,7 @@ function createAudioContext() {
   };
 }
 
-describe('DesktopParakeetEngine (T5.2)', () => {
+describe('DesktopParakeetEngine', () => {
   it('sends 16 kHz mono samples to the desktop bridge', async () => {
     const { bridge, transcribe } = createBridge();
     const engine = new DesktopParakeetEngine(bridge, createAudioContext);
@@ -95,6 +105,7 @@ describe('DesktopParakeetEngine (T5.2)', () => {
 
     expect(result.text).toBe('hola mundo');
     expect(result.metadata).toEqual({
+      modelId: 'parakeet-tdt-0.6b-v3-int8',
       modelName: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8',
       providerName: 'Local (sherpa-onnx)',
     });

@@ -3,44 +3,35 @@
 const path = require('node:path');
 const sherpa = require('sherpa-onnx-node');
 
-const { getDefaultModel } = require('./model-catalog.cjs');
-
-/** The model the app runs today. */
-const DEFAULT_MODEL = getDefaultModel();
-
-/** Sample rate the Parakeet TDT model expects. */
-const SAMPLE_RATE = DEFAULT_MODEL.recognizer.sampleRate;
-
 /** ONNX threads. Four was the best compromise measured on the Mac Intel. */
 const NUM_THREADS = 4;
 
-/** Model identity reported in the history metadata. */
-const MODEL_NAME = DEFAULT_MODEL.modelName;
+/** Provider name shown in the history metadata. */
 const PROVIDER_NAME = 'Local (sherpa-onnx)';
 
 /** Version of the native addon, reported by the smoke check. */
 const sherpaVersion = sherpa.version;
 
-/** Absolute paths of the files the recognizer loads. */
-function modelPaths(modelDirectory) {
+/** Absolute paths of the files a model needs. */
+function modelPaths(model, modelDirectory) {
   const paths = {};
-  for (const file of DEFAULT_MODEL.files) {
+  for (const file of model.files) {
     paths[file.role] = path.join(modelDirectory, file.name);
   }
   return paths;
 }
 
 /**
- * Creates the offline recognizer.
+ * The sherpa-onnx configuration of a model.
  *
- * The recognizer is expensive to build (9-13 s on the Mac Intel), so the
- * main process creates exactly one and keeps it in memory.
+ * The feature dimension, the model type and the decoding method come from
+ * the catalog, because they differ per model.
  */
-function createRecognizer(modelDirectory, options = {}) {
-  const paths = modelPaths(modelDirectory);
-  const config = DEFAULT_MODEL.recognizer;
+function buildRecognizerConfig(model, modelDirectory, options = {}) {
+  const config = model.recognizer;
+  const paths = modelPaths(model, modelDirectory);
 
-  return new sherpa.OfflineRecognizer({
+  return {
     featConfig: {
       sampleRate: config.sampleRate,
       featureDim: config.featureDim,
@@ -57,7 +48,64 @@ function createRecognizer(modelDirectory, options = {}) {
       modelType: config.modelType,
     },
     decodingMethod: config.decodingMethod,
-  });
+  };
+}
+
+/**
+ * True when the adapter can run this model.
+ *
+ * Only the offline models run today: the streaming one needs a recognizer
+ * that decodes the audio while it arrives.
+ */
+function supportsModel(model) {
+  return model.recognizer.type === 'offline';
+}
+
+/**
+ * Creates the recognizer of a model.
+ *
+ * Every model is loaded through this interface, so the rest of the main
+ * process does not know how the audio reaches the model. A streaming model
+ * brings its own implementation of the same shape.
+ */
+function createRecognizer(model, modelDirectory, options = {}) {
+  if (!supportsModel(model)) {
+    throw new Error(`The model ${model.displayName} is not supported yet.`);
+  }
+
+  let recognizer = new sherpa.OfflineRecognizer(
+    buildRecognizerConfig(model, modelDirectory, options)
+  );
+
+  return {
+    modelId: model.id,
+    modelName: model.modelName,
+    kind: model.recognizer.type,
+
+    transcribe(samples) {
+      if (!recognizer) {
+        throw new Error('The recognizer of this model was released.');
+      }
+
+      const stream = recognizer.createStream();
+      stream.acceptWaveform({ sampleRate: model.recognizer.sampleRate, samples });
+      recognizer.decode(stream);
+
+      return recognizer.getResult(stream).text;
+    },
+
+    /**
+     * Releases the native memory of the model.
+     *
+     * sherpa-onnx-node 2.0.1 has no free or destroy for a recognizer: the
+     * native memory goes away with the JS wrapper, so every reference has to
+     * be dropped. Measured on the Mac Intel: 760 MiB with a model loaded and
+     * 93 MiB once the wrapper is collected.
+     */
+    release() {
+      recognizer = null;
+    },
+  };
 }
 
 /**
@@ -79,32 +127,12 @@ function copySamplesToLocalBuffer(source) {
   return new Float32Array(copy.buffer);
 }
 
-/**
- * Runs the recognizer over 16 kHz mono samples and returns the transcript.
- */
-function transcribeSamples(recognizer, samples) {
-  if (!recognizer) {
-    throw new Error('The local recognizer is not loaded.');
-  }
-  if (!(samples instanceof Float32Array)) {
-    throw new TypeError('The local recognizer expects a Float32Array of samples.');
-  }
-
-  const stream = recognizer.createStream();
-  stream.acceptWaveform({ sampleRate: SAMPLE_RATE, samples });
-  recognizer.decode(stream);
-
-  return recognizer.getResult(stream).text;
-}
-
 module.exports = {
-  MODEL_NAME,
   NUM_THREADS,
   PROVIDER_NAME,
-  SAMPLE_RATE,
+  buildRecognizerConfig,
   copySamplesToLocalBuffer,
   createRecognizer,
-  modelPaths,
   sherpaVersion,
-  transcribeSamples,
+  supportsModel,
 };
