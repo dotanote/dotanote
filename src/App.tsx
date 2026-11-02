@@ -39,7 +39,22 @@ import {
 } from './services/transcription';
 import { AIOrchestrator } from './services/AIOrchestrator';
 import { getDesktopBridge, isDesktopApp } from './services/engines/desktopBridge';
-import { DesktopModelMessage, describeDesktopModelStatus } from './services/engines/desktopStatus';
+import { useDesktopModelCatalog } from './services/engines/desktopCatalog';
+
+/** Safari and older Chromium builds the audio context under another name. */
+interface WindowWithWebkitAudio extends Window {
+  webkitAudioContext?: typeof AudioContext;
+}
+
+/** The message of a failure, whatever it was thrown as. */
+function errorMessage(failure: unknown): string {
+  return failure instanceof Error ? failure.message : '';
+}
+import {
+  DesktopModelMessage,
+  createModelStatusFollower,
+  describeDesktopModelStatus,
+} from './services/engines/desktopStatus';
 
 const LANGUAGES = [
   { id: 'en', label: 'EN', localCode: 'en-US', geminiPrompt: 'inglés' },
@@ -52,6 +67,16 @@ const LANGUAGES = [
 export default function App() {
   // State
   const isDesktop = isDesktopApp();
+  const { catalog: modelCatalog } = useDesktopModelCatalog();
+
+  // The history shows the name the catalog uses for the model of an entry.
+  const modelNames = React.useMemo(() => {
+    const names: Record<string, string> = {};
+    for (const entry of modelCatalog?.models ?? []) {
+      names[entry.modelId] = entry.displayName;
+    }
+    return names;
+  }, [modelCatalog]);
   const [activeView, setActiveView] = useState<'home' | 'settings' | 'dictionary'>('home');
   const [isRecording, setIsRecording] = useState(false);
   const [isMac, setIsMac] = useState(false);
@@ -88,7 +113,7 @@ export default function App() {
 
   const [aiConfig, setAiConfig] = useState<AIConfig>(loadAIConfig);
 
-  // Cloud transcription only runs when the user entered a key in Settings (S8).
+  // Cloud transcription only runs when the user entered a key in Settings.
   const hasCloudKeys = Boolean(aiConfig.useCustomKeys && (aiConfig.groqKey || aiConfig.geminiKey));
 
   useEffect(() => {
@@ -97,11 +122,11 @@ export default function App() {
 
   useEffect(() => {
     // Providers use only the keys entered in Settings (custom mode). No key is
-    // read from the environment, so none can end up in the bundle (S8).
+    // read from the environment, so none can end up in the bundle.
     setOrchestrator(new AIOrchestrator(aiConfig));
   }, [aiConfig]);
 
-  // Desktop only: report the model download and load progress (task T5.3, S13).
+  // Desktop only: report the model download and load progress..
   const showDesktopModelStatus = useCallback(
     (status: DesktopModelStatus) => {
       const copy = describeDesktopModelStatus(status, { hasCloudKeys });
@@ -112,7 +137,7 @@ export default function App() {
         modelStatusTimerRef.current = null;
       }
       if (status.status === 'ready') {
-        // The ready state fades out after a few seconds (S13, L21).
+        // The ready state fades out after a few seconds.
         modelStatusTimerRef.current = setTimeout(() => {
           setModelStatusMessage(null);
           modelStatusTimerRef.current = null;
@@ -143,15 +168,19 @@ export default function App() {
     if (!bridge) return;
 
     let active = true;
-    const applyStatus = (status: DesktopModelStatus) => {
-      if (active) showDesktopModelStatus(status);
-    };
+    const follower = createModelStatusFollower((status: DesktopModelStatus) => {
+      if (active) {
+        showDesktopModelStatus(status);
+      }
+    });
 
+    // The answer to the question can arrive after a change was published, so
+    // it only counts when no change came in the meantime.
     bridge
       .getModelStatus()
-      .then(applyStatus)
+      .then((status) => follower.applyCurrent(status))
       .catch(() => undefined);
-    const unsubscribeStatus = bridge.onModelStatus(applyStatus);
+    const unsubscribeStatus = bridge.onModelStatus((status) => follower.publish(status));
     const unsubscribeNotice = bridge.onNotice((notice) => {
       if (!active) return;
       setToasts((previous) => [
@@ -232,7 +261,8 @@ export default function App() {
   }, []);
 
   const setupVisualizer = useCallback((stream: MediaStream) => {
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    const AudioContextClass =
+      window.AudioContext ?? (window as WindowWithWebkitAudio).webkitAudioContext;
     if (!AudioContextClass) return;
 
     const audioContext = new AudioContextClass();
@@ -434,13 +464,13 @@ export default function App() {
             } else {
               setError('No se detectó voz clara.');
             }
-          } catch (err: any) {
+          } catch (err: unknown) {
             console.error('Transcription failed:', err);
             if (isDesktop) {
               // The local engine reports why it could not run, so the user
               // gets an actionable message instead of the cloud-only copy.
               const message =
-                err?.message ||
+                errorMessage(err) ||
                 'The local model and the cloud providers could not transcribe this recording.';
               addToast('error', 'Transcription Failed', message);
               setError(message);
@@ -464,7 +494,8 @@ export default function App() {
         mediaRecorder.start();
       }
       setIsRecording(true);
-    } catch (err: any) {
+    } catch (err: unknown) {
+      console.error('Recording failed:', err);
       // Clean up timer if it was started before the error
       if (timerIntervalRef.current) {
         clearInterval(timerIntervalRef.current);
@@ -579,12 +610,12 @@ export default function App() {
         setCopiedId(id);
         setTimeout(() => setCopiedId(null), 2000);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error enhancing transcription:', err);
       setHistory((prev) => prev.map((h) => (h.id === id ? { ...h, isEnhancing: false } : h)));
 
-      const isQuota =
-        err.message?.toLowerCase().includes('quota') || err.message?.toLowerCase().includes('429');
+      const message = errorMessage(err).toLowerCase();
+      const isQuota = message.includes('quota') || message.includes('429');
 
       addToast(
         'error',
@@ -650,8 +681,8 @@ export default function App() {
       } else {
         setError('No se detectó voz clara en el archivo.');
       }
-    } catch (err: any) {
-      setError(err.message || 'Error al procesar el archivo de audio.');
+    } catch (err: unknown) {
+      setError(errorMessage(err) || 'Error al procesar el archivo de audio.');
     } finally {
       setIsProcessingFile(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -718,6 +749,7 @@ export default function App() {
             aiConfig={aiConfig}
             setAiConfig={setAiConfig}
             initialCategory={settingsCategory}
+            isBusy={isRecording || isProcessing}
           />
         ) : activeView === 'dictionary' ? (
           <DictionaryView
@@ -740,6 +772,7 @@ export default function App() {
               onUploadClick={() => fileInputRef.current?.click()}
               isProcessingFile={isProcessingFile}
               magicFormats={magicFormats}
+              modelNames={modelNames}
             />
             <AnimatePresence mode="wait">
               {dashboardOpen ? (
@@ -796,7 +829,7 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Local model status (desktop only, S13): spinner while it works, a
+      {/* Local model status (desktop only): spinner while it works, a
           static dot when it is ready, nothing when it failed. */}
       <AnimatePresence>
         {isDesktop && modelStatusMessage && (

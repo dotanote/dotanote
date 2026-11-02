@@ -542,8 +542,7 @@ describe('choosing a model', () => {
     ]);
   });
 
-  it('names the model that transcribed in the result', async () => {
-    const { service } = createService();
+  it('names the model that transcribed in the result', async () => {    const { service } = createService();
 
     await service.prepare();
     const result = await service.transcribe(new Float32Array([0]).buffer);
@@ -685,6 +684,61 @@ describe('choosing a model', () => {
 
     expect(result.metadata.modelId).toBe(MODEL_ID);
     expect(service.getModelCatalog().activeModelId).toBe(MODEL_ID);
+  });
+
+  it('settles the model that was active when another one is chosen', async () => {
+    const { service } = createService();
+
+    await service.prepare();
+    await service.selectModel(ULTRA_ID);
+
+    const catalog = service.getModelCatalog();
+    const previous = catalog.models.find((entry) => entry.modelId === MODEL_ID);
+    const active = catalog.models.find((entry) => entry.modelId === ULTRA_ID);
+
+    expect(previous?.status).toBe('installed');
+    expect(active?.status).toBe('ready');
+  });
+
+  it('ends the startup preparation and a switch with the new model ready', async () => {
+    const { service, statuses } = createService();
+
+    await service.prepare();
+    await service.selectModel(ULTRA_ID);
+
+    const last = statuses[statuses.length - 1];
+    expect(last.status).toBe('ready');
+    expect(last.modelId).toBe(ULTRA_ID);
+
+    const catalog = service.getModelCatalog();
+    const previous = catalog.models.find((entry) => entry.modelId === MODEL_ID);
+    expect(previous?.status).toBe('installed');
+  });
+
+  it('never leaves a model in a transient state when it is not active', async () => {
+    const { service } = createService();
+
+    await service.prepare();
+    await service.selectModel(ULTRA_ID);
+
+    const transient = ['verifying', 'loading'];
+    for (const entry of service.getModelCatalog().models) {
+      if (entry.modelId === service.getModelCatalog().activeModelId) {
+        continue;
+      }
+      expect(transient).not.toContain(entry.status);
+    }
+  });
+
+  it('does not report the model that is already active as installed', async () => {
+    const { service, statuses } = createService();
+
+    await service.prepare();
+    await service.selectModel(MODEL_ID);
+
+    const published = statuses.map((status) => status.status);
+    expect(published).not.toContain('installed');
+    expect(published[published.length - 1]).toBe('ready');
   });
 });
 

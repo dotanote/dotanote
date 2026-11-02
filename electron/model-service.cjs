@@ -10,6 +10,7 @@ const {
 } = require('./model-settings.cjs');
 const {
   describeMissing,
+  readVerificationMarker,
   resolveModelDirectory,
   verifyAndMarkModelDirectory,
 } = require('./model-files.cjs');
@@ -83,6 +84,23 @@ function createModelService({
 
   function statusOf(model) {
     return statuses.get(model.id);
+  }
+
+  /**
+   * The state of a model that is not the one in memory.
+   *
+   * The marker of the folder proves that the model was verified, and the
+   * state of the session proves that it was loaded: either way it is
+   * installed. A model that is not active never keeps a transient state: it
+   * is either installed or not there.
+   */
+  function inactiveStatus(model) {
+    const tracked = statusOf(model)?.status;
+    if (tracked === 'ready' || tracked === 'installed') {
+      return 'installed';
+    }
+
+    return readVerificationMarker(directoryFor(model), model) ? 'installed' : 'not-installed';
   }
 
   function setStatus(model, next) {
@@ -279,10 +297,18 @@ function createModelService({
       setStatus(model, { status: 'loading' });
       const adapter = loadRecognizer(model, directoryFor(model));
       const previous = recognizer;
+      const previousModelId = activeModelId;
 
       recognizer = adapter;
       activeModelId = model.id;
       previous?.release();
+
+      // The model that was active is verified on disk: it must not keep the
+      // transient state of the switch.
+      const previousModel = models.find((entry) => entry.id === previousModelId);
+      if (previousModel && previousModelId !== model.id) {
+        setStatus(previousModel, { status: 'installed' });
+      }
 
       if (persist) {
         try {
@@ -407,7 +433,10 @@ function createModelService({
           modelId: model.id,
           displayName: model.displayName,
           kind: model.kind,
-          status: status.status,
+          // The model being prepared is the one the renderer follows; the
+          // others are only installed or not there.
+          status: model.id === focusModelId ? status.status : inactiveStatus(model),
+          sizeBytes: model.totalBytes,
           progress: status.progress,
           message: status.message,
         };
