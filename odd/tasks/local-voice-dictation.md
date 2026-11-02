@@ -87,7 +87,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 - [x] 10.1 Spike — on the i7-9750H with `sherpa-onnx-node` 2.0.1: run Nemotron 3.5 Streaming int8 (`OnlineRecognizer`, Spanish language option) and a Parakeet Ultra int8 conversion (`nemo_transducer`); record load time, RTF and RSS; pick the Ultra source and pin its revision and SHA-256 (L29) | S14 | spike | commit: df3bb06
 - [x] 10.2 Model catalog in the main process: id, name, kind (offline or streaming), download URL, pinned revision, SHA-256, size, license | S14 | inline | commit: 324f346
-- [x] 10.3 Per-model download, SHA-256 verification (replaces the size-only check, L22) and status; installed models live side by side in the app data folder | S14, S13 | inline | commit: (this commit)
+- [x] 10.3 Per-model download, SHA-256 verification (replaces the size-only check, L22) and status; installed models live side by side in the app data folder | S14, S13 | inline | commit: 94c07d5
 - [ ] 10.4 Recognizer adapter: one interface over `OfflineRecognizer` (Parakeet v3, Ultra) and `OnlineRecognizer` (Nemotron); one active model in memory, switching releases the previous one | S14 | inline | commit: —
 - [ ] 10.5 PCM capture in the renderer (AudioWorklet, 16 kHz mono) instead of MediaRecorder webm/opus, with frames sent to the main process while recording (needed by Nemotron) | S14 | inline | commit: —
 - [ ] 10.6 Model selector in Settings; the history metadata names the model that transcribed each entry | S14, S5 | inline | commit: —
