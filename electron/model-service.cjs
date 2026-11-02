@@ -13,11 +13,16 @@ const {
   transcribeSamples,
 } = require('./recognizer.cjs');
 
-/** Size of the model archive, used when the server does not report it. */
+/**
+ * Progress reference for the download when the server sends no Content-Length.
+ *
+ * The exact archive size is in the model catalog; this value only has to be
+ * close enough for the percentage to move.
+ */
 const MODEL_DOWNLOAD_BYTES = 487 * 1024 * 1024;
 
 /**
- * Owns the on-device model (task T5.3).
+ * Owns the on-device model.
  *
  * It knows where the model lives, whether it is complete, how to download it
  * and it keeps the single recognizer instance alive. The Electron main
@@ -41,7 +46,6 @@ function createModelService({
   let preparing = false;
   let status = { status: 'loading', modelName: MODEL_NAME };
 
-  /** Folder that holds the model. */
   function directory() {
     return resolveModelDirectory({
       userDataPath: getUserDataPath(),
@@ -49,7 +53,6 @@ function createModelService({
     });
   }
 
-  /** Publishes a state change. */
   function setStatus(next) {
     status = { ...status, ...next, modelName: MODEL_NAME };
     onStatusChange?.(status);
@@ -57,7 +60,7 @@ function createModelService({
   }
 
   /**
-   * Creates the recognizer once and keeps it in memory (L16).
+   * Creates the recognizer once and keeps it in memory.
    *
    * Loading takes 9-17 s on the Mac Intel, so it happens while the model is
    * prepared and never again while the app runs.
@@ -200,12 +203,10 @@ function createModelService({
     };
   }
 
-  /** Current state of the model. */
   function getStatus() {
     return status;
   }
 
-  /** Starts (or retries) the download. */
   async function download() {
     await prepare({ force: status.status === 'error' });
     return status;

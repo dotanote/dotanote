@@ -3,14 +3,19 @@
 const path = require('node:path');
 const sherpa = require('sherpa-onnx-node');
 
-/** Sample rate the Parakeet TDT model expects. */
-const SAMPLE_RATE = 16000;
+const { getDefaultModel } = require('./model-catalog.cjs');
 
-/** ONNX threads. Four was the best compromise measured on the Mac Intel (L15). */
+/** The model the app runs today. */
+const DEFAULT_MODEL = getDefaultModel();
+
+/** Sample rate the Parakeet TDT model expects. */
+const SAMPLE_RATE = DEFAULT_MODEL.recognizer.sampleRate;
+
+/** ONNX threads. Four was the best compromise measured on the Mac Intel. */
 const NUM_THREADS = 4;
 
-/** Model identity reported in the history metadata (S1). */
-const MODEL_NAME = 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8';
+/** Model identity reported in the history metadata. */
+const MODEL_NAME = DEFAULT_MODEL.modelName;
 const PROVIDER_NAME = 'Local (sherpa-onnx)';
 
 /** Version of the native addon, reported by the smoke check. */
@@ -18,27 +23,27 @@ const sherpaVersion = sherpa.version;
 
 /** Absolute paths of the files the recognizer loads. */
 function modelPaths(modelDirectory) {
-  return {
-    encoder: path.join(modelDirectory, 'encoder.int8.onnx'),
-    decoder: path.join(modelDirectory, 'decoder.int8.onnx'),
-    joiner: path.join(modelDirectory, 'joiner.int8.onnx'),
-    tokens: path.join(modelDirectory, 'tokens.txt'),
-  };
+  const paths = {};
+  for (const file of DEFAULT_MODEL.files) {
+    paths[file.role] = path.join(modelDirectory, file.name);
+  }
+  return paths;
 }
 
 /**
  * Creates the offline recognizer.
  *
  * The recognizer is expensive to build (9-13 s on the Mac Intel), so the
- * main process creates exactly one and keeps it in memory (L16).
+ * main process creates exactly one and keeps it in memory.
  */
 function createRecognizer(modelDirectory, options = {}) {
   const paths = modelPaths(modelDirectory);
+  const config = DEFAULT_MODEL.recognizer;
 
   return new sherpa.OfflineRecognizer({
     featConfig: {
-      sampleRate: SAMPLE_RATE,
-      featureDim: 80,
+      sampleRate: config.sampleRate,
+      featureDim: config.featureDim,
     },
     modelConfig: {
       transducer: {
@@ -48,10 +53,10 @@ function createRecognizer(modelDirectory, options = {}) {
       },
       tokens: paths.tokens,
       numThreads: options.numThreads ?? NUM_THREADS,
-      provider: 'cpu',
-      modelType: 'nemo_transducer',
+      provider: config.provider,
+      modelType: config.modelType,
     },
-    decodingMethod: 'greedy_search',
+    decodingMethod: config.decodingMethod,
   });
 }
 
