@@ -14,7 +14,7 @@ function status(overrides: Partial<DesktopModelStatus>): DesktopModelStatus {
   };
 }
 
-describe('model status copy (S13)', () => {
+describe('model status copy', () => {
   it('reports the download progress on the first run', () => {
     const message = describeDesktopModelStatus(
       status({ status: 'downloading', progress: 0.42 }),
@@ -61,8 +61,35 @@ describe('model status copy (S13)', () => {
     expect(message.message).not.toContain('%');
   });
 
+  it('reports the verification as its own step', () => {
+    const message = describeDesktopModelStatus(status({ status: 'verifying' }), {
+      hasCloudKeys: false,
+    });
+
+    expect(message.message).toBe('Verifying model…');
+    expect(message.indicator).toBe('spinner');
+    expect(message.message).not.toContain('%');
+  });
+
+  it('reports a model that is not installed', () => {
+    const message = describeDesktopModelStatus(status({ status: 'not-installed' }), {
+      hasCloudKeys: false,
+    });
+
+    expect(message.message).toBe('Model not installed');
+    expect(message.indicator).toBe('none');
+    expect(message.message).not.toContain('%');
+  });
+
   it('never shows the loading copy for a step that is not loading', () => {
-    const steps = ['missing', 'downloading', 'extracting', 'ready', 'error'] as const;
+    const steps = [
+      'not-installed',
+      'downloading',
+      'extracting',
+      'verifying',
+      'ready',
+      'error',
+    ] as const;
 
     for (const step of steps) {
       const message = describeDesktopModelStatus(status({ status: step }), {

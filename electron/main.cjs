@@ -24,6 +24,7 @@ const CHANNELS = {
   modelStatus: 'dotanote:model-status',
   modelDownload: 'dotanote:model-download',
   modelStatusChanged: 'dotanote:model-status-changed',
+  modelCatalog: 'dotanote:model-catalog',
   notice: 'dotanote:notice',
 };
 
@@ -46,7 +47,7 @@ const modelService = createModelService({
   archiveUrl: process.env.DOTANOTE_MODEL_URL,
   onStatusChange: (status) => {
     // Every step of the model lifecycle is logged, so a first run that takes
-    // minutes can be followed in the terminal (T5.3).
+    // minutes can be followed in the terminal.
     if (status.status !== lastModelStatus) {
       lastModelStatus = status.status;
       console.log(
@@ -83,7 +84,7 @@ function sendNotice(notice) {
 }
 
 /**
- * Asks macOS for the microphone permission (L19).
+ * Asks macOS for the microphone permission.
  *
  * Without it macOS delivers silence instead of an error, so the user has to
  * be told what is missing.
@@ -130,6 +131,8 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle(CHANNELS.modelStatus, () => modelService.getStatus());
+
+  ipcMain.handle(CHANNELS.modelCatalog, () => modelService.getModelCatalog());
 
   ipcMain.handle(CHANNELS.modelDownload, async () => modelService.download());
 }
@@ -326,7 +329,7 @@ async function runSmoke(wavPath) {
 
 function startApp() {
   // Only one desktop instance may run: two recognizers would fight over the
-  // microphone and the model (L19).
+  // microphone and the model.
   if (!app.requestSingleInstanceLock()) {
     console.log('ALREADY_RUNNING another dotanote instance is running; exiting');
     app.exit(0);
@@ -352,7 +355,7 @@ function startApp() {
       await loadRenderer();
 
       // The recognizer loads in the background, so the first dictation does
-      // not wait for the cold load (L19).
+      // not wait for the cold load.
       void modelService.prepare();
       void requestMicrophoneAccess();
     })

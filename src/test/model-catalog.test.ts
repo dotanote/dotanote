@@ -10,7 +10,6 @@ interface RuntimeFile {
   name: string;
   bytes: number;
   sha256: string;
-  minBytes: number;
   url: string | null;
 }
 
@@ -71,7 +70,7 @@ interface ModelCatalogModule {
 interface ModelFilesModule {
   MODEL_ARCHIVE_URL: string;
   MODEL_DIRECTORY_NAME: string;
-  REQUIRED_MODEL_FILES: { name: string; minBytes: number }[];
+  REQUIRED_MODEL_FILES: { name: string; bytes: number; sha256: string }[];
 }
 
 const catalog = require('../../electron/model-catalog.cjs') as ModelCatalogModule;

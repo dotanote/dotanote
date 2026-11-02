@@ -24,19 +24,6 @@ const ULTRA_REPOSITORY = 'tpmaerk/parakeet-ultra-sherpa-onnx-int8';
 const ULTRA_REVISION = 'b86784a3a5356cbd126f710b61cd90c5fe5898f1';
 const ULTRA_BASE_URL = `https://huggingface.co/${ULTRA_REPOSITORY}/resolve/${ULTRA_REVISION}`;
 
-/**
- * Smallest size a runtime file can have and still be the real one.
- *
- * The check is far cheaper than hashing the file, so it runs first and
- * catches a truncated download.
- */
-const MIN_BYTES = {
-  encoder: 100 * 1024 * 1024,
-  decoder: 1024 * 1024,
-  joiner: 1024 * 1024,
-  tokens: 10 * 1024,
-};
-
 const CC_BY_4_0 = {
   id: 'CC-BY-4.0',
   name: 'Creative Commons Attribution 4.0 International',
@@ -62,7 +49,6 @@ function runtimeFiles(specs, baseUrl = null) {
     name: spec.name,
     bytes: spec.bytes,
     sha256: spec.sha256,
-    minBytes: MIN_BYTES[spec.role],
     url: baseUrl ? `${baseUrl}/${spec.name}` : null,
   }));
 }

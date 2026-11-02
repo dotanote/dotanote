@@ -1,7 +1,7 @@
 import { DesktopModelStatus } from '../../types';
 
 /**
- * Copy for the on-device model status (spec S13).
+ * Copy for the on-device model status.
  *
  * The wording is fixed by the spec, so it lives in one place and is shared by
  * the renderer toast and the transcription errors.
@@ -11,7 +11,7 @@ export const MODEL_STILL_LOADING_MESSAGE = 'Model still loading — try again in
 export type DesktopModelMessageType = 'info' | 'success' | 'warning' | 'error';
 
 /**
- * What the status area shows next to the message (S13, L21).
+ * What the status area shows next to the message.
  *
  * `spinner` is the animated ring, `dot` the static dot of the ready state and
  * `none` means no indicator at all (error states).
@@ -35,10 +35,13 @@ export function describeDesktopModelStatus(
   options: { hasCloudKeys: boolean }
 ): DesktopModelMessage {
   switch (status.status) {
-    case 'missing':
+    case 'not-installed':
+      // The model of the app is never in this state, but a model of the
+      // catalog can be, and it is not downloading anything yet.
+      return { type: 'info', indicator: 'none', message: 'Model not installed' };
     case 'downloading': {
       // The download happens once, on the first launch, and it has a real
-      // percentage; the model load does not (S13, L21).
+      // percentage; the model load does not.
       const percent = Math.round((status.progress ?? 0) * 100);
       return {
         type: 'info',
@@ -49,8 +52,12 @@ export function describeDesktopModelStatus(
     case 'extracting':
       // The archive is unpacked before the model can be loaded, and that
       // takes a couple of minutes on the Mac Intel. It gets its own copy so
-      // it is never read as the model being loaded (S13, L21).
+      // it is never read as the model being loaded.
       return { type: 'info', indicator: 'spinner', message: 'Extracting model…' };
+    case 'verifying':
+      // The files are hashed before the model is loaded, which takes a few
+      // seconds. It has its own copy so it is never read as a stuck app.
+      return { type: 'info', indicator: 'spinner', message: 'Verifying model…' };
     case 'loading':
       return { type: 'info', indicator: 'spinner', message: 'Loading model…' };
     case 'ready':

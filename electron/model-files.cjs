@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -19,67 +20,192 @@ const MODEL_ARCHIVE_URL = DEFAULT_MODEL.source.url;
 /** Folder the archive expands into, and the folder we look for on disk. */
 const MODEL_DIRECTORY_NAME = DEFAULT_MODEL.directoryName;
 
-/**
- * Files the recognizer needs, with the smallest plausible size for each one.
- *
- * The encoder is ~622 MiB and the decoder ~11 MiB in the official archive, so
- * a much smaller file means a truncated or wrong download.
- */
+/** Files the recognizer needs, with the size and the digest of each one. */
 const REQUIRED_MODEL_FILES = DEFAULT_MODEL.files.map((file) => ({
   name: file.name,
-  minBytes: file.minBytes,
+  bytes: file.bytes,
+  sha256: file.sha256,
 }));
 
 /**
- * Reads a file size, or returns null when the file is not there.
+ * File that records the last successful verification of a model.
+ *
+ * It lives inside the folder of the model, so every installed model carries
+ * its own proof and the models stay independent from each other.
+ */
+const VERIFICATION_MARKER_NAME = '.dotanote-verification.json';
+
+/**
+ * Reads the size and the modification time of a file.
+ *
  * Injectable so the verification can be unit-tested without touching disk.
  */
 function defaultStatFile(filePath) {
   try {
     const stats = fs.statSync(filePath);
-    return stats.isFile() ? stats.size : null;
+    return stats.isFile() ? { bytes: stats.size, mtimeMs: Math.round(stats.mtimeMs) } : null;
   } catch {
     return null;
   }
 }
 
 /**
- * Where the model lives.
+ * The SHA-256 of a file.
  *
- * `DOTANOTE_MODEL_DIR` points the desktop app at an already downloaded model
- * (the spike keeps one in the repository); otherwise the model belongs to the
- * Electron userData folder.
+ * The file is read in chunks: hashing 650 MB in one piece would need as much
+ * memory as the model itself.
  */
-function resolveModelDirectory({ userDataPath, envOverride }) {
+function defaultHashFile(filePath) {
+  const hash = crypto.createHash('sha256');
+  const stream = fs.createReadStream(filePath);
+
+  return new Promise((resolve, reject) => {
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('error', reject);
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+/**
+ * Where a model lives.
+ *
+ * The models sit side by side in the userData folder, one folder each. The
+ * developer override points the app at an already downloaded model.
+ */
+function resolveModelDirectory({ userDataPath, envOverride, model = DEFAULT_MODEL }) {
   const override = typeof envOverride === 'string' ? envOverride.trim() : '';
   if (override) {
     return path.resolve(override);
   }
 
-  return path.join(userDataPath, 'models', MODEL_DIRECTORY_NAME);
+  return path.join(userDataPath, 'models', model.directoryName);
 }
 
-/** Checks that every required model file exists and looks complete. */
-function verifyModelDirectory(directory, statFile = defaultStatFile) {
+/** The verification marker of a model folder, or null when there is none. */
+function readVerificationMarker(directory, model) {
+  try {
+    const raw = fs.readFileSync(path.join(directory, VERIFICATION_MARKER_NAME), 'utf8');
+    const marker = JSON.parse(raw);
+
+    if (marker?.modelId !== model.id || !Array.isArray(marker.files)) {
+      return null;
+    }
+
+    return marker;
+  } catch {
+    return null;
+  }
+}
+
+/** Records the digests of the verified files so the next start can trust them. */
+function writeVerificationMarker(directory, model, files) {
+  const marker = {
+    modelId: model.id,
+    verifiedAt: new Date().toISOString(),
+    files: files.map((file) => ({
+      name: file.name,
+      bytes: file.bytes,
+      mtimeMs: file.mtimeMs,
+      sha256: file.sha256,
+    })),
+  };
+
+  fs.writeFileSync(
+    path.join(directory, VERIFICATION_MARKER_NAME),
+    `${JSON.stringify(marker, null, 2)}\n`
+  );
+
+  return marker;
+}
+
+/**
+ * Verifies the runtime files of a model against the catalog.
+ *
+ * Every file must have the expected size and digest. The marker of the
+ * folder short-circuits the hashing when the files have not changed since
+ * the last verification, because hashing 650 MB costs seconds.
+ *
+ * The marker only compares the size and the modification time, so a file
+ * that was replaced by another one of the same size and with the same
+ * modification time is not detected. That is accepted: the marker sits in
+ * the same folder the user can write to, so it is not a stronger proof than
+ * the files themselves.
+ */
+async function verifyModelDirectory(directory, model, options = {}) {
+  const { statFile = defaultStatFile, hashFile = defaultHashFile, onHash } = options;
+  const marker = readVerificationMarker(directory, model);
+
   const files = [];
   const missing = [];
+  let hashed = 0;
+  let remembered = 0;
 
-  for (const spec of REQUIRED_MODEL_FILES) {
-    const bytes = statFile(path.join(directory, spec.name));
+  for (const spec of model.files) {
+    const filePath = path.join(directory, spec.name);
+    const stats = statFile(filePath);
 
-    if (bytes === null || bytes === undefined) {
+    if (!stats) {
       missing.push({ name: spec.name, reason: 'missing' });
       continue;
     }
-    if (bytes < spec.minBytes) {
-      missing.push({ name: spec.name, reason: 'too-small' });
+    if (stats.bytes !== spec.bytes) {
+      missing.push({ name: spec.name, reason: 'size-mismatch' });
       continue;
     }
 
-    files.push({ name: spec.name, bytes });
+    const known = marker?.files.find((file) => file.name === spec.name);
+    if (
+      known &&
+      known.bytes === stats.bytes &&
+      known.mtimeMs === stats.mtimeMs &&
+      known.sha256 === spec.sha256
+    ) {
+      files.push({
+        name: spec.name,
+        bytes: stats.bytes,
+        mtimeMs: stats.mtimeMs,
+        sha256: spec.sha256,
+      });
+      remembered += 1;
+      continue;
+    }
+
+    onHash?.(spec.name);
+    const sha256 = await hashFile(filePath);
+    hashed += 1;
+
+    if (sha256 !== spec.sha256) {
+      missing.push({ name: spec.name, reason: 'hash-mismatch' });
+      continue;
+    }
+
+    files.push({ name: spec.name, bytes: stats.bytes, mtimeMs: stats.mtimeMs, sha256 });
   }
 
-  return { ok: missing.length === 0, directory, files, missing };
+  return {
+    ok: missing.length === 0,
+    directory,
+    modelId: model.id,
+    files,
+    missing,
+    markerUsed: hashed === 0 && remembered === model.files.length,
+    hashed,
+  };
+}
+
+/**
+ * Verifies a model folder and records the result in its marker.
+ *
+ * The marker lets the next start trust the files without hashing them again.
+ */
+async function verifyAndMarkModelDirectory(directory, model, options = {}) {
+  const verification = await verifyModelDirectory(directory, model, options);
+
+  if (verification.ok && verification.hashed > 0) {
+    writeVerificationMarker(directory, model, verification.files);
+  }
+
+  return verification;
 }
 
 /**
@@ -97,12 +223,23 @@ function computeDownloadProgress(downloadedBytes, totalBytes) {
   return { downloadedBytes: downloaded, totalBytes: total, ratio, percent };
 }
 
+/** The names of the files that did not pass the verification. */
+function describeMissing(missing) {
+  return missing.map((file) => `${file.name} (${file.reason})`).join(', ');
+}
+
 module.exports = {
   MODEL_ARCHIVE_URL,
   MODEL_DIRECTORY_NAME,
   REQUIRED_MODEL_FILES,
+  VERIFICATION_MARKER_NAME,
   computeDownloadProgress,
+  defaultHashFile,
   defaultStatFile,
+  describeMissing,
+  readVerificationMarker,
   resolveModelDirectory,
+  verifyAndMarkModelDirectory,
   verifyModelDirectory,
+  writeVerificationMarker,
 };
