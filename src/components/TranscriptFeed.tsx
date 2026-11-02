@@ -70,7 +70,7 @@ export function TranscriptFeed({
               onClick={onUploadClick}
               disabled={isProcessingFile || isRecording}
               className="flex items-center justify-center gap-2 w-10 h-10 @[500px]:w-auto @[500px]:h-auto @[500px]:px-4 @[500px]:py-2 rounded-full transition-colors bg-[#1a1a1a] text-white hover:bg-[#2a2a2a] border border-white/10 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-              title="Subir archivo de audio (Max 10MB)"
+              title="Upload an audio file (max 10MB)"
             >
               {isProcessingFile ? (
                 <Loader2 size={18} className="animate-spin shrink-0" />
@@ -78,7 +78,7 @@ export function TranscriptFeed({
                 <Upload size={18} className="shrink-0" />
               )}
               <span className="hidden @[500px]:inline whitespace-nowrap">
-                {isProcessingFile ? 'Procesando...' : 'Subir Audio'}
+                {isProcessingFile ? 'Processing...' : 'Upload Audio'}
               </span>
             </button>
           )}
@@ -112,8 +112,10 @@ export function TranscriptFeed({
               <Loader2 size={20} className="text-purple-400 animate-spin" />
             </div>
             <div>
-              <h3 className="text-white font-medium">Procesando archivo de audio...</h3>
-              <p className="text-white/50 text-sm">Extrayendo texto y aplicando formato mágico.</p>
+              <h3 className="text-white font-medium">Processing audio file...</h3>
+              <p className="text-white/50 text-sm">
+                Extracting text and applying the magic format.
+              </p>
             </div>
           </motion.div>
         )}
@@ -123,7 +125,7 @@ export function TranscriptFeed({
             <Mic size={48} className="opacity-20" />
             <p>No transcriptions yet</p>
             <p className="text-sm">
-              Presiona "Start Recording" o arrastra un archivo de audio aquí.
+              Press &quot;Start Recording&quot; or drop an audio file here.
             </p>
           </div>
         ) : (
