@@ -82,7 +82,7 @@ describe('createDefaultMagicFormats', () => {
     expect(result[0]).toMatchObject({ id: 'default', name: 'Executive', isDefault: true, isPinned: true });
     expect(result[1]).toMatchObject({ id: 'formal', name: 'Formal', isPinned: true });
     expect(result[2]).toMatchObject({ id: 'casual', name: 'Casual', isPinned: true });
-    expect(result[3]).toMatchObject({ id: 'puntual', name: 'Puntual', isPinned: true });
+    expect(result[3]).toMatchObject({ id: 'puntual', name: 'Key Points', isPinned: true });
   });
 
   it('returns a fresh array each call', () => {
@@ -118,7 +118,7 @@ describe('loadAIConfig', () => {
 
   it('silently ignores unrecognized keys in stored JSON', () => {
     const raw = { useCustomKeys: true, unknownKey: 'whatever', another: 123 };
-    saveAIConfig(raw as unknown as AIConfig);
+    saveAIConfig(raw);
     const loaded = loadAIConfig();
     expect(loaded.useCustomKeys).toBe(true);
     expect(loaded).not.toHaveProperty('unknownKey');

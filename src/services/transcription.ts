@@ -12,9 +12,28 @@ export interface TranscriptionResult {
   isEnhancing?: boolean;
 }
 
-// Web Speech API wrapper for "local" option
+interface SpeechResultEvent {
+  resultIndex: number;
+  results: ArrayLike<ArrayLike<{ transcript: string }>>;
+}
+
+interface SpeechRecognitionInstance {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechResultEvent) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+}
+
+interface SpeechWindow extends Window {
+  SpeechRecognition?: new () => SpeechRecognitionInstance;
+  webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+}
+
 export class LocalTranscriber {
-  private recognition: any;
+  private recognition: SpeechRecognitionInstance | undefined;
   private onResult: (text: string) => void;
   private onEnd: () => void;
 
@@ -23,14 +42,15 @@ export class LocalTranscriber {
     this.onEnd = onEnd;
 
     const SpeechRecognition =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      (window as SpeechWindow).SpeechRecognition ||
+      (window as SpeechWindow).webkitSpeechRecognition;
     if (SpeechRecognition) {
       this.recognition = new SpeechRecognition();
       this.recognition.continuous = true;
       this.recognition.interimResults = true;
       this.recognition.lang = 'es-ES';
 
-      this.recognition.onresult = (event: any) => {
+      this.recognition.onresult = (event: SpeechResultEvent) => {
         let transcript = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
           transcript += event.results[i][0].transcript;
@@ -54,7 +74,7 @@ export class LocalTranscriber {
     if (this.recognition) {
       this.recognition.start();
     } else {
-      throw new Error('Tu navegador no soporta la API de reconocimiento de voz local.');
+      throw new Error('Your browser does not support the Web Speech recognition API.');
     }
   }
 

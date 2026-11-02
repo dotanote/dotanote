@@ -133,6 +133,12 @@ describe('the English UI', () => {
     ).toHaveLength(MAGIC_FORMATS.length);
   });
 
+  it('names the general language choices in English', () => {
+    render(<SettingsWindow {...SETTINGS_PROPS} initialCategory="General" />);
+    expect(screen.getByText('Spanish')).toBeInTheDocument();
+    expect(screen.queryByText('Español')).not.toBeInTheDocument();
+  });
+
   it('keeps no Spanish copy in the touched UI', () => {
     const feed = renderFeed({ isProcessingFile: true });
     const settings = render(<SettingsWindow {...SETTINGS_PROPS} />);

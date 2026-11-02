@@ -74,6 +74,11 @@ The status area above the record button shows the local model:
 
 The language selector only affects cloud transcription; the local model detects the language.
 
+### English format instructions
+
+Built-in Magic Format prompts use English instructions while preserving the transcript's original language. Key Points replaces the default Puntual name. Untouched saved
+built-in prompts update automatically; custom names and prompts are preserved.
+
 ### Keyboard shortcuts
 
 Shortcuts work while the dotanote window is focused.
