@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   MODEL_STILL_LOADING_MESSAGE,
+  createModelStatusFollower,
   describeDesktopModelStatus,
   modelNotReadyMessage,
 } from '../services/engines/desktopStatus';
@@ -81,9 +82,20 @@ describe('model status copy', () => {
     expect(message.message).not.toContain('%');
   });
 
+  it('reports a model that is installed but not active', () => {
+    const message = describeDesktopModelStatus(status({ status: 'installed' }), {
+      hasCloudKeys: false,
+    });
+
+    expect(message.message).toBe('Installed');
+    expect(message.indicator).toBe('none');
+    expect(message.message).not.toContain('%');
+  });
+
   it('never shows the loading copy for a step that is not loading', () => {
     const steps = [
       'not-installed',
+      'installed',
       'downloading',
       'extracting',
       'verifying',
@@ -139,5 +151,26 @@ describe('model status copy', () => {
 
   it('reports the model as unavailable when it failed', () => {
     expect(modelNotReadyMessage(status({ status: 'error' }))).toBe('Model unavailable');
+  });
+});
+
+describe('following the model status', () => {
+  it('applies the status the renderer asked for', () => {
+    const seen: string[] = [];
+    const follower = createModelStatusFollower((current) => seen.push(current.status));
+
+    follower.applyCurrent(status({ status: 'loading' }));
+
+    expect(seen).toEqual(['loading']);
+  });
+
+  it('does not let a status that arrives late replace a newer one', () => {
+    const seen: string[] = [];
+    const follower = createModelStatusFollower((current) => seen.push(current.status));
+
+    follower.publish(status({ status: 'ready' }));
+    follower.applyCurrent(status({ status: 'verifying' }));
+
+    expect(seen).toEqual(['ready']);
   });
 });

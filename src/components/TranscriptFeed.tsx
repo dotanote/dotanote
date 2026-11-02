@@ -17,6 +17,18 @@ interface TranscriptFeedProps {
   onUploadClick?: () => void;
   isProcessingFile?: boolean;
   magicFormats?: MagicFormat[];
+  /** The name of every model of the catalog, by its id. */
+  modelNames?: Record<string, string>;
+}
+
+/** The model that transcribed an entry, with the name the catalog uses. */
+function modelLabel(entry: TranscriptionResult, modelNames: Record<string, string>): string {
+  const modelId = entry.metadata?.modelId;
+  if (modelId && modelNames[modelId]) {
+    return modelNames[modelId];
+  }
+
+  return entry.metadata?.modelName ?? '';
 }
 
 export function TranscriptFeed({
@@ -31,6 +43,7 @@ export function TranscriptFeed({
   onUploadClick,
   isProcessingFile,
   magicFormats = [],
+  modelNames = {},
 }: TranscriptFeedProps) {
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
 
@@ -242,7 +255,7 @@ export function TranscriptFeed({
                       via {item.metadata.providerName}
                     </div>
                     <span className="text-[9px] text-white/20 font-mono italic">
-                      {item.metadata.modelName}
+                      {modelLabel(item, modelNames)}
                     </span>
                   </div>
                 )}

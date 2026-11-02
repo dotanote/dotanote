@@ -39,6 +39,10 @@ export function describeDesktopModelStatus(
       // The model of the app is never in this state, but a model of the
       // catalog can be, and it is not downloading anything yet.
       return { type: 'info', indicator: 'none', message: 'Model not installed' };
+    case 'installed':
+      // The model is verified on disk but it is not the one in memory, so it
+      // is not doing anything yet.
+      return { type: 'info', indicator: 'none', message: 'Installed' };
     case 'downloading': {
       // The download happens once, on the first launch, and it has a real
       // percentage; the model load does not.
@@ -83,4 +87,36 @@ export function describeDesktopModelStatus(
  */
 export function modelNotReadyMessage(status: DesktopModelStatus): string {
   return status.status === 'error' ? 'Model unavailable' : MODEL_STILL_LOADING_MESSAGE;
+}
+
+interface ModelStatusFollower {
+  /** A change was published: it is newer than anything asked before. */
+  publish(status: DesktopModelStatus): void;
+  /** The status the renderer asked for, if no change came in the meantime. */
+  applyCurrent(status: DesktopModelStatus): void;
+}
+
+/**
+ * Follows the state of the local model.
+ *
+ * The renderer asks for the state and also listens to the changes: the
+ * answer to the question can arrive after a change was published, and an old
+ * state must never replace a newer one.
+ */
+export function createModelStatusFollower(
+  apply: (status: DesktopModelStatus) => void
+): ModelStatusFollower {
+  let changed = false;
+
+  return {
+    publish(status: DesktopModelStatus): void {
+      changed = true;
+      apply(status);
+    },
+    applyCurrent(status: DesktopModelStatus): void {
+      if (!changed) {
+        apply(status);
+      }
+    },
+  };
 }

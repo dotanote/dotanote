@@ -34,11 +34,13 @@ export interface ModelMetadata {
  * Lifecycle of an on-device model inside the desktop app.
  *
  * `not-installed` -> `downloading` -> `extracting` -> `verifying` -> `loading`
- * -> `ready`, with `error` as the failure state. The renderer only mirrors
- * these states.
+ * -> `ready`, with `error` as the failure state. `installed` is the state of
+ * a model that is verified on disk but is not the one in memory. The renderer
+ * only mirrors these states.
  */
 export type DesktopModelState =
   | 'not-installed'
+  | 'installed'
   | 'downloading'
   | 'extracting'
   | 'verifying'
@@ -65,6 +67,8 @@ export interface DesktopModelCatalogEntry {
   displayName: string;
   kind: 'offline' | 'streaming';
   status: DesktopModelState;
+  /** Size of the runtime files of the model, in bytes. */
+  sizeBytes?: number;
   progress?: number;
   message?: string;
 }

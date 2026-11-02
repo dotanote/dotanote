@@ -6,7 +6,6 @@ import {
   Keyboard,
   ChevronLeft,
   Mic,
-  Speaker,
   Edit2,
   Sparkles,
   Pin,
@@ -26,6 +25,8 @@ import {
   GeneralSettings as GeneralSettingsType,
 } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
+import { ModelSelector } from './ModelSelector';
+import { isDesktopApp } from '../services/engines/desktopBridge';
 
 interface SettingsProps {
   onClose: () => void;
@@ -38,6 +39,8 @@ interface SettingsProps {
   aiConfig: AIConfig;
   setAiConfig: React.Dispatch<React.SetStateAction<AIConfig>>;
   initialCategory?: string;
+  /** The user is recording or dictating, so the model cannot change. */
+  isBusy?: boolean;
 }
 
 export function SettingsWindow({
@@ -51,12 +54,16 @@ export function SettingsWindow({
   aiConfig,
   setAiConfig,
   initialCategory = 'Audio',
+  isBusy = false,
 }: SettingsProps) {
   const [activeCategory, setActiveCategory] = React.useState(initialCategory);
+  const isDesktop = isDesktopApp();
 
   const categories = [
     { name: 'General', icon: <Settings size={18} /> },
     { name: 'Audio', icon: <Volume2 size={18} /> },
+    // The local models only exist in the desktop build.
+    ...(isDesktop ? [{ name: 'Local Model', icon: <Mic size={18} /> }] : []),
     { name: 'Magic Formats', icon: <Sparkles size={18} /> },
     { name: 'AI Providers', icon: <Cpu size={18} /> },
     { name: 'Shortcuts', icon: <Keyboard size={18} /> },
@@ -100,6 +107,8 @@ export function SettingsWindow({
             <GeneralSettings settings={generalSettings} onUpdate={setGeneralSettings} />
           ) : activeCategory === 'Audio' ? (
             <AudioSettings settings={audioSettings} onUpdate={setAudioSettings} />
+          ) : activeCategory === 'Local Model' ? (
+            <ModelSelector disabled={isBusy} />
           ) : activeCategory === 'Magic Formats' ? (
             <MagicFormatsSettings formats={magicFormats} setFormats={setMagicFormats} />
           ) : activeCategory === 'AI Providers' ? (
@@ -223,7 +232,10 @@ function AudioSettings({
     });
   }, []);
 
-  const updateSetting = (key: keyof AudioSettingsType, value: any) => {
+  const updateSetting = <K extends keyof AudioSettingsType>(
+    key: K,
+    value: AudioSettingsType[K]
+  ) => {
     onUpdate((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -722,7 +734,10 @@ function GeneralSettings({
   settings: GeneralSettingsType;
   onUpdate: React.Dispatch<React.SetStateAction<GeneralSettingsType>>;
 }) {
-  const updateSetting = (key: keyof GeneralSettingsType, value: any) => {
+  const updateSetting = <K extends keyof GeneralSettingsType>(
+    key: K,
+    value: GeneralSettingsType[K]
+  ) => {
     onUpdate((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -746,7 +761,9 @@ function GeneralSettings({
           <Select
             label="Auto-Export Format"
             value={settings.autoExportFormat}
-            onChange={(val) => updateSetting('autoExportFormat', val)}
+            onChange={(val) =>
+              updateSetting('autoExportFormat', val as GeneralSettingsType['autoExportFormat'])
+            }
             options={[
               { value: 'none', label: 'Disabled' },
               { value: 'markdown', label: 'Markdown (.md)' },
