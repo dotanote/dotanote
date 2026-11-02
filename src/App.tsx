@@ -96,7 +96,6 @@ export default function App() {
   const [dashboardOpen, setDashboardOpen] = useState(
     () => localStorage.getItem('dashboardOpen') !== 'false'
   );
-  const [, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [orchestrator, setOrchestrator] = useState<AIOrchestrator | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -162,7 +161,25 @@ export default function App() {
     links?: ToastMessage['links']
   ) => {
     const id = crypto.randomUUID();
-    setToasts((prev) => [...prev, { id, type, title, description, links }]);
+    setToasts((previous) => {
+      // The same failure twice in a row would stack two identical toasts.
+      const last = previous[previous.length - 1];
+      if (
+        type === 'error' &&
+        last?.type === 'error' &&
+        last.title === title &&
+        last.description === description
+      ) {
+        return previous;
+      }
+      return [...previous, { id, type, title, description, links }];
+    });
+  };
+
+  // The failures the app detects are shown to the user; the message is the
+  // copy they have to act on and the title names what failed.
+  const showError = (message: string, title: string) => {
+    addToast('error', title, message);
   };
 
   const removeToast = (id: string) => {
@@ -329,12 +346,12 @@ export default function App() {
       // PTT: Alt/Option + Z
       if ((isMac ? e.metaKey : e.altKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (!isRecording) startRecording();
+        if (!isRecording) void startRecording();
       }
       // Toggle: Ctrl + Space
       if (e.ctrlKey && e.key === ' ') {
         e.preventDefault();
-        toggleRecording();
+        void toggleRecording();
       }
       // Sidebar: Cmd/Ctrl + J
       if ((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'j') {
@@ -378,7 +395,7 @@ export default function App() {
     const handleKeyUp = (e: KeyboardEvent) => {
       if ((isMac ? e.metaKey : e.altKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (isRecording) stopRecording();
+        if (isRecording) void stopRecording();
       }
     };
 
@@ -390,12 +407,13 @@ export default function App() {
     };
   }, [isRecording, isMac, sidebarOpen, dashboardOpen, activeView, settingsCategory]);
 
-  const startRecording = async () => {
+  // The keyboard shortcuts are wired above, so these handlers are hoisted
+  // declarations and not constants.
+  async function startRecording() {
     if (!orchestrator) {
-      setError('The orchestrator is not ready.');
+      showError('The orchestrator is not ready.', 'Recording Failed');
       return;
     }
-    setError(null);
     setCurrentText('');
     const currentLang = LANGUAGES[langIndex];
 
@@ -462,7 +480,7 @@ export default function App() {
             if (text.trim()) {
               addResult(text, metadata);
             } else {
-              setError('No clear speech was detected.');
+              showError('No clear speech was detected.', 'Recording Failed');
             }
           } catch (err: unknown) {
             console.error('Transcription failed:', err);
@@ -473,7 +491,6 @@ export default function App() {
                 errorMessage(err) ||
                 'The local model and the cloud providers could not transcribe this recording.';
               addToast('error', 'Transcription Failed', message);
-              setError(message);
             } else {
               addToast(
                 'warning',
@@ -484,7 +501,6 @@ export default function App() {
                   { label: 'OpenRouter', url: 'https://openrouter.ai' },
                 ]
               );
-              setError('Cloud transcription failed. Switch to Local mode and record again.');
             }
           } finally {
             setIsProcessing(false);
@@ -504,12 +520,15 @@ export default function App() {
 
       stopVisualizer();
 
-      setError('The microphone could not be accessed. Please grant the permissions.');
+      showError(
+        'The microphone could not be accessed. Please grant the permissions.',
+        'Recording Failed'
+      );
       console.error(err);
     }
-  };
+  }
 
-  const stopRecording = (discard: boolean = false) => {
+  function stopRecording(discard: boolean = false) {
     if (timerIntervalRef.current) {
       clearInterval(timerIntervalRef.current);
       timerIntervalRef.current = null;
@@ -535,15 +554,15 @@ export default function App() {
     stopVisualizer();
     setIsRecording(false);
     setCurrentText('');
-  };
+  }
 
-  const toggleRecording = () => {
+  function toggleRecording() {
     if (isRecording) {
-      stopRecording();
+      void stopRecording();
     } else {
-      startRecording();
+      void startRecording();
     }
-  };
+  }
 
   const addResult = (text: string, metadata?: ModelMetadata) => {
     const newEntry = addHistoryEntry([], text, metadata)[0];
@@ -551,7 +570,7 @@ export default function App() {
     setCurrentText('');
 
     if (autoCopy) {
-      navigator.clipboard.writeText(text);
+      void navigator.clipboard.writeText(text);
       setCopiedId(newEntry.id);
       setTimeout(() => setCopiedId(null), 2000);
     }
@@ -566,7 +585,7 @@ export default function App() {
   };
 
   const copyToClipboard = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
+    void navigator.clipboard.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
   };
@@ -603,7 +622,7 @@ export default function App() {
       );
 
       if (autoCopy) {
-        navigator.clipboard.writeText(text);
+        void navigator.clipboard.writeText(text);
         setCopiedId(id);
         setTimeout(() => setCopiedId(null), 2000);
       }
@@ -623,15 +642,12 @@ export default function App() {
           { label: 'Qwen', url: 'https://openrouter.ai/models/qwen/qwen-2.5-72b-instruct' },
         ]
       );
-      setError(
-        isQuota ? 'Your provider tokens are depleted. Check your account.' : 'Magic Format failed.'
-      );
     }
   };
 
   const handleFileUpload = async (file: File) => {
     if (file.size > 10 * 1024 * 1024) {
-      setError('The file is too large. Maximum 10MB (about 2 minutes).');
+      showError('The file is too large. Maximum 10MB (about 2 minutes).', 'Upload Failed');
       return;
     }
 
@@ -652,17 +668,16 @@ export default function App() {
       validExtensions.some((ext) => file.name.toLowerCase().endsWith(ext));
 
     if (!isAudio) {
-      setError('Unsupported format. Please upload audio files only.');
+      showError('Unsupported format. Please upload audio files only.', 'Upload Failed');
       return;
     }
 
     if (!orchestrator) {
-      setError('The orchestrator is not ready.');
+      showError('The orchestrator is not ready.', 'Upload Failed');
       return;
     }
 
     setIsProcessingFile(true);
-    setError(null);
 
     try {
       const currentLang = LANGUAGES[langIndex];
@@ -678,10 +693,10 @@ export default function App() {
       if (text.trim()) {
         addResult(text, metadata);
       } else {
-        setError('No clear speech was detected in the file.');
+        showError('No clear speech was detected in the file.', 'Upload Failed');
       }
     } catch (err: unknown) {
-      setError(errorMessage(err) || 'The audio file could not be processed.');
+      showError(errorMessage(err) || 'The audio file could not be processed.', 'Upload Failed');
     } finally {
       setIsProcessingFile(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -702,7 +717,7 @@ export default function App() {
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFileUpload(e.dataTransfer.files[0]);
+      void handleFileUpload(e.dataTransfer.files[0]);
     }
   };
 
@@ -724,7 +739,10 @@ export default function App() {
       <input
         type="file"
         ref={fileInputRef}
-        onChange={(e) => e.target.files && handleFileUpload(e.target.files[0])}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleFileUpload(file);
+        }}
         accept="audio/*,.ogg,.opus,.m4a,.aac,.mp3,.wav,.webm"
         className="hidden"
       />
@@ -767,7 +785,7 @@ export default function App() {
               onPin={handleTogglePin}
               onDelete={deleteResult}
               onCopy={copyToClipboard}
-              onEnhance={handleEnhance}
+              onEnhance={(id, formatId) => void handleEnhance(id, formatId)}
               copiedId={copiedId}
               onUploadClick={() => fileInputRef.current?.click()}
               isProcessingFile={isProcessingFile}
