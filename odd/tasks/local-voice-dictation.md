@@ -127,8 +127,8 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [x] 9.5 Translate the remaining Spanish UI copy to English (upload button and tooltip, empty and processing states, drop zone, error messages, Magic Format help, pin hint, placeholder and alert); the dictation language selector and the default Magic Format prompts stay as they are | S20, S18 | inline | commit: 346fe0c
 - [x] 9.6 Show the errors the app already detects (microphone denied, file too large, unsupported format, no clear speech, Magic Format failed, orchestrator not ready): `setError` writes to a discarded state, so today they are silent; surface them through the existing toast | S21, S5, S9 | inline | commit: a6a5f8f
 - [x] 9.7 Capture reference images of the app for the landing page designer (01-home-empty to 09-dictionary, optional 10-record-flow.mp4) into the dotanote-website repo; no code change | S22, S11 | inline | commit: — (files in dotanote-website, not committed)
-- [x] 9.8 Translate the remaining default Magic Format names/prompts and Web Speech error; preserve customized saved formats | S23, S18 | inline | commit: —
-- [ ] 9.9 Independent per-card Magic Format output language (Original, EN, ES, FR, PT), styled like the recording capsule selector; persist choices, retain original text, no call on selection | S23, S5, S7, S8, S9 | inline | commit: —
+- [x] 9.8 Translate the remaining default Magic Format names/prompts and Web Speech error; preserve customized saved formats | S23, S18 | inline | commit: cbd588b
+- [x] 9.9 Independent per-card Magic Format output language (Original, EN, ES, FR, PT), styled like the recording capsule selector; persist choices, retain original text, no call on selection | S23, S5, S7, S8, S9 | inline | commit: 4814c68
 - [ ] 9.3 User action: choose the static host for the domain and point DNS to it | S11 | user | commit: —
 
 ### Phase 8: Desktop app — Windows
@@ -392,7 +392,32 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
   | 8 | feat/dictation-08-free-app | fbb008b | Free/account-less UI cleanup |
   | 9 | feat/dictation-09-english-ui | fc1333e | English interface copy |
   | 10 | fix/dictation-10-visible-errors | 04f7d03 | Error toasts and capture delivery log |
-  | 11 | feat/dictation-11-english-defaults | pending commit | English built-in formats and remaining labels/error |
-  | 12 | feat/local-voice-dictation | pending commit | Per-card Magic Format language and delivery record |
+  | 11 | feat/dictation-11-english-defaults | cbd588b | English built-in formats and remaining labels/error |
+  | 12 | feat/local-voice-dictation | 4814c68 (implementation; delivery evidence follows) | Per-card Magic Format language and delivery record |
 
   PR 1 targets main; every later PR targets the preceding branch. Existing large atomic commits stay cohesive with their tests; report over-budget ranges explicitly rather than rewriting shared history or creating artificial test-only slices. The repository has no .github policy/template, required issue/type checks, or size:exception label; do not invent those as repository enforcement. Current integration verification: 274 tests, types, lint (0 errors/44 warnings), build and v3 smoke pass; historic slice checks are recorded in their original evidence entries, not claimed as freshly rerun during delivery. Manual in-window microphone verification remains user work; no paid cloud requests were made.
+
+- **L51** (delivery progress): user authorized the issue/label setup; issue https://github.com/dotanote/dotanote/issues/1 has status:approved. Task 9.8 is commit cbd588b. Task 9.9 is the next coherent work unit, with its tests, README and sample screenshot; no history rewrite or force push is used. Native review remains off.
+
+- **L52** (published delivery): twelve draft PRs were created with nonclosing Refs #1 and exactly one type label each. PR #2 targets main; each following PR targets the preceding slice branch. No merge, auto-merge, rebase or force push. Issue https://github.com/dotanote/dotanote/issues/1 is the index.
+
+  | Order | PR | Scope | Authored lines at creation |
+  | --- | --- | --- | --- |
+  | 1 | https://github.com/dotanote/dotanote/pull/2 | Plan the three-model work and link OpenProject commits | 122 |
+  | 2 | https://github.com/dotanote/dotanote/pull/3 | Record the three-model sherpa-onnx spike | 445 |
+  | 3 | https://github.com/dotanote/dotanote/pull/4 | Add the pinned local-model catalog | 632 |
+  | 4 | https://github.com/dotanote/dotanote/pull/5 | Verify per-model downloads with SHA-256 | 1876 |
+  | 5 | https://github.com/dotanote/dotanote/pull/6 | Switch offline local models safely | 1102 |
+  | 6 | https://github.com/dotanote/dotanote/pull/7 | Select a local model and label transcript history | 830 |
+  | 7 | https://github.com/dotanote/dotanote/pull/8 | Run Nemotron through the streaming recognizer adapter | 358 |
+  | 8 | https://github.com/dotanote/dotanote/pull/9 | Remove fictional account and subscription UI | 539 |
+  | 9 | https://github.com/dotanote/dotanote/pull/10 | Translate remaining interface copy to English | 210 |
+  | 10 | https://github.com/dotanote/dotanote/pull/11 | Show previously discarded errors through existing toasts | 284 |
+  | 11 | https://github.com/dotanote/dotanote/pull/12 | Translate built-in formats without overwriting custom prompts | 280 |
+  | 12 | https://github.com/dotanote/dotanote/pull/13 | Choose Magic Format output language independently per card | 258 |
+
+  Final code commits: cbd588b (9.8), 4814c68 (9.9), both pushed. The final integrated code passed 274 tests, types, lint (0 errors/44 warnings), build and desktop smoke. Supplemental standalone snapshot validation for chain position 11 (GitHub PR #12) was unavailable: pnpm rejected a symlinked node_modules; the one corrective direct-Node invocation then failed all 24 suites in test setup resolution (`/src/test/setup.ts` under the .git scratch location), with no assertions run and tsc not reached. This is not a passing standalone result; draft PR #12 explicitly records the limitation. No further retries. The user requested session closure after this PR chain; future feature tasks remain pending rather than being marked complete.
+
+- **L53** (delivery verification): GitHub readback confirmed all 12 draft PRs have the expected predecessor base, exact head commit, own-slice diff count, one type label, approved nonclosing issue link, and previous/next PR links. At readback all were MERGEABLE (no detected conflicts) and all had zero remote status checks; that is not a CI pass or permission to merge. The last PR also carries this documentation-only delivery record after implementation commit 4814c68. Future work and the supplemental standalone check limitation remain explicit. Session stops here as requested: "Cadena de PR a main y terminamos despues".
+
+- **L54** (user, verbatim): "merge a main y cerramos". The maintainer now authorizes merging PRs #2–#13 into main in order, using merge commits to preserve published ancestry. The former standalone validation limit for PR #12 is resolved: exact commit cbd588b in a normal in-project snapshot outside .git passed 24 test files / 266 tests and type-check (2026-11-02). No dependency installation or real profile access. GitHub reports merge commits allowed, main protected=false and required-status contexts/checks empty; the separate branch-rules API returned HTTP 403 because the private repository plan does not provide that feature. Use ordinary merge enforcement, never --admin or other bypass. Retarget each successor to main only after its predecessor merges, verify its own diff, then merge the exact expected head. Keep branches; do not force push or squash. Manual microphone validation remains unperformed, not claimed as a pass. Session closes after merge and final main checks as requested.

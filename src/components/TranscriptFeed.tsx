@@ -1,9 +1,21 @@
-import { Mic, Zap, Pin, Copy, Trash2, Sparkles, Loader2, Upload, ChevronDown } from 'lucide-react';
+import {
+  Mic,
+  Zap,
+  Pin,
+  Copy,
+  Trash2,
+  Sparkles,
+  Loader2,
+  Upload,
+  ChevronDown,
+  Globe,
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useState } from 'react';
 import { cn } from '../lib/utils';
 import { TranscriptionResult } from '../services/transcription';
 import { MagicFormat } from '../types';
+import { OutputLanguage, outputLanguage, nextOutputLanguage } from '../lib/output-language';
 
 interface TranscriptFeedProps {
   history: TranscriptionResult[];
@@ -13,15 +25,14 @@ interface TranscriptFeedProps {
   onDelete: (id: string) => void;
   onCopy: (text: string, id: string) => void;
   onEnhance: (id: string, formatId?: string) => void;
+  onOutputLanguageChange?: (id: string, language: OutputLanguage) => void;
   copiedId: string | null;
   onUploadClick?: () => void;
   isProcessingFile?: boolean;
   magicFormats?: MagicFormat[];
-  /** The name of every model of the catalog, by its id. */
   modelNames?: Record<string, string>;
 }
 
-/** The model that transcribed an entry, with the name the catalog uses. */
 function modelLabel(entry: TranscriptionResult, modelNames: Record<string, string>): string {
   const modelId = entry.metadata?.modelId;
   if (modelId && modelNames[modelId]) {
@@ -39,6 +50,7 @@ export function TranscriptFeed({
   onDelete,
   onCopy,
   onEnhance,
+  onOutputLanguageChange,
   copiedId,
   onUploadClick,
   isProcessingFile,
@@ -124,9 +136,7 @@ export function TranscriptFeed({
           <div className="text-center text-white/30 mt-20 flex flex-col items-center gap-4">
             <Mic size={48} className="opacity-20" />
             <p>No transcriptions yet</p>
-            <p className="text-sm">
-              Press &quot;Start Recording&quot; or drop an audio file here.
-            </p>
+            <p className="text-sm">Press &quot;Start Recording&quot; or drop an audio file here.</p>
           </div>
         ) : (
           sortedHistory.map((item) => (
@@ -141,7 +151,31 @@ export function TranscriptFeed({
             >
               <div className="flex justify-between text-xs text-white/40 mb-2">
                 <span>{new Date(item.timestamp).toLocaleTimeString()}</span>
-                <div className="flex gap-2">
+                <div className="flex gap-2 items-center">
+                  {onOutputLanguageChange && (
+                    <button
+                      type="button"
+                      aria-label={`Magic Format output language: ${outputLanguage(item.outputLanguage).label}`}
+                      title={
+                        item.enhancedText
+                          ? `Magic Format output language: ${outputLanguage(item.outputLanguage).label}`
+                          : `Magic Format output language: ${outputLanguage(item.outputLanguage).label}. Click to change before formatting.`
+                      }
+                      disabled={item.isEnhancing || !!item.enhancedText}
+                      onClick={() =>
+                        onOutputLanguageChange(item.id, nextOutputLanguage(item.outputLanguage))
+                      }
+                      className="w-6 h-6 rounded-full bg-[#1a1a1a] flex items-center justify-center text-white/80 transition-colors border border-white/5 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {outputLanguage(item.outputLanguage).code ? (
+                        <span className="text-[8px] font-mono font-bold">
+                          {outputLanguage(item.outputLanguage).code}
+                        </span>
+                      ) : (
+                        <Globe size={12} />
+                      )}
+                    </button>
+                  )}
                   <div className="relative flex items-center">
                     <button
                       onClick={() => onEnhance(item.id)}

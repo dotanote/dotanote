@@ -1,10 +1,12 @@
 import { ModelMetadata } from '../types';
+import { OutputLanguage } from '../lib/output-language';
 
 export type TranscriptionModel = 'gemini' | 'local';
 
 export interface TranscriptionResult {
   text: string;
   enhancedText?: string;
+  outputLanguage?: OutputLanguage;
   metadata?: ModelMetadata;
   timestamp: number;
   id: string;

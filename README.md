@@ -72,12 +72,19 @@ The status area above the record button shows the local model:
 | `Model unavailable`                                | Model failed, no cloud key                                      | None       |
 | `Model still loading — try again in a few seconds` | You recorded before the model was ready and no cloud key is set | None       |
 
-The language selector only affects cloud transcription; the local model detects the language.
+The recording bar's language selector only affects cloud transcription; the local model detects the language.
 
-### English format instructions
+### Magic Format output language
 
-Built-in Magic Format prompts use English instructions while preserving the transcript's original language. Key Points replaces the default Puntual name. Untouched saved
-built-in prompts update automatically; custom names and prompts are preserved.
+Each transcript card has an independent circular language button next to Magic Format, styled like the recording bar selector. Click it to cycle through **Original → EN → ES → FR → PT** before applying a format:
+
+- **Original** preserves the transcript's language; the other choices request English, Spanish, French or Portuguese output.
+- Choosing a language saves the preference for that card without calling a provider or consuming quota. Applying Magic Format uses your own cloud API key and sends the transcript and formatting instructions to the provider.
+- The original transcript stays unchanged. The language choice is locked while formatting and after a result exists; failed requests unlock it so you can try again.
+
+Built-in format instructions are in English, including **Key Points** (formerly **Puntual**). Existing unmodified built-in instructions update automatically; custom prompts and custom names are preserved.
+
+![Independent language selectors on two sample transcript cards](docs/screenshots/card-language.png)
 
 ### Keyboard shortcuts
 
