@@ -27,6 +27,34 @@ npx electron .
 
 No native compilation or full Xcode is required. The repository already contains the prebuilt Electron and sherpa-onnx packages, and the extracted model. No Homebrew package or other user install is needed.
 
+## Three models
+
+The Phase 10 spike compares Parakeet v3, Parakeet Ultra, and Nemotron 3.5 Streaming with `sherpa-onnx-node` 2.0.1 on the i7-9750H. Each command starts one child process per run, uses four CPU threads and feature dimension 128, and measures peak RSS without retaining a previously loaded model.
+
+```bash
+node bench-models.mjs --model v3 --runs 3
+node bench-models.mjs --model ultra --runs 3
+node bench-models.mjs --model nemotron --runs 3 --language es
+```
+
+The Nemotron run accepts the WAV in 100 ms chunks, calls `inputFinished()`, and decodes until the stream is no longer ready.
+
+| Model | Load s, median [min–max] | Transcription s, median [min–max] | RTF, median [min–max] | Peak RSS MiB, median [min–max] | Runtime MiB |
+|---|---:|---:|---:|---:|---:|
+| Parakeet v3 | 3.044 [3.030–3.279] | 2.882 [2.829–2.914] | 0.0909 [0.0892–0.0919] | 968.7 [968.3–968.9] | 639.4 |
+| Parakeet Ultra | 3.253 [3.176–3.678] | 2.992 [2.976–3.010] | 0.0943 [0.0938–0.0949] | 1083.6 [1082.1–1083.9] | 642.1 |
+| Nemotron 3.5 | 2.745 [2.739–2.910] | 8.391 [8.219–8.519] | 0.2645 [0.2591–0.2686] | 826.1 [824.9–826.6] | 664.8 |
+
+Runtime size is the four files loaded by the recognizer: encoder, decoder, joiner, and tokens.
+
+Transcript excerpts:
+
+- v3: “Hola, hoy estamos probando el dictado local de Dotanote. Esta aplicación funciona completamente en el ordenador, sin enviar el audio a ningún servidor. La voz se transforma directamente en texto…”
+- Ultra: “Hola, hoy estamos probando el dictado local de Dotanote. Esta aplicación funciona completamente en el ordenador, sin enviar el audio a ningún servidor. La voz se transforma directamente en texto…”
+- Nemotron: “hoy estamos probando el dictado local de Dotanote. Esta aplicación funciona completamente en el ordenador, sin enviar el audio a ningún servidor. La voz se transforma directamente en texto y ese texto aparece donde dejaste el cursor…”
+
+The explicit `language=es` stream option works and returns Spanish. Nemotron did not set `is_final` or `is_eof` after EOF on this clip, so the API never reported a time-to-final; draining after the last chunk took 0.001 s median, and the final word was truncated. Its transcript still rendered “Parakeet” as “para que ET” and “sherpa onnx” as “serpa Onks”, so switching models does not remove the product-name problem.
+
 ## T2.3 — benchmark evidence
 
 ### Environment and method
