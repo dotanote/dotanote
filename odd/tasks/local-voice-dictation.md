@@ -90,7 +90,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [x] 10.3 Per-model download, SHA-256 verification (replaces the size-only check, L22) and status; installed models live side by side in the app data folder | S14, S13 | inline | commit: 94c07d5
 - [ ] 10.4 Recognizer adapter: one interface over `OfflineRecognizer` (Parakeet v3, Ultra) and `OnlineRecognizer` (Nemotron); one active model in memory, switching releases the previous one | S14 | inline | commit: c222456 (offline part)
 - [ ] 10.5 PCM capture in the renderer (AudioWorklet, 16 kHz mono) instead of MediaRecorder webm/opus, with frames sent to the main process while recording (needed by Nemotron) | S14 | inline | commit: —
-- [x] 10.6 Model selector in Settings; the history metadata names the model that transcribed each entry | S14, S5 | inline | commit: (this commit)
+- [x] 10.6 Model selector in Settings; the history metadata names the model that transcribed each entry | S14, S5 | inline | commit: 0234cc5
 - [ ] 10.7 Licenses and attribution in Settings: CC BY 4.0 (NVIDIA Parakeet v3, Moondream Parakeet Ultra), OpenMDW-1.1 (Nemotron 3.5) | S14, S1 | inline | commit: —
 
 ### Phase 11: Own benchmark
