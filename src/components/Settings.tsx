@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
   Settings,
-  User,
   Volume2,
   Keyboard,
   ChevronLeft,
@@ -13,11 +12,9 @@ import {
   ExternalLink,
   ShieldCheck,
   Zap,
-  DownloadCloud,
-  LogOut,
-  CheckCircle2,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { hasApiKeys } from '../lib/settings';
 import {
   AudioSettings as AudioSettingsType,
   MagicFormat,
@@ -67,7 +64,6 @@ export function SettingsWindow({
     { name: 'Magic Formats', icon: <Sparkles size={18} /> },
     { name: 'AI Providers', icon: <Cpu size={18} /> },
     { name: 'Shortcuts', icon: <Keyboard size={18} /> },
-    { name: 'Account', icon: <User size={18} /> },
   ];
 
   return (
@@ -115,8 +111,6 @@ export function SettingsWindow({
             <AIProvidersSettings config={aiConfig} setConfig={setAiConfig} />
           ) : activeCategory === 'Shortcuts' ? (
             <ShortcutSettings />
-          ) : activeCategory === 'Account' ? (
-            <AccountSettings />
           ) : (
             <div className="text-white/50">{activeCategory} settings content will go here.</div>
           )}
@@ -126,33 +120,55 @@ export function SettingsWindow({
   );
 }
 
+interface Shortcut {
+  id: string;
+  label: string;
+  keys: string;
+}
+
+const DEFAULT_SHORTCUTS: Shortcut[] = [
+  { id: 'rec', label: 'Start/Stop Recording', keys: 'Ctrl + Space' },
+  { id: 'side', label: 'Toggle Sidebar', keys: 'Cmd + J' },
+  { id: 'dash', label: 'Toggle Dashboard', keys: 'Cmd + L' },
+  { id: 'focus', label: 'Focus Mode (Toggle Panels)', keys: 'Cmd + K' },
+  { id: 'settings', label: 'Open Settings', keys: 'Cmd + P / Cmd + ,' },
+  { id: 'magic', label: 'Open Magic Formats', keys: 'Cmd + N' },
+];
+
+function isShortcut(value: unknown): value is Shortcut {
+  if (typeof value !== 'object' || value === null) return false;
+
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.label === 'string' &&
+    typeof candidate.keys === 'string'
+  );
+}
+
+function loadShortcuts(): Shortcut[] {
+  const saved = localStorage.getItem('vnote_shortcuts');
+  if (!saved) return DEFAULT_SHORTCUTS;
+
+  try {
+    const parsed = JSON.parse(saved) as unknown;
+    if (!Array.isArray(parsed)) return DEFAULT_SHORTCUTS;
+
+    return parsed.filter(isShortcut);
+  } catch {
+    // A stored value that cannot be read must not break the settings.
+    return DEFAULT_SHORTCUTS;
+  }
+}
+
 function ShortcutSettings() {
-  const [shortcuts, setShortcuts] = useState(() => {
-    const saved = localStorage.getItem('vnote_shortcuts');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        // fall through to defaults
-      }
-    }
-    return [
-      { id: 'rec', label: 'Start/Stop Recording', keys: 'Ctrl + Space' },
-      { id: 'side', label: 'Toggle Sidebar', keys: 'Cmd + J' },
-      { id: 'dash', label: 'Toggle Dashboard', keys: 'Cmd + L' },
-      { id: 'focus', label: 'Focus Mode (Toggle Panels)', keys: 'Cmd + K' },
-      { id: 'settings', label: 'Open Settings', keys: 'Cmd + P / Cmd + ,' },
-      { id: 'magic', label: 'Open Magic Formats', keys: 'Cmd + N' },
-    ];
-  });
+  const [shortcuts, setShortcuts] = useState<Shortcut[]>(loadShortcuts);
   const [capturingId, setCapturingId] = useState<string | null>(null);
 
-  // Persist shortcuts whenever they change
   useEffect(() => {
     localStorage.setItem('vnote_shortcuts', JSON.stringify(shortcuts));
   }, [shortcuts]);
 
-  // Real keyboard capture when a shortcut is being reassigned
   useEffect(() => {
     if (!capturingId) return;
 
@@ -166,7 +182,6 @@ function ShortcutSettings() {
       if (e.altKey) parts.push('Alt');
       if (e.shiftKey) parts.push('Shift');
 
-      // Ignore modifier-only presses
       if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
 
       const key = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
@@ -224,7 +239,7 @@ function AudioSettings({
   });
 
   useEffect(() => {
-    navigator.mediaDevices.enumerateDevices().then((devices) => {
+    void navigator.mediaDevices.enumerateDevices().then((devices) => {
       setDevices({
         input: devices.filter((d) => d.kind === 'audioinput'),
         output: devices.filter((d) => d.kind === 'audiooutput'),
@@ -241,7 +256,6 @@ function AudioSettings({
 
   return (
     <div className="space-y-8 max-w-xl">
-      {/* Basic Settings */}
       <div className="space-y-4">
         <h3 className="text-sm font-medium text-white/70">Essential Audio Devices</h3>
         <div className="space-y-3">
@@ -268,7 +282,6 @@ function AudioSettings({
 
       <div className="border-b border-white/10" />
 
-      {/* Advanced Settings */}
       <div className="space-y-4">
         <h3 className="text-sm font-medium text-white/70">Advanced Audio Settings</h3>
         <div className="space-y-4">
@@ -408,7 +421,6 @@ function MagicFormatsSettings({
 
     if (format.isDefault) return; // Default is always pinned conceptually
 
-    // Check if we are trying to pin and already have 3 pinned (excluding default)
     if (!format.isPinned) {
       const pinnedCount = formats.filter((f) => f.isPinned && !f.isDefault).length;
       if (pinnedCount >= 3) {
@@ -497,9 +509,10 @@ function AIProvidersSettings({
     setConfig((prev) => ({ ...prev, ...updates }));
   };
 
+  const hasKeys = hasApiKeys(config);
+
   return (
     <div className="space-y-8 max-w-2xl px-1">
-      {/* Mode Selection Card */}
       <div
         className={cn(
           'relative overflow-hidden rounded-2xl border transition-all duration-500',
@@ -520,7 +533,7 @@ function AIProvidersSettings({
           <div className="flex-1">
             <div className="flex items-center justify-between mb-1">
               <h3 className="text-lg font-semibold text-white">
-                {config.useCustomKeys ? 'Custom API Mode Active' : 'Standard Mode'}
+                {hasKeys ? 'Your API keys' : 'No API keys'}
               </h3>
               <Toggle
                 label=""
@@ -529,9 +542,11 @@ function AIProvidersSettings({
               />
             </div>
             <p className="text-sm text-white/50 leading-relaxed">
-              {config.useCustomKeys
-                ? 'You are using your own API keys. Performance and limits depend on your provider level.'
-                : 'Cloud features need your own API key. Turn on Custom API mode to add one.'}
+              {hasKeys
+                ? 'Your own keys are used for the cloud features. The limits are the ones of your provider.'
+                : config.useCustomKeys
+                  ? 'Cloud features need your own API key. Add one below.'
+                  : 'Cloud features need your own API key. Turn this on to add one.'}
             </p>
           </div>
         </div>
@@ -545,13 +560,12 @@ function AIProvidersSettings({
             exit={{ opacity: 0, height: 0, y: -20 }}
             className="space-y-8 overflow-hidden pb-8"
           >
-            {/* Primary Providers (Transcription focused) */}
+            {/* These providers transcribe the audio. */}
             <div className="space-y-4">
               <h4 className="text-xs font-bold uppercase tracking-widest text-white/30 px-1">
                 Primary Providers
               </h4>
               <div className="grid gap-4">
-                {/* Groq */}
                 <ProviderInput
                   label="Groq Cloud"
                   icon={<Zap size={16} className="text-orange-400" />}
@@ -560,7 +574,6 @@ function AIProvidersSettings({
                   onChange={(val) => updateConfig({ groqKey: val })}
                   helpUrl="https://console.groq.com/keys"
                 />
-                {/* Gemini */}
                 <ProviderInput
                   label="Google Gemini"
                   icon={
@@ -578,13 +591,12 @@ function AIProvidersSettings({
               </div>
             </div>
 
-            {/* Advanced Reasoning (Enhancement focused) */}
+            {/* These providers rewrite the text. */}
             <div className="space-y-4">
               <h4 className="text-xs font-bold uppercase tracking-widest text-white/30 px-1">
                 Reasoning & Quality
               </h4>
               <div className="grid gap-4">
-                {/* Claude */}
                 <ProviderInput
                   label="Anthropic Claude"
                   icon={
@@ -597,7 +609,6 @@ function AIProvidersSettings({
                   onChange={(val) => updateConfig({ anthropicKey: val })}
                   helpUrl="https://console.anthropic.com/"
                 />
-                {/* Qwen */}
                 <div className="space-y-3 p-4 bg-white/5 rounded-2xl border border-white/5">
                   <ProviderInput
                     label="Qwen (Alibaba)"
@@ -628,7 +639,6 @@ function AIProvidersSettings({
               </div>
             </div>
 
-            {/* General Purpose */}
             <div className="space-y-4">
               <h4 className="text-xs font-bold uppercase tracking-widest text-white/30 px-1">
                 Universal Access
@@ -799,84 +809,6 @@ function GeneralSettings({
               updateSetting('defaultDashboardVisible', !settings.defaultDashboardVisible)
             }
           />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function AccountSettings() {
-  return (
-    <div className="space-y-8 max-w-2xl">
-      {/* Profile Card */}
-      <div className="p-6 bg-white/5 border border-white/10 rounded-2xl flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-full bg-gradient-to-tr from-purple-600 to-blue-600 flex items-center justify-center text-xl font-bold text-white shadow-lg">
-            LO
-          </div>
-          <div>
-            <h3 className="text-lg font-semibold text-white">Local User</h3>
-            <p className="text-sm text-white/50">dotanote Local Environment</p>
-          </div>
-        </div>
-        <button className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white text-sm font-medium rounded-lg transition-colors flex items-center gap-2">
-          <Edit2 size={14} /> Edit Profile
-        </button>
-      </div>
-
-      {/* Plan Card */}
-      <div className="relative overflow-hidden rounded-2xl border border-purple-500/30 bg-[#0a0a0a]">
-        <div className="absolute inset-0 bg-gradient-to-r from-purple-500/10 to-transparent pointer-events-none" />
-        <div className="p-6 flex items-start gap-4 relative">
-          <div className="p-3 bg-purple-500/20 text-purple-400 rounded-xl">
-            <Cpu size={24} />
-          </div>
-          <div className="flex-1">
-            <div className="flex items-center gap-3 mb-1">
-              <h3 className="text-xl font-bold text-white">Hardware Standard</h3>
-              <span className="px-2 py-0.5 bg-black/50 border border-purple-500/50 text-purple-400 text-[10px] uppercase font-bold tracking-wider rounded-sm flex items-center gap-1">
-                <CheckCircle2 size={10} /> Active
-              </span>
-            </div>
-            <p className="text-sm text-white/60 max-w-lg leading-relaxed">
-              You are running the application locally. You have full access to hardware acceleration
-              and hybrid AI processing directly on your machine.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Statistics */}
-      <div className="space-y-4">
-        <h4 className="text-sm font-medium text-white/70">Workspace Statistics</h4>
-        <div className="grid grid-cols-3 gap-4">
-          <div className="p-4 bg-white/5 rounded-xl border border-white/5">
-            <div className="text-xs text-white/50 mb-1">Total Notes</div>
-            <div className="text-2xl font-mono text-white">12</div>
-          </div>
-          <div className="p-4 bg-white/5 rounded-xl border border-white/5">
-            <div className="text-xs text-white/50 mb-1">Minutes Transcribed</div>
-            <div className="text-2xl font-mono text-white">14.5</div>
-          </div>
-          <div className="p-4 bg-white/5 rounded-xl border border-white/5">
-            <div className="text-xs text-white/50 mb-1">Magic Formats Used</div>
-            <div className="text-2xl font-mono text-white">28</div>
-          </div>
-        </div>
-      </div>
-
-      <div className="border-b border-white/10" />
-
-      {/* Actions */}
-      <div className="space-y-4">
-        <h4 className="text-sm font-medium text-white/70">Data & Privacy</h4>
-        <div className="flex gap-4">
-          <button className="flex items-center gap-2 px-4 py-2 border border-white/10 rounded-lg text-sm text-white hover:bg-white/5 transition-colors">
-            <DownloadCloud size={16} /> Export All Data
-          </button>
-          <button className="flex items-center gap-2 px-4 py-2 border border-red-500/20 text-red-400 rounded-lg text-sm hover:bg-red-500/10 transition-colors">
-            <LogOut size={16} /> Delete Account
-          </button>
         </div>
       </div>
     </div>

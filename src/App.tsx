@@ -16,7 +16,12 @@ import {
 } from './types';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from './lib/utils';
-import { loadAIConfig, loadGeneralSettings, loadMagicFormats } from './lib/settings';
+import {
+  hasTranscriptionKeys,
+  loadAIConfig,
+  loadGeneralSettings,
+  loadMagicFormats,
+} from './lib/settings';
 import {
   addHistoryEntry,
   deleteHistoryEntry,
@@ -65,7 +70,6 @@ const LANGUAGES = [
 ];
 
 export default function App() {
-  // State
   const isDesktop = isDesktopApp();
   const { catalog: modelCatalog } = useDesktopModelCatalog();
 
@@ -104,6 +108,9 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [modelStatusMessage, setModelStatusMessage] = useState<DesktopModelMessage | null>(null);
   const modelStatusTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // The sidebar badge says where the transcription runs, so it follows the
+  // state of the on-device model.
+  const [localModelReady, setLocalModelReady] = useState(false);
 
   const [magicFormats, setMagicFormats] = useState<MagicFormat[]>(loadMagicFormats);
 
@@ -114,7 +121,7 @@ export default function App() {
   const [aiConfig, setAiConfig] = useState<AIConfig>(loadAIConfig);
 
   // Cloud transcription only runs when the user entered a key in Settings.
-  const hasCloudKeys = Boolean(aiConfig.useCustomKeys && (aiConfig.groqKey || aiConfig.geminiKey));
+  const hasCloudKeys = hasTranscriptionKeys(aiConfig);
 
   useEffect(() => {
     localStorage.setItem('vnote_ai_config', JSON.stringify(aiConfig));
@@ -126,9 +133,10 @@ export default function App() {
     setOrchestrator(new AIOrchestrator(aiConfig));
   }, [aiConfig]);
 
-  // Desktop only: report the model download and load progress..
+  // Desktop only: report the model download and load progress.
   const showDesktopModelStatus = useCallback(
     (status: DesktopModelStatus) => {
+      setLocalModelReady(status.status === 'ready');
       const copy = describeDesktopModelStatus(status, { hasCloudKeys });
       setModelStatusMessage(copy);
 
@@ -219,7 +227,6 @@ export default function App() {
     saveDictionary(dictionary);
   }, [dictionary]);
 
-  // Save state to localStorage
   useEffect(() => {
     localStorage.setItem('sidebarOpen', String(sidebarOpen));
   }, [sidebarOpen]);
@@ -228,7 +235,6 @@ export default function App() {
     localStorage.setItem('dashboardOpen', String(dashboardOpen));
   }, [dashboardOpen]);
 
-  // Refs
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const localTranscriberRef = useRef<LocalTranscriber | null>(null);
@@ -300,7 +306,6 @@ export default function App() {
       bins.forEach((bin, i) => {
         if (capsuleDotsRef.current[i]) {
           const val = dataArray[bin] / 255;
-          // Los puntos se estiran verticalmente de 3px a 12px
           capsuleDotsRef.current[i].style.height = `${3 + val * 9}px`;
         }
       });
@@ -311,17 +316,14 @@ export default function App() {
     draw();
   }, []);
 
-  // Save history to localStorage
   useEffect(() => {
     saveHistory(history);
   }, [history]);
 
-  // Detect OS
   useEffect(() => {
     setIsMac(navigator.platform.toUpperCase().indexOf('MAC') >= 0);
   }, []);
 
-  // Hotkey listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // PTT: Alt/Option + Z
@@ -374,7 +376,6 @@ export default function App() {
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      // PTT: Stop on keyup
       if ((isMac ? e.metaKey : e.altKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (isRecording) stopRecording();
@@ -412,7 +413,6 @@ export default function App() {
       streamRef.current = stream;
       setupVisualizer(stream);
 
-      // Handle Monitoring
       if (audioSettings.monitoring && audioContextRef.current) {
         const monitorSource = audioContextRef.current.createMediaStreamSource(stream);
         monitorSource.connect(audioContextRef.current.destination);
@@ -496,14 +496,12 @@ export default function App() {
       setIsRecording(true);
     } catch (err: unknown) {
       console.error('Recording failed:', err);
-      // Clean up timer if it was started before the error
       if (timerIntervalRef.current) {
         clearInterval(timerIntervalRef.current);
         timerIntervalRef.current = null;
       }
       setRecordingTime(0);
 
-      // Clean up stream and visualizer if they were set up
       stopVisualizer();
 
       setError('No se pudo acceder al micrófono. Por favor, concede los permisos.');
@@ -530,7 +528,6 @@ export default function App() {
     } else {
       mediaRecorderRef.current?.stop();
       if (discard) {
-        // Clear audio chunks
         audioChunksRef.current = [];
         setIsProcessing(false);
       }
@@ -734,6 +731,7 @@ export default function App() {
         setIsOpen={setSidebarOpen}
         onNavigate={setActiveView}
         aiConfig={aiConfig}
+        localModelReady={localModelReady}
       />
 
       <main className="flex-1 flex overflow-hidden relative">
@@ -783,11 +781,7 @@ export default function App() {
                   transition={{ duration: 0.3, ease: 'easeInOut' }}
                   className="h-full"
                 >
-                  <StatsDashboard
-                    isOpen={dashboardOpen}
-                    setIsOpen={setDashboardOpen}
-                    history={history}
-                  />
+                  <StatsDashboard setIsOpen={setDashboardOpen} history={history} />
                 </motion.div>
               ) : (
                 <motion.button
@@ -805,7 +799,6 @@ export default function App() {
         )}
       </main>
 
-      {/* Drag & Drop Overlay */}
       <AnimatePresence>
         {isDragging && (
           <motion.div
@@ -866,9 +859,7 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Dynamic Capsule Area */}
       <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 flex items-center justify-center">
-        {/* Recording Capsule */}
         <motion.div
           layout
           transition={{ type: 'spring', stiffness: 400, damping: 30 }}
@@ -892,7 +883,6 @@ export default function App() {
                 transition={{ duration: 0.1 }}
                 className="flex gap-3 items-center px-1 w-full justify-between"
               >
-                {/* Language Selector (Inside Capsule) */}
                 <div className="relative group shrink-0">
                   <button
                     onClick={(e) => {
@@ -913,7 +903,6 @@ export default function App() {
                       </span>
                     )}
                   </button>
-                  {/* Instant Tooltip */}
                   {!isProcessing && (
                     <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 bg-[#1a1a1a] border border-white/10 rounded text-[10px] text-white/70 whitespace-nowrap opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-75">
                       Cambiar idioma
@@ -921,7 +910,6 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Timer & Live Dot */}
                 <div className="flex items-center gap-1.5 shrink-0">
                   <motion.div
                     animate={isProcessing ? { opacity: 0.3 } : { opacity: [1, 0.3, 1] }}
@@ -941,7 +929,6 @@ export default function App() {
                   </span>
                 </div>
 
-                {/* Visualizer */}
                 <div className="flex gap-[2px] items-center h-4 shrink-0">
                   {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
                     <div
@@ -958,7 +945,6 @@ export default function App() {
                   ))}
                 </div>
 
-                {/* Action Buttons */}
                 <div className="flex items-center gap-1 border-l border-white/10 pl-2 shrink-0">
                   <button
                     onClick={(e) => {
@@ -1016,7 +1002,6 @@ export default function App() {
         </motion.div>
       </div>
 
-      {/* Notifications */}
       <ToastContainer messages={toasts} onRemove={removeToast} />
     </div>
   );
