@@ -392,7 +392,7 @@ export default function App() {
 
   const startRecording = async () => {
     if (!orchestrator) {
-      setError('Orchestrator no inicializado.');
+      setError('The orchestrator is not ready.');
       return;
     }
     setError(null);
@@ -449,7 +449,7 @@ export default function App() {
         mediaRecorder.onstop = async () => {
           const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
           try {
-            if (!orchestrator) throw new Error('Orchestrator no inicializado.');
+            if (!orchestrator) throw new Error('The orchestrator is not ready.');
             const dictPrompt = formatDictionaryPrompt(dictionary);
             const enhancedLangPrompt = dictPrompt
               ? `${dictPrompt}\n\n${
@@ -462,7 +462,7 @@ export default function App() {
             if (text.trim()) {
               addResult(text, metadata);
             } else {
-              setError('No se detectó voz clara.');
+              setError('No clear speech was detected.');
             }
           } catch (err: unknown) {
             console.error('Transcription failed:', err);
@@ -504,7 +504,7 @@ export default function App() {
 
       stopVisualizer();
 
-      setError('No se pudo acceder al micrófono. Por favor, concede los permisos.');
+      setError('The microphone could not be accessed. Please grant the permissions.');
       console.error(err);
     }
   };
@@ -623,13 +623,15 @@ export default function App() {
           { label: 'Qwen', url: 'https://openrouter.ai/models/qwen/qwen-2.5-72b-instruct' },
         ]
       );
-      setError(isQuota ? 'Tokens agotados. Revisa tu cuenta.' : 'Error en el Magic Format.');
+      setError(
+        isQuota ? 'Your provider tokens are depleted. Check your account.' : 'Magic Format failed.'
+      );
     }
   };
 
   const handleFileUpload = async (file: File) => {
     if (file.size > 10 * 1024 * 1024) {
-      setError('El archivo es demasiado grande. Máximo 10MB (aprox. 2 minutos).');
+      setError('The file is too large. Maximum 10MB (about 2 minutes).');
       return;
     }
 
@@ -650,12 +652,12 @@ export default function App() {
       validExtensions.some((ext) => file.name.toLowerCase().endsWith(ext));
 
     if (!isAudio) {
-      setError('Formato no soportado. Por favor, sube solo archivos de audio.');
+      setError('Unsupported format. Please upload audio files only.');
       return;
     }
 
     if (!orchestrator) {
-      setError('Orchestrator no inicializado.');
+      setError('The orchestrator is not ready.');
       return;
     }
 
@@ -676,10 +678,10 @@ export default function App() {
       if (text.trim()) {
         addResult(text, metadata);
       } else {
-        setError('No se detectó voz clara en el archivo.');
+        setError('No clear speech was detected in the file.');
       }
     } catch (err: unknown) {
-      setError(errorMessage(err) || 'Error al procesar el archivo de audio.');
+      setError(errorMessage(err) || 'The audio file could not be processed.');
     } finally {
       setIsProcessingFile(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -811,11 +813,11 @@ export default function App() {
               <div className="w-20 h-20 bg-purple-500/20 rounded-full flex items-center justify-center">
                 <Upload size={40} className="text-purple-400" />
               </div>
-              <h2 className="text-2xl font-bold text-white">Suelta tu audio aquí</h2>
+              <h2 className="text-2xl font-bold text-white">Drop your audio here</h2>
               <p className="text-white/50 text-sm text-center max-w-xs">
-                Soporta MP3, WAV, M4A, OGG, OPUS (WhatsApp)
+                Supports MP3, WAV, M4A, OGG, OPUS (WhatsApp)
                 <br />
-                Máximo 10MB
+                Maximum 10MB
               </p>
             </div>
           </motion.div>
@@ -905,7 +907,7 @@ export default function App() {
                   </button>
                   {!isProcessing && (
                     <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 bg-[#1a1a1a] border border-white/10 rounded text-[10px] text-white/70 whitespace-nowrap opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-75">
-                      Cambiar idioma
+                      Change language
                     </div>
                   )}
                 </div>

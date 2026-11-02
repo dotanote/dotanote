@@ -424,7 +424,7 @@ function MagicFormatsSettings({
     if (!format.isPinned) {
       const pinnedCount = formats.filter((f) => f.isPinned && !f.isDefault).length;
       if (pinnedCount >= 3) {
-        alert('Puedes fijar un máximo de 3 formatos (además del Executive).');
+        alert('You can pin up to 3 formats (plus the Executive one).');
         return;
       }
     }
@@ -437,12 +437,11 @@ function MagicFormatsSettings({
       <div className="bg-purple-500/10 border border-purple-500/20 rounded-xl p-4 mb-8">
         <h3 className="text-purple-400 font-medium flex items-center gap-2 mb-2">
           <Sparkles size={16} />
-          ¿Qué es el Magic Format?
+          What is the Magic Format?
         </h3>
         <p className="text-white/70 text-sm leading-relaxed">
-          Son instrucciones personalizadas (prompts) que le dicen a la IA cómo debe reescribir tus
-          transcripciones. Puedes fijar hasta 3 formatos para tenerlos accesibles rápidamente en el
-          menú desplegable de cada nota.
+          Custom instructions (prompts) that tell the AI how to rewrite your transcriptions. You can
+          pin up to 3 formats to reach them quickly from the dropdown of each note.
         </p>
       </div>
 
@@ -474,8 +473,8 @@ function MagicFormatsSettings({
                 )}
                 title={
                   format.isDefault
-                    ? 'El formato por defecto siempre está activo'
-                    : 'Fijar en el menú rápido'
+                    ? 'The default format is always active'
+                    : 'Pin to the quick menu'
                 }
               >
                 <Pin size={16} className={format.isPinned ? 'fill-current' : ''} />
@@ -483,12 +482,12 @@ function MagicFormatsSettings({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs text-white/50">Prompt (Instrucciones para la IA)</label>
+              <label className="text-xs text-white/50">Prompt (Instructions for the AI)</label>
               <textarea
                 value={format.prompt}
                 onChange={(e) => updateFormat(format.id, { prompt: e.target.value })}
                 className="w-full bg-[#0a0a0a] border border-white/10 rounded-lg p-3 text-sm text-white/80 focus:outline-none focus:border-purple-500/50 focus:ring-1 focus:ring-purple-500/50 resize-none h-24 transition-all"
-                placeholder="Escribe las instrucciones aquí..."
+                placeholder="Write the instructions here..."
               />
             </div>
           </div>
