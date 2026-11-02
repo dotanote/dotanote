@@ -115,7 +115,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [ ] 9.0 Code presentation pass before the demo, over files no task has cleaned yet: trim comments to the why, remove plan IDs from code, replace `any` and fix the `no-unsafe-*` lint warnings | S18 | inline | commit: —
 - [ ] 9.1 Record a short video: hotkey → speak → text appears in another app (TextEdit, browser form) | S11 | user | commit: —
 - [ ] 9.2 Demo page on the project domain: the video, plus the web app in cloud mode (visitor's own keys) | S11, S8 | inline | commit: —
-- [x] 9.4 Remove the fictional commercial and account UI: the "Get a free month" button, the "User Name / Pro Plan" profile card, the Settings Account section (profile, Hardware Standard claim, inert Export All Data and Delete Account); rename the sidebar key badge so it reads as where transcription runs, not a plan; Help opens the README; regenerate the README screenshots | S19, S8, S9 | inline | commit: (this commit)
+- [x] 9.4 Remove the fictional commercial and account UI: the "Get a free month" button, the "User Name / Pro Plan" profile card, the Settings Account section (profile, Hardware Standard claim, inert Export All Data and Delete Account); rename the sidebar key badge so it reads as where transcription runs, not a plan; Help opens the README; regenerate the README screenshots | S19, S8, S9 | inline | commit: 3090695
 - [ ] 9.3 User action: choose the static host for the domain and point DNS to it | S11 | user | commit: —
 
 ### Phase 8: Desktop app — Windows
