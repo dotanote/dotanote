@@ -85,8 +85,8 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 ### Phase 10: Three local models (desktop)
 
-- [x] 10.1 Spike — on the i7-9750H with `sherpa-onnx-node` 2.0.1: run Nemotron 3.5 Streaming int8 (`OnlineRecognizer`, Spanish language option) and a Parakeet Ultra int8 conversion (`nemo_transducer`); record load time, RTF and RSS; pick the Ultra source and pin its revision and SHA-256 (L29) | S14 | spike | commit: —
-- [ ] 10.2 Model catalog in the main process: id, name, kind (offline or streaming), download URL, pinned revision, SHA-256, size, license | S14 | inline | commit: —
+- [x] 10.1 Spike — on the i7-9750H with `sherpa-onnx-node` 2.0.1: run Nemotron 3.5 Streaming int8 (`OnlineRecognizer`, Spanish language option) and a Parakeet Ultra int8 conversion (`nemo_transducer`); record load time, RTF and RSS; pick the Ultra source and pin its revision and SHA-256 (L29) | S14 | spike | commit: df3bb06
+- [x] 10.2 Model catalog in the main process: id, name, kind (offline or streaming), download URL, pinned revision, SHA-256, size, license | S14 | inline | commit: (this commit)
 - [ ] 10.3 Per-model download, SHA-256 verification (replaces the size-only check, L22) and status; installed models live side by side in the app data folder | S14, S13 | inline | commit: —
 - [ ] 10.4 Recognizer adapter: one interface over `OfflineRecognizer` (Parakeet v3, Ultra) and `OnlineRecognizer` (Nemotron); one active model in memory, switching releases the previous one | S14 | inline | commit: —
 - [ ] 10.5 PCM capture in the renderer (AudioWorklet, 16 kHz mono) instead of MediaRecorder webm/opus, with frames sent to the main process while recording (needed by Nemotron) | S14 | inline | commit: —
@@ -320,3 +320,5 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 - **L34** (user, verbatim, 2026-11-01): "Ahora te confirmo, cada vez que hagas commit has push. vamos a trabajar sin mi verificacion pero necesito dejar regstro en el girhub" — Decision: every work-unit commit is pushed to `origin/feat/local-voice-dictation` right after it is made; opening a PR or merging still needs the user.
   - Decisions after 10.1 (L33): no dependency upgrade. Ultra joins the catalog from `tpmaerk` at the pinned revision. Nemotron needs a tail flush in 10.4: append trailing silence (about one encoder chunk) before `inputFinished()` so the last word is decoded. The feature dimension 128 in L33 came from the parent's handoff, not from the product; the adapter keeps one config per model and v3 stays as the product runs it today.
+
+- **L35** (evidence + decisions, 10.2 catalog): `electron/model-catalog.cjs` lists the three models (id, name, kind, source, pinned revision, runtime files with bytes and SHA-256, size, license, recognizer config); `model-files.cjs` and `recognizer.cjs` read v3's constants from it with no behavior change. RED (missing module) then GREEN; 151 tests, type-check clean, lint 0 errors (147 warnings, none in touched files); smoke with v3: `MODEL_LOADED threads=4 elapsed_ms=4904`, same transcript. Decisions: the v3 archive SHA-256 stays unrecorded (the archive is deleted after extraction; the per-file hashes are the integrity anchor for 10.3); the 487 MiB progress fallback stays; feature dimension is per model (v3 80 as the product runs it, Ultra and Nemotron 128).

@@ -3,13 +3,21 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-/** Official release of the on-device Parakeet model (task T5.3). */
-const MODEL_ARCHIVE_URL =
-  'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/' +
-  'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2';
+const { getDefaultModel } = require('./model-catalog.cjs');
+
+/**
+ * The model the app runs today.
+ *
+ * The catalog holds its download source, its folder name and its runtime
+ * files, so nothing here repeats a value that the catalog already knows.
+ */
+const DEFAULT_MODEL = getDefaultModel();
+
+/** Official release of the on-device Parakeet model. */
+const MODEL_ARCHIVE_URL = DEFAULT_MODEL.source.url;
 
 /** Folder the archive expands into, and the folder we look for on disk. */
-const MODEL_DIRECTORY_NAME = 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8';
+const MODEL_DIRECTORY_NAME = DEFAULT_MODEL.directoryName;
 
 /**
  * Files the recognizer needs, with the smallest plausible size for each one.
@@ -17,12 +25,10 @@ const MODEL_DIRECTORY_NAME = 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8';
  * The encoder is ~622 MiB and the decoder ~11 MiB in the official archive, so
  * a much smaller file means a truncated or wrong download.
  */
-const REQUIRED_MODEL_FILES = [
-  { name: 'encoder.int8.onnx', minBytes: 100 * 1024 * 1024 },
-  { name: 'decoder.int8.onnx', minBytes: 1024 * 1024 },
-  { name: 'joiner.int8.onnx', minBytes: 1024 * 1024 },
-  { name: 'tokens.txt', minBytes: 10 * 1024 },
-];
+const REQUIRED_MODEL_FILES = DEFAULT_MODEL.files.map((file) => ({
+  name: file.name,
+  minBytes: file.minBytes,
+}));
 
 /**
  * Reads a file size, or returns null when the file is not there.
