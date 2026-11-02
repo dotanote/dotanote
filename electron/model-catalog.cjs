@@ -56,9 +56,10 @@ function runtimeFiles(specs, baseUrl = null) {
 /**
  * How a streaming model is fed.
  *
- * `chunkMs` is the size of the audio pushed into the stream and `language`
- * the per-stream language option. The offline models transcribe a whole
- * recording at once, so they have no streaming settings.
+ * `chunkMs` is the size of the audio pushed into the stream, `language` the
+ * per-stream language option and `tailPaddingMs` the silence appended before
+ * the stream is finished. The offline models transcribe a whole recording at
+ * once, so they have no streaming settings.
  */
 function streamingSettings(settings = null) {
   return settings ? { ...settings } : null;
@@ -239,7 +240,7 @@ const MODELS = [
       sampleRate: 16000,
       decodingMethod: 'greedy_search',
       provider: 'cpu',
-      streaming: streamingSettings({ chunkMs: 100, language: 'es' }),
+      streaming: streamingSettings({ chunkMs: 100, language: 'es', tailPaddingMs: 1120 }),
     },
   },
 ];
