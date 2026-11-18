@@ -109,6 +109,7 @@ Every setting takes effect right away and is remembered between sessions.
 | Setting | What it does |
 | --- | --- |
 | Default Dictation Language | The language the recording capsule starts with. Changing the language in the capsule lasts for the current session only. |
+| Auto-Export Format | Exports every new transcript (recording or upload) automatically. The desktop app saves Markdown, plain text or PDF files in `Documents/dotanote` and never overwrites an earlier file; the web app downloads Markdown or plain text. A failed export shows an error and keeps the transcript. |
 | Show UI Hints | Shows or hides hover hints and tooltips. Buttons keep their accessible names either way. |
 | Sidebar visible by default | Whether the sidebar is open when the app starts. Toggling it during a session does not change this default. |
 | Dashboard visible by default | Whether the stats dashboard is open when the app starts. |

@@ -87,6 +87,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  delete (window as unknown as { dotanoteDesktop?: unknown }).dotanoteDesktop;
 });
 
 describe('keyboard shortcuts', () => {
@@ -222,6 +224,20 @@ describe('general settings', () => {
     expect(screen.getByText('Default Dictation Language')).toBeInTheDocument();
   });
 
+  it('offers only real choices in the General menus', async () => {
+    render(<App />);
+    await openSettings('General');
+
+    expect(screen.queryByRole('option', { name: 'Default Device' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the default device choice in the Audio menus', async () => {
+    render(<App />);
+    await openSettings('Audio');
+
+    expect(screen.getAllByRole('option', { name: 'Default Device' })).toHaveLength(2);
+  });
+
   it('starts dictation in the default language', async () => {
     storeGeneralSettings({ language: 'fr' });
     render(<App />);
@@ -325,5 +341,122 @@ describe('general settings', () => {
     await recordOnce();
     expect(screen.queryByText('Change language')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change language' })).toBeInTheDocument();
+  });
+});
+
+function installDesktopBridge(exportTranscript: ReturnType<typeof vi.fn>) {
+  (window as unknown as { dotanoteDesktop?: unknown }).dotanoteDesktop = {
+    isDesktop: true,
+    getModelStatus: vi.fn().mockResolvedValue({ status: 'ready', modelName: 'test' }),
+    onModelStatus: vi.fn(() => () => undefined),
+    onNotice: vi.fn(() => () => undefined),
+    getModelCatalog: vi.fn().mockResolvedValue({
+      defaultModelId: 'test',
+      activeModelId: 'test',
+      activeModelName: 'test',
+      models: [],
+    }),
+    selectModel: vi.fn(),
+    downloadModel: vi.fn(),
+    transcribe: vi.fn(),
+    exportTranscript,
+  };
+}
+
+async function recordAndStop() {
+  await recordOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'Stop Recording' }));
+  await screen.findByText('hello world');
+}
+
+function spyOnDownloads() {
+  const createObjectURL = vi.fn(() => 'blob:export');
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+  const clicked: HTMLAnchorElement[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement
+  ) {
+    clicked.push(this);
+  });
+  return { createObjectURL, clicked };
+}
+
+describe('auto-export', () => {
+  it('exports nothing by default', async () => {
+    const { createObjectURL } = spyOnDownloads();
+    render(<App />);
+
+    await recordAndStop();
+
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('downloads each new transcript on the web', async () => {
+    storeGeneralSettings({ autoExportFormat: 'txt' });
+    const { clicked } = spyOnDownloads();
+    render(<App />);
+
+    await recordAndStop();
+
+    await waitFor(() => expect(clicked).toHaveLength(1));
+    expect(clicked[0].download).toMatch(/^dotanote-\d{4}-\d{2}-\d{2}-\d{6}\.txt$/);
+  });
+
+  it('offers PDF only in the desktop app', async () => {
+    render(<App />);
+    await openSettings('General');
+
+    expect(screen.queryByRole('option', { name: 'PDF Document (.pdf)' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Markdown (.md)' })).toBeInTheDocument();
+    cleanup();
+
+    installDesktopBridge(vi.fn());
+    render(<App />);
+    await openSettings('General');
+
+    expect(screen.getByRole('option', { name: 'PDF Document (.pdf)' })).toBeInTheDocument();
+  });
+
+  it('says where exported files go', async () => {
+    render(<App />);
+    await openSettings('General');
+    expect(screen.getByText('New transcripts are downloaded by your browser.')).toBeInTheDocument();
+    cleanup();
+
+    installDesktopBridge(vi.fn());
+    render(<App />);
+    await openSettings('General');
+    expect(
+      screen.getByText('New transcripts are saved in Documents/dotanote.')
+    ).toBeInTheDocument();
+  });
+
+  it('asks the desktop app to write the file', async () => {
+    storeGeneralSettings({ autoExportFormat: 'pdf' });
+    const exportTranscript = vi.fn().mockResolvedValue({ path: '/Documents/dotanote/x.pdf' });
+    installDesktopBridge(exportTranscript);
+    render(<App />);
+
+    await recordAndStop();
+
+    await waitFor(() =>
+      expect(exportTranscript).toHaveBeenCalledWith({
+        format: 'pdf',
+        text: 'hello world',
+        timestamp: expect.any(Number) as number,
+      })
+    );
+  });
+
+  it('reports a failed export and keeps the transcript', async () => {
+    storeGeneralSettings({ autoExportFormat: 'markdown' });
+    installDesktopBridge(vi.fn().mockRejectedValue(new Error('Disk full.')));
+    render(<App />);
+
+    await recordAndStop();
+
+    expect(await screen.findByText('Auto-Export Failed')).toBeInTheDocument();
+    expect(screen.getByText('Disk full.')).toBeInTheDocument();
+    expect(screen.getByText('hello world')).toBeInTheDocument();
   });
 });

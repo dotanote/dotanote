@@ -31,6 +31,7 @@ import {
 } from './lib/history';
 import { getFormatPrompt } from './lib/magic-format';
 import { HintsContext } from './lib/hints';
+import { autoExport } from './lib/export';
 import {
   Shortcut,
   ShortcutId,
@@ -260,6 +261,11 @@ export default function App() {
     vadSensitivity: 50,
     monitoring: false,
   });
+
+  const generalSettingsRef = useRef(generalSettings);
+  useLayoutEffect(() => {
+    generalSettingsRef.current = generalSettings;
+  }, [generalSettings]);
 
   useEffect(() => {
     localStorage.setItem('vnote_general_settings', JSON.stringify(generalSettings));
@@ -610,6 +616,22 @@ export default function App() {
     const newEntry = addHistoryEntry([], text, metadata)[0];
     setHistory((prev) => [newEntry, ...prev]);
     setCurrentText('');
+
+    // The recorder's stop handler was created when the recording started, so
+    // the export format is read from the latest settings, not this closure.
+    autoExport(
+      newEntry.text,
+      newEntry.timestamp,
+      generalSettingsRef.current.autoExportFormat,
+      getDesktopBridge()
+    ).catch((err: unknown) => {
+      console.error('Auto-export failed:', err);
+      addToast(
+        'error',
+        'Auto-Export Failed',
+        errorMessage(err) || 'The transcript could not be exported.'
+      );
+    });
 
     if (autoCopy) {
       void navigator.clipboard.writeText(text);

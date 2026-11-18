@@ -12,6 +12,7 @@ const { app, BrowserWindow, ipcMain, session, shell, systemPreferences } = elect
 const { createModelService } = require('./model-service.cjs');
 const { getDefaultModel } = require('./model-catalog.cjs');
 const { sherpaVersion } = require('./recognizer.cjs');
+const { exportTranscript } = require('./export-service.cjs');
 
 /** Root of the repository, used to find the Vite build and the dev server. */
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -28,6 +29,7 @@ const CHANNELS = {
   modelCatalog: 'dotanote:model-catalog',
   selectModel: 'dotanote:select-model',
   notice: 'dotanote:notice',
+  exportTranscript: 'dotanote:export-transcript',
 };
 
 app.setName('dotanote');
@@ -146,6 +148,47 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle(CHANNELS.modelDownload, async () => modelService.download());
+
+  ipcMain.handle(CHANNELS.exportTranscript, async (event, request) => {
+    // Writing files is reserved to the app's own page.
+    if (!isTrustedUrl(event.senderFrame?.url ?? '')) {
+      throw new Error('Export is only available to the dotanote window.');
+    }
+    try {
+      return await exportTranscript(request, { directory: exportDirectory(), renderPdf });
+    } catch (error) {
+      console.error('EXPORT_FAILED', error);
+      throw new Error(error?.message ?? 'The transcript could not be exported.', { cause: error });
+    }
+  });
+}
+
+/** Where auto-exported transcripts are written. */
+function exportDirectory() {
+  return path.join(app.getPath('documents'), 'dotanote');
+}
+
+/**
+ * Prints an HTML page to PDF in a hidden window.
+ *
+ * The window runs no script and is destroyed right after printing.
+ */
+async function renderPdf(html) {
+  const window = new BrowserWindow({
+    show: false,
+    webPreferences: {
+      javascript: false,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  try {
+    await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    return await window.webContents.printToPDF({ pageSize: 'A4', printBackground: false });
+  } finally {
+    window.destroy();
+  }
 }
 
 /** The production page, loaded from disk. */

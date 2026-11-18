@@ -17,6 +17,7 @@ import { cn } from '../lib/utils';
 import { hasApiKeys } from '../lib/settings';
 import { Shortcut, displayKeys, keysFromEvent } from '../lib/shortcuts';
 import { hintTitle, useHints } from '../lib/hints';
+import { ExportFormat, availableExportFormats } from '../lib/export';
 import {
   AudioSettings as AudioSettingsType,
   MagicFormat,
@@ -124,7 +125,11 @@ export function SettingsWindow({
         <main className="flex-1 p-8 overflow-y-auto">
           <h2 className="text-xl font-bold text-white mb-6">{activeCategory}</h2>
           {activeCategory === 'General' ? (
-            <GeneralSettings settings={generalSettings} onUpdate={setGeneralSettings} />
+            <GeneralSettings
+              settings={generalSettings}
+              onUpdate={setGeneralSettings}
+              isDesktop={isDesktop}
+            />
           ) : activeCategory === 'Audio' ? (
             <AudioSettings settings={audioSettings} onUpdate={setAudioSettings} />
           ) : activeCategory === 'Local Model' ? (
@@ -234,6 +239,7 @@ function AudioSettings({
         <div className="space-y-3">
           <Select
             label="Input Device (Microphone)"
+            placeholder="Default Device"
             value={settings.deviceId || ''}
             onChange={(val) => updateSetting('deviceId', val)}
             options={devices.input.map((d) => ({
@@ -243,6 +249,7 @@ function AudioSettings({
           />
           <Select
             label="Output Device (Speaker)"
+            placeholder="Default Device"
             value={settings.outputId || ''}
             onChange={(val) => updateSetting('outputId', val)}
             options={devices.output.map((d) => ({
@@ -292,11 +299,16 @@ function Select({
   options,
   value,
   onChange,
+  placeholder,
+  description,
 }: {
   label: string;
   options: { value: string; label: string }[];
   value: string;
   onChange: (val: string) => void;
+  /** An empty first choice, e.g. the system's default device. */
+  placeholder?: string;
+  description?: string;
 }) {
   const id = React.useId();
 
@@ -311,13 +323,14 @@ function Select({
         onChange={(e) => onChange(e.target.value)}
         className="w-full bg-[#151619] border border-white/10 rounded-lg p-2 text-sm text-white focus:outline-none focus:border-white/30"
       >
-        <option value="">Default Device</option>
+        {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
           </option>
         ))}
       </select>
+      {description && <p className="text-xs text-white/40">{description}</p>}
     </div>
   );
 }
@@ -717,12 +730,20 @@ function ProviderInput({
   return <div className="p-4 bg-white/5 rounded-2xl border border-white/5">{content}</div>;
 }
 
+const EXPORT_FORMAT_LABELS: Record<ExportFormat, string> = {
+  markdown: 'Markdown (.md)',
+  txt: 'Plain Text (.txt)',
+  pdf: 'PDF Document (.pdf)',
+};
+
 function GeneralSettings({
   settings,
   onUpdate,
+  isDesktop,
 }: {
   settings: GeneralSettingsType;
   onUpdate: React.Dispatch<React.SetStateAction<GeneralSettingsType>>;
+  isDesktop: boolean;
 }) {
   const updateSetting = <K extends keyof GeneralSettingsType>(
     key: K,
@@ -750,15 +771,21 @@ function GeneralSettings({
           />
           <Select
             label="Auto-Export Format"
+            description={
+              isDesktop
+                ? 'New transcripts are saved in Documents/dotanote.'
+                : 'New transcripts are downloaded by your browser.'
+            }
             value={settings.autoExportFormat}
             onChange={(val) =>
               updateSetting('autoExportFormat', val as GeneralSettingsType['autoExportFormat'])
             }
             options={[
               { value: 'none', label: 'Disabled' },
-              { value: 'markdown', label: 'Markdown (.md)' },
-              { value: 'txt', label: 'Plain Text (.txt)' },
-              { value: 'pdf', label: 'PDF Document (.pdf)' },
+              ...availableExportFormats(isDesktop).map((format) => ({
+                value: format,
+                label: EXPORT_FORMAT_LABELS[format],
+              })),
             ]}
           />
         </div>
