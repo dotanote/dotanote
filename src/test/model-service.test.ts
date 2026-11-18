@@ -22,6 +22,7 @@ interface ModelCatalogEntry {
   displayName: string;
   kind: string;
   status: string;
+  license: { id: string; name: string; url: string; attribution: string };
 }
 
 interface ModelCatalog {
@@ -336,6 +337,36 @@ describe('model service status per model', () => {
       'parakeet-tdt-0.6b-v3-int8',
       'parakeet-ultra-int8',
       'nemotron-3.5-streaming-560ms-int8',
+    ]);
+  });
+
+  it('reports the license and attribution of every model', () => {
+    const { service } = createService();
+
+    const licenses = service.getModelCatalog().models.map((entry) => entry.license);
+
+    expect(licenses).toEqual([
+      {
+        id: 'CC-BY-4.0',
+        name: 'Creative Commons Attribution 4.0 International',
+        url: 'https://creativecommons.org/licenses/by/4.0/',
+        attribution: 'NVIDIA Parakeet TDT 0.6B v3 (nvidia/parakeet-tdt-0.6b-v3)',
+      },
+      {
+        id: 'CC-BY-4.0',
+        name: 'Creative Commons Attribution 4.0 International',
+        url: 'https://creativecommons.org/licenses/by/4.0/',
+        attribution:
+          'NVIDIA Parakeet TDT 0.6B v3 (nvidia/parakeet-tdt-0.6b-v3) fine-tuned by ' +
+          'Moondream (moondream/parakeet-ultra), converted to int8 by tpmaerk',
+      },
+      {
+        id: 'OpenMDW-1.1',
+        name: 'Open Model, Data, and Software License 1.1',
+        url: 'https://openmdw.ai/license/1-1/',
+        attribution:
+          'NVIDIA Nemotron 3.5 ASR Streaming 0.6B (nvidia/nemotron-3.5-asr-streaming-0.6b)',
+      },
     ]);
   });
 
