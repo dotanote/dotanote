@@ -13,7 +13,7 @@ interface ModelSelectorProps {
 }
 
 /** Why the streaming model cannot be chosen yet. */
-const STREAMING_REASON = 'Requires live capture (10.5)';
+const STREAMING_REASON = 'Live dictation is coming soon';
 
 /** How often the catalog is asked again while a model is being installed. */
 const POLL_INTERVAL_MS = 1000;
