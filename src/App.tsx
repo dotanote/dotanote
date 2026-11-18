@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { Trash2, Check, Globe, ChevronLeft, Upload } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { TranscriptFeed } from './components/TranscriptFeed';
@@ -30,6 +30,15 @@ import {
   saveHistory,
 } from './lib/history';
 import { getFormatPrompt } from './lib/magic-format';
+import {
+  Shortcut,
+  ShortcutId,
+  keysOf,
+  loadShortcuts,
+  matchesShortcut,
+  releasesShortcut,
+  saveShortcuts,
+} from './lib/shortcuts';
 import { OutputLanguage, withOutputLanguage } from './lib/output-language';
 import {
   loadDictionary,
@@ -84,7 +93,13 @@ export default function App() {
   }, [modelCatalog]);
   const [activeView, setActiveView] = useState<'home' | 'settings' | 'dictionary'>('home');
   const [isRecording, setIsRecording] = useState(false);
-  const [isMac, setIsMac] = useState(false);
+  const [isMac] = useState(() => navigator.platform.toUpperCase().includes('MAC'));
+  const [shortcuts, setShortcuts] = useState<Shortcut[]>(loadShortcuts);
+  // Push to talk stops only a recording it started itself. A release that
+  // comes while the microphone is still opening stops the recording as soon
+  // as it starts.
+  const pushToTalkRef = useRef(false);
+  const pushToTalkReleasedRef = useRef(false);
   const [currentText, setCurrentText] = useState('');
   const [history, setHistory] = useState<TranscriptionResult[]>(loadHistory);
   const [model] = useState<TranscriptionModel>('gemini');
@@ -339,74 +354,97 @@ export default function App() {
   }, [history]);
 
   useEffect(() => {
-    setIsMac(navigator.platform.toUpperCase().indexOf('MAC') >= 0);
-  }, []);
+    saveShortcuts(shortcuts);
+  }, [shortcuts]);
+
+  // The listeners are registered once and always call the handlers of the
+  // latest render, so a shortcut never records with stale state (orchestrator,
+  // language, audio settings, dictionary).
+  const keyHandlersRef = useRef<{
+    down: (e: KeyboardEvent) => void;
+    up: (e: KeyboardEvent) => void;
+  } | null>(null);
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // PTT: Alt/Option + Z
-      if ((isMac ? e.metaKey : e.altKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (!isRecording) void startRecording();
-      }
-      // Toggle: Ctrl + Space
-      if (e.ctrlKey && e.key === ' ') {
-        e.preventDefault();
-        void toggleRecording();
-      }
-      // Sidebar: Cmd/Ctrl + J
-      if ((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'j') {
-        e.preventDefault();
-        setSidebarOpen((prev) => !prev);
-      }
-      // Dashboard: Cmd/Ctrl + L
-      if ((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'l') {
-        e.preventDefault();
-        setDashboardOpen((prev) => !prev);
-      }
-      // Focus Mode: Cmd/Ctrl + K
-      if ((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        const isAnyOpen = sidebarOpen || dashboardOpen;
-        setSidebarOpen(!isAnyOpen);
-        setDashboardOpen(!isAnyOpen);
-      }
-      // Settings: Cmd/Ctrl + P or Cmd/Ctrl + ,
-      if ((isMac ? e.metaKey : e.ctrlKey) && (e.key.toLowerCase() === 'p' || e.key === ',')) {
-        e.preventDefault();
-        if (activeView === 'settings' && settingsCategory === 'General') {
-          setActiveView('home');
-        } else {
-          setSettingsCategory('General');
-          setActiveView('settings');
-        }
-      }
-      // Magic Formats: Cmd/Ctrl + N
-      if ((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'n') {
-        e.preventDefault();
-        if (activeView === 'settings' && settingsCategory === 'Magic Formats') {
-          setActiveView('home');
-        } else {
-          setSettingsCategory('Magic Formats');
-          setActiveView('settings');
-        }
-      }
-    };
-
-    const handleKeyUp = (e: KeyboardEvent) => {
-      if ((isMac ? e.metaKey : e.altKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (isRecording) void stopRecording();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
+    const onKeyDown = (e: KeyboardEvent) => keyHandlersRef.current?.down(e);
+    const onKeyUp = (e: KeyboardEvent) => keyHandlersRef.current?.up(e);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
     };
-  }, [isRecording, isMac, sidebarOpen, dashboardOpen, activeView, settingsCategory]);
+  }, []);
+
+  const pressed = (e: KeyboardEvent, id: ShortcutId) =>
+    matchesShortcut(e, keysOf(shortcuts, id), isMac);
+
+  const toggleSettingsCategory = (category: string) => {
+    if (activeView === 'settings' && settingsCategory === category) {
+      setActiveView('home');
+    } else {
+      setSettingsCategory(category);
+      setActiveView('settings');
+    }
+  };
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (pressed(e, 'ptt')) {
+      e.preventDefault();
+      // Holding the keys repeats the event; only the first press records.
+      if (!e.repeat && !isRecording && !isProcessing) {
+        pushToTalkRef.current = true;
+        pushToTalkReleasedRef.current = false;
+        void startRecording();
+      }
+    } else if (pressed(e, 'rec')) {
+      e.preventDefault();
+      pushToTalkRef.current = false;
+      toggleRecording();
+    } else if (pressed(e, 'side')) {
+      e.preventDefault();
+      setSidebarOpen((prev) => !prev);
+    } else if (pressed(e, 'dash')) {
+      e.preventDefault();
+      setDashboardOpen((prev) => !prev);
+    } else if (pressed(e, 'focus')) {
+      e.preventDefault();
+      const isAnyOpen = sidebarOpen || dashboardOpen;
+      setSidebarOpen(!isAnyOpen);
+      setDashboardOpen(!isAnyOpen);
+    } else if (pressed(e, 'settings')) {
+      e.preventDefault();
+      toggleSettingsCategory('General');
+    } else if (pressed(e, 'magic')) {
+      e.preventDefault();
+      toggleSettingsCategory('Magic Formats');
+    }
+  };
+
+  const handleKeyUp = (e: KeyboardEvent) => {
+    if (pushToTalkRef.current && releasesShortcut(e, keysOf(shortcuts, 'ptt'))) {
+      e.preventDefault();
+      pushToTalkRef.current = false;
+      if (isRecording) {
+        void stopRecording();
+      } else {
+        pushToTalkReleasedRef.current = true;
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (isRecording && pushToTalkReleasedRef.current) {
+      pushToTalkReleasedRef.current = false;
+      void stopRecording();
+    }
+    // stopRecording is a hoisted declaration of this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRecording]);
+
+  useLayoutEffect(() => {
+    keyHandlersRef.current = { down: handleKeyDown, up: handleKeyUp };
+  });
 
   // The keyboard shortcuts are wired above, so these handlers are hoisted
   // declarations and not constants.
@@ -600,11 +638,13 @@ export default function App() {
   };
 
   const handleOutputLanguageChange = (id: string, language: OutputLanguage) => {
-    setHistory((previous) => previous.map((entry) =>
-      entry.id === id && !entry.isEnhancing && !entry.enhancedText
-        ? { ...entry, outputLanguage: language }
-        : entry
-    ));
+    setHistory((previous) =>
+      previous.map((entry) =>
+        entry.id === id && !entry.isEnhancing && !entry.enhancedText
+          ? { ...entry, outputLanguage: language }
+          : entry
+      )
+    );
   };
 
   const handleEnhance = async (id: string, formatId?: string) => {
@@ -614,7 +654,10 @@ export default function App() {
     setHistory((prev) => prev.map((h) => (h.id === id ? { ...h, isEnhancing: true } : h)));
 
     try {
-      const customPrompt = withOutputLanguage(getFormatPrompt(magicFormats, formatId), item.outputLanguage);
+      const customPrompt = withOutputLanguage(
+        getFormatPrompt(magicFormats, formatId),
+        item.outputLanguage
+      );
 
       const { text, metadata } = await orchestrator.enhance(item.text, customPrompt);
       setHistory((prev) =>
@@ -776,6 +819,10 @@ export default function App() {
             aiConfig={aiConfig}
             setAiConfig={setAiConfig}
             initialCategory={settingsCategory}
+            onCategoryChange={setSettingsCategory}
+            shortcuts={shortcuts}
+            setShortcuts={setShortcuts}
+            isMac={isMac}
             isBusy={isRecording || isProcessing}
           />
         ) : activeView === 'dictionary' ? (

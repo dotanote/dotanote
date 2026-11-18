@@ -88,12 +88,12 @@ Built-in format instructions are in English, including **Key Points** (formerly 
 
 ### Keyboard shortcuts
 
-Shortcuts work while the dotanote window is focused.
+Shortcuts work while the dotanote window is focused. Every shortcut can be changed in Settings → Shortcuts; the change applies right away and is remembered.
 
 | Shortcut                               | Action                               |
 | -------------------------------------- | ------------------------------------ |
 | `Ctrl + Space`                         | Start or stop recording              |
-| `Cmd + Z` (macOS) / `Alt + Z` (others) | Push-to-talk (hold to record)        |
+| `Option + Z` (macOS) / `Alt + Z` (others) | Push-to-talk (hold to record)     |
 | `Cmd/Ctrl + J`                         | Toggle sidebar                       |
 | `Cmd/Ctrl + L`                         | Toggle stats dashboard               |
 | `Cmd/Ctrl + K`                         | Focus mode (hide all panels)         |

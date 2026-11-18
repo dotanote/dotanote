@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { hasApiKeys } from '../lib/settings';
+import { Shortcut, displayKeys, keysFromEvent } from '../lib/shortcuts';
 import {
   AudioSettings as AudioSettingsType,
   MagicFormat,
@@ -36,8 +37,13 @@ interface SettingsProps {
   aiConfig: AIConfig;
   setAiConfig: React.Dispatch<React.SetStateAction<AIConfig>>;
   initialCategory?: string;
+  /** Reports the category the user opened, so shortcuts can toggle it. */
+  onCategoryChange?: (category: string) => void;
   /** The user is recording or dictating, so the model cannot change. */
   isBusy?: boolean;
+  shortcuts: Shortcut[];
+  setShortcuts: React.Dispatch<React.SetStateAction<Shortcut[]>>;
+  isMac: boolean;
 }
 
 export function SettingsWindow({
@@ -51,9 +57,25 @@ export function SettingsWindow({
   aiConfig,
   setAiConfig,
   initialCategory = 'Audio',
+  onCategoryChange,
   isBusy = false,
+  shortcuts,
+  setShortcuts,
+  isMac,
 }: SettingsProps) {
   const [activeCategory, setActiveCategory] = React.useState(initialCategory);
+
+  // A shortcut can ask for another category while Settings is open.
+  const [requestedCategory, setRequestedCategory] = React.useState(initialCategory);
+  if (initialCategory !== requestedCategory) {
+    setRequestedCategory(initialCategory);
+    setActiveCategory(initialCategory);
+  }
+
+  const openCategory = (category: string) => {
+    setActiveCategory(category);
+    onCategoryChange?.(category);
+  };
   const isDesktop = isDesktopApp();
 
   const categories = [
@@ -83,7 +105,7 @@ export function SettingsWindow({
           {categories.map((cat) => (
             <button
               key={cat.name}
-              onClick={() => setActiveCategory(cat.name)}
+              onClick={() => openCategory(cat.name)}
               className={cn(
                 'w-full flex items-center gap-3 p-3 rounded-xl transition-colors',
                 activeCategory === cat.name
@@ -110,7 +132,7 @@ export function SettingsWindow({
           ) : activeCategory === 'AI Providers' ? (
             <AIProvidersSettings config={aiConfig} setConfig={setAiConfig} />
           ) : activeCategory === 'Shortcuts' ? (
-            <ShortcutSettings />
+            <ShortcutSettings shortcuts={shortcuts} setShortcuts={setShortcuts} isMac={isMac} />
           ) : (
             <div className="text-white/50">{activeCategory} settings content will go here.</div>
           )}
@@ -120,86 +142,35 @@ export function SettingsWindow({
   );
 }
 
-interface Shortcut {
-  id: string;
-  label: string;
-  keys: string;
-}
-
-const DEFAULT_SHORTCUTS: Shortcut[] = [
-  { id: 'rec', label: 'Start/Stop Recording', keys: 'Ctrl + Space' },
-  { id: 'side', label: 'Toggle Sidebar', keys: 'Cmd + J' },
-  { id: 'dash', label: 'Toggle Dashboard', keys: 'Cmd + L' },
-  { id: 'focus', label: 'Focus Mode (Toggle Panels)', keys: 'Cmd + K' },
-  { id: 'settings', label: 'Open Settings', keys: 'Cmd + P / Cmd + ,' },
-  { id: 'magic', label: 'Open Magic Formats', keys: 'Cmd + N' },
-];
-
-function isShortcut(value: unknown): value is Shortcut {
-  if (typeof value !== 'object' || value === null) return false;
-
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.id === 'string' &&
-    typeof candidate.label === 'string' &&
-    typeof candidate.keys === 'string'
-  );
-}
-
-function loadShortcuts(): Shortcut[] {
-  const saved = localStorage.getItem('vnote_shortcuts');
-  if (!saved) return DEFAULT_SHORTCUTS;
-
-  try {
-    const parsed = JSON.parse(saved) as unknown;
-    if (!Array.isArray(parsed)) return DEFAULT_SHORTCUTS;
-
-    return parsed.filter(isShortcut);
-  } catch {
-    // A stored value that cannot be read must not break the settings.
-    return DEFAULT_SHORTCUTS;
-  }
-}
-
-function ShortcutSettings() {
-  const [shortcuts, setShortcuts] = useState<Shortcut[]>(loadShortcuts);
+function ShortcutSettings({
+  shortcuts,
+  setShortcuts,
+  isMac,
+}: {
+  shortcuts: Shortcut[];
+  setShortcuts: React.Dispatch<React.SetStateAction<Shortcut[]>>;
+  isMac: boolean;
+}) {
   const [capturingId, setCapturingId] = useState<string | null>(null);
-
-  useEffect(() => {
-    localStorage.setItem('vnote_shortcuts', JSON.stringify(shortcuts));
-  }, [shortcuts]);
 
   useEffect(() => {
     if (!capturingId) return;
 
+    // Capture phase: the new keys must not also trigger the app's shortcuts.
     const handleCapture = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
 
-      const parts: string[] = [];
-      if (e.metaKey) parts.push('Cmd');
-      if (e.ctrlKey) parts.push('Ctrl');
-      if (e.altKey) parts.push('Alt');
-      if (e.shiftKey) parts.push('Shift');
+      const keys = keysFromEvent(e);
+      if (!keys) return;
 
-      if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
-
-      const key = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
-      parts.push(key);
-
-      setShortcuts((prev) =>
-        prev.map((s) => (s.id === capturingId ? { ...s, keys: parts.join(' + ') } : s))
-      );
+      setShortcuts((prev) => prev.map((s) => (s.id === capturingId ? { ...s, keys } : s)));
       setCapturingId(null);
     };
 
     window.addEventListener('keydown', handleCapture, true);
     return () => window.removeEventListener('keydown', handleCapture, true);
-  }, [capturingId]);
-
-  const startCapture = (id: string) => {
-    setCapturingId(id);
-  };
+  }, [capturingId, setShortcuts]);
 
   return (
     <div className="space-y-6 max-w-xl">
@@ -208,7 +179,7 @@ function ShortcutSettings() {
           <div key={s.id} className="flex items-center justify-between p-3 bg-white/5 rounded-lg">
             <span className="text-sm text-white">{s.label}</span>
             <button
-              onClick={() => startCapture(s.id)}
+              onClick={() => setCapturingId(s.id)}
               className={cn(
                 'flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-mono transition-colors',
                 capturingId === s.id
@@ -216,7 +187,7 @@ function ShortcutSettings() {
                   : 'bg-white/10 text-white hover:bg-white/20'
               )}
             >
-              {capturingId === s.id ? 'Press new keys...' : s.keys}
+              {capturingId === s.id ? 'Press new keys...' : displayKeys(s.keys, isMac)}
               <Edit2 size={16} />
             </button>
           </div>
@@ -472,9 +443,7 @@ function MagicFormatsSettings({
                       : 'text-white/30 hover:text-white hover:bg-white/5'
                 )}
                 title={
-                  format.isDefault
-                    ? 'The default format is always active'
-                    : 'Pin to the quick menu'
+                  format.isDefault ? 'The default format is always active' : 'Pin to the quick menu'
                 }
               >
                 <Pin size={16} className={format.isPinned ? 'fill-current' : ''} />
