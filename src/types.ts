@@ -61,6 +61,15 @@ export interface DesktopModelStatus {
   message?: string;
 }
 
+/** The license a model is distributed under and the credit it requires. */
+export interface DesktopModelLicense {
+  /** SPDX-style identifier, e.g. `CC-BY-4.0`. */
+  id: string;
+  name: string;
+  url: string;
+  attribution: string;
+}
+
 /** The state of one model of the catalog. */
 export interface DesktopModelCatalogEntry {
   modelId: string;
@@ -71,6 +80,7 @@ export interface DesktopModelCatalogEntry {
   sizeBytes?: number;
   progress?: number;
   message?: string;
+  license?: DesktopModelLicense;
 }
 
 /** Every model of the catalog with its state, as the settings show them. */

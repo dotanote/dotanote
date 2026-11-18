@@ -181,3 +181,13 @@ spikes/desktop-macos/      # Throwaway spike: measurements and the first prototy
 Copyright © Sebastian Lopez. All rights reserved. The source is shared by invitation for review only; no license to use, copy, modify, or distribute it is granted.
 
 The on-device model is NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0). `sherpa-onnx` is Apache-2.0.
+
+### Speech model licenses
+
+The local speech models are third-party works, downloaded at runtime and never bundled in this repository. Settings → Local Model shows each model's attribution and a link to its license:
+
+| Model | License | Attribution |
+| --- | --- | --- |
+| NVIDIA Parakeet TDT 0.6B v3 (int8) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | NVIDIA Parakeet TDT 0.6B v3 (nvidia/parakeet-tdt-0.6b-v3) |
+| Moondream Parakeet Ultra (int8) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | NVIDIA Parakeet TDT 0.6B v3 fine-tuned by Moondream (moondream/parakeet-ultra), converted to int8 by tpmaerk |
+| NVIDIA Nemotron 3.5 ASR Streaming 0.6B (int8) | [OpenMDW-1.1](https://openmdw.ai/license/1-1/) | NVIDIA Nemotron 3.5 ASR Streaming 0.6B (nvidia/nemotron-3.5-asr-streaming-0.6b) |
