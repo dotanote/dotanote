@@ -20,6 +20,8 @@ import {
   hasTranscriptionKeys,
   loadAIConfig,
   loadGeneralSettings,
+  loadAudioSettings,
+  saveAudioSettings,
   loadMagicFormats,
 } from './lib/settings';
 import {
@@ -32,6 +34,7 @@ import {
 import { getFormatPrompt } from './lib/magic-format';
 import { HintsContext } from './lib/hints';
 import { autoExport } from './lib/export';
+import { rmsLevel, speechThreshold } from './lib/voice-detection';
 import {
   Shortcut,
   ShortcutId,
@@ -255,12 +258,11 @@ export default function App() {
       unsubscribeNotice();
     };
   }, [isDesktop, showDesktopModelStatus]);
-  const [audioSettings, setAudioSettings] = useState<AudioSettings>({
-    noiseSuppression: true,
-    autoGainControl: true,
-    vadSensitivity: 50,
-    monitoring: false,
-  });
+  const [audioSettings, setAudioSettings] = useState<AudioSettings>(loadAudioSettings);
+
+  useEffect(() => {
+    saveAudioSettings(audioSettings);
+  }, [audioSettings]);
 
   const generalSettingsRef = useRef(generalSettings);
   useLayoutEffect(() => {
@@ -281,6 +283,9 @@ export default function App() {
   const audioChunksRef = useRef<Blob[]>([]);
   const localTranscriberRef = useRef<LocalTranscriber | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
+  // The loudest input level of the current recording, or null when the
+  // level cannot be measured (no Web Audio): then nothing is discarded.
+  const peakLevelRef = useRef<number | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animationFrameRef = useRef<number | null>(null);
   const barsRef = useRef<(HTMLDivElement | null)[]>([]);
@@ -325,11 +330,18 @@ export default function App() {
     analyserRef.current = analyser;
 
     const dataArray = new Uint8Array(analyser.frequencyBinCount);
+    const levelData = new Float32Array(analyser.fftSize);
 
     const draw = () => {
       if (!analyserRef.current) return;
 
       analyserRef.current.getByteFrequencyData(dataArray);
+      // A suspended context reads silence; only a running one is measured, so
+      // an unmeasured recording is never mistaken for a silent one.
+      if (audioContext.state === undefined || audioContext.state === 'running') {
+        analyserRef.current.getFloatTimeDomainData(levelData);
+        peakLevelRef.current = Math.max(peakLevelRef.current ?? 0, rmsLevel(levelData));
+      }
 
       if (barsRef.current[0]) {
         const val = dataArray[10] / 255;
@@ -477,11 +489,26 @@ export default function App() {
 
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
       streamRef.current = stream;
+      peakLevelRef.current = null;
       setupVisualizer(stream);
+      const speechLevel = speechThreshold(audioSettings.vadSensitivity);
 
       if (audioSettings.monitoring && audioContextRef.current) {
-        const monitorSource = audioContextRef.current.createMediaStreamSource(stream);
-        monitorSource.connect(audioContextRef.current.destination);
+        const context = audioContextRef.current as AudioContext & {
+          setSinkId?: (sinkId: string) => Promise<void>;
+        };
+        if (audioSettings.outputId && context.setSinkId) {
+          context.setSinkId(audioSettings.outputId).catch((err: unknown) => {
+            console.error('Output device unavailable:', err);
+            addToast(
+              'warning',
+              'Speaker Unavailable',
+              'The selected speaker is not available, so the default one is used.'
+            );
+          });
+        }
+        const monitorSource = context.createMediaStreamSource(stream);
+        monitorSource.connect(context.destination);
       }
 
       setRecordingTime(0);
@@ -514,6 +541,13 @@ export default function App() {
 
         mediaRecorder.onstop = async () => {
           const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+          // A recording that never reached the speech level is not sent.
+          const peak = peakLevelRef.current;
+          if (peak !== null && peak < speechLevel) {
+            showError('No clear speech was detected.', 'Recording Failed');
+            setIsProcessing(false);
+            return;
+          }
           try {
             if (!orchestrator) throw new Error('The orchestrator is not ready.');
             const dictPrompt = formatDictionaryPrompt(dictionary);

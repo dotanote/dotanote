@@ -1,4 +1,40 @@
-import { AIConfig, GeneralSettings, MagicFormat } from '../types';
+import { AIConfig, AudioSettings, GeneralSettings, MagicFormat } from '../types';
+
+export function createDefaultAudioSettings(): AudioSettings {
+  return {
+    noiseSuppression: true,
+    autoGainControl: true,
+    vadSensitivity: 50,
+    monitoring: false,
+  };
+}
+
+const AUDIO_SETTINGS_KEY = 'vnote_audio_settings';
+
+export function loadAudioSettings(): AudioSettings {
+  const saved = localStorage.getItem(AUDIO_SETTINGS_KEY);
+  if (!saved) return createDefaultAudioSettings();
+  try {
+    const parsed = JSON.parse(saved) as Record<string, unknown>;
+    const settings = createDefaultAudioSettings();
+    if (typeof parsed.noiseSuppression === 'boolean')
+      settings.noiseSuppression = parsed.noiseSuppression;
+    if (typeof parsed.autoGainControl === 'boolean')
+      settings.autoGainControl = parsed.autoGainControl;
+    if (typeof parsed.vadSensitivity === 'number' && Number.isFinite(parsed.vadSensitivity))
+      settings.vadSensitivity = Math.min(100, Math.max(0, parsed.vadSensitivity));
+    if (typeof parsed.monitoring === 'boolean') settings.monitoring = parsed.monitoring;
+    if (typeof parsed.deviceId === 'string' && parsed.deviceId) settings.deviceId = parsed.deviceId;
+    if (typeof parsed.outputId === 'string' && parsed.outputId) settings.outputId = parsed.outputId;
+    return settings;
+  } catch {
+    return createDefaultAudioSettings();
+  }
+}
+
+export function saveAudioSettings(settings: AudioSettings): void {
+  localStorage.setItem(AUDIO_SETTINGS_KEY, JSON.stringify(settings));
+}
 
 export function createDefaultAIConfig(): AIConfig {
   return { useCustomKeys: false };

@@ -353,6 +353,9 @@ function Toggle({
         {description && <div className="text-xs text-white/40">{description}</div>}
       </div>
       <button
+        role="switch"
+        aria-checked={enabled}
+        aria-label={label}
         onClick={onToggle}
         className={cn(
           'w-10 h-5 rounded-full relative transition-colors',

@@ -460,3 +460,185 @@ describe('auto-export', () => {
     expect(screen.getByText('hello world')).toBeInTheDocument();
   });
 });
+
+/** Input level the fake analyser reports, as a constant waveform amplitude. */
+let inputLevel = 0.2;
+let contextState: AudioContextState = 'running';
+const setSinkId = vi.fn<(id: string) => Promise<void>>();
+const monitorConnections: unknown[] = [];
+
+class FakeAudioContext {
+  state: AudioContextState = contextState;
+  destination = { kind: 'speaker' };
+  setSinkId = setSinkId;
+
+  createAnalyser() {
+    return {
+      fftSize: 256,
+      smoothingTimeConstant: 0,
+      frequencyBinCount: 128,
+      getByteFrequencyData: () => undefined,
+      getFloatTimeDomainData: (data: Float32Array) => data.fill(inputLevel),
+    };
+  }
+
+  createMediaStreamSource() {
+    return {
+      connect: (target: unknown) => {
+        monitorConnections.push(target);
+      },
+    };
+  }
+
+  close() {
+    return Promise.resolve();
+  }
+}
+
+function storeAudioSettings(settings: Record<string, unknown>) {
+  localStorage.setItem(
+    'vnote_audio_settings',
+    JSON.stringify({
+      noiseSuppression: true,
+      autoGainControl: true,
+      vadSensitivity: 50,
+      monitoring: false,
+      ...settings,
+    })
+  );
+}
+
+describe('audio settings', () => {
+  beforeEach(() => {
+    inputLevel = 0.2;
+    contextState = 'running';
+    setSinkId.mockReset();
+    setSinkId.mockResolvedValue(undefined);
+    monitorConnections.length = 0;
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+  });
+
+  it('records with noise suppression and gain control by default', async () => {
+    render(<App />);
+
+    await recordOnce();
+
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: {
+        deviceId: undefined,
+        noiseSuppression: true,
+        echoCancellation: true,
+        autoGainControl: true,
+      },
+    });
+  });
+
+  it('remembers the audio settings after a restart', async () => {
+    const { unmount } = render(<App />);
+    await openSettings('Audio');
+    fireEvent.click(screen.getByRole('switch', { name: 'Noise Suppression' }));
+    unmount();
+
+    render(<App />);
+    await recordOnce();
+
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: expect.objectContaining({ noiseSuppression: false }) as unknown,
+    });
+  });
+
+  it('records from the chosen microphone', async () => {
+    storeAudioSettings({ deviceId: 'mic-2' });
+    render(<App />);
+
+    await recordOnce();
+
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: expect.objectContaining({ deviceId: { exact: 'mic-2' } }) as unknown,
+    });
+  });
+
+  it('plays monitoring through the chosen output device', async () => {
+    storeAudioSettings({ monitoring: true, outputId: 'speaker-2' });
+    render(<App />);
+
+    await recordOnce();
+
+    await waitFor(() => expect(setSinkId).toHaveBeenCalledWith('speaker-2'));
+    expect(monitorConnections).toContainEqual({ kind: 'speaker' });
+  });
+
+  it('does not route audio to a speaker when monitoring is off', async () => {
+    storeAudioSettings({ monitoring: false, outputId: 'speaker-2' });
+    render(<App />);
+
+    await recordOnce();
+
+    expect(setSinkId).not.toHaveBeenCalled();
+    expect(monitorConnections).not.toContainEqual({ kind: 'speaker' });
+  });
+
+  it('warns and keeps the default speaker when the chosen one is unavailable', async () => {
+    storeAudioSettings({ monitoring: true, outputId: 'gone' });
+    setSinkId.mockRejectedValue(new Error('NotFoundError'));
+    render(<App />);
+
+    await recordOnce();
+
+    expect(
+      await screen.findByText('The selected speaker is not available, so the default one is used.')
+    ).toBeInTheDocument();
+  });
+
+  it('discards a recording without speech before calling any engine', async () => {
+    inputLevel = 0.001;
+    render(<App />);
+
+    await recordOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Recording' }));
+
+    expect(await screen.findByText('No clear speech was detected.')).toBeInTheDocument();
+    expect(orchestrator.transcribe).not.toHaveBeenCalled();
+  });
+
+  it('does not discard a recording it could not measure', async () => {
+    inputLevel = 0;
+    contextState = 'suspended';
+    render(<App />);
+
+    await recordAndStop();
+
+    expect(orchestrator.transcribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('transcribes a recording with speech', async () => {
+    inputLevel = 0.2;
+    render(<App />);
+
+    await recordAndStop();
+
+    expect(orchestrator.transcribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a quiet voice through at high sensitivity', async () => {
+    inputLevel = 0.006;
+    storeAudioSettings({ vadSensitivity: 100 });
+    render(<App />);
+
+    await recordAndStop();
+
+    expect(orchestrator.transcribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('needs a louder voice at low sensitivity', async () => {
+    inputLevel = 0.03;
+    storeAudioSettings({ vadSensitivity: 0 });
+    render(<App />);
+
+    await recordOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Recording' }));
+
+    expect(await screen.findByText('No clear speech was detected.')).toBeInTheDocument();
+    expect(orchestrator.transcribe).not.toHaveBeenCalled();
+  });
+});

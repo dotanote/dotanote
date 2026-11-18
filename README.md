@@ -114,6 +114,16 @@ Every setting takes effect right away and is remembered between sessions.
 | Sidebar visible by default | Whether the sidebar is open when the app starts. Toggling it during a session does not change this default. |
 | Dashboard visible by default | Whether the stats dashboard is open when the app starts. |
 
+**Audio**
+
+| Setting | What it does |
+| --- | --- |
+| Input Device | The microphone dotanote records from. |
+| Output Device | The speaker that plays Audio Monitoring. If it is unplugged, the default speaker is used and a warning is shown. |
+| Noise Suppression / Automatic Gain Control | Browser audio processing applied to the microphone. |
+| Voice Detection Sensitivity | A recording whose input level never reaches the speech threshold is discarded with "No clear speech was detected." and is not sent to any engine. Higher sensitivity accepts quieter speech. |
+| Audio Monitoring | Plays your microphone back while you record. |
+
 ### Screenshots
 
 | Dictionary                                                       | Settings                                           | Magic Formats                                                          |
