@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Book, Plus, Trash2, ChevronLeft } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
+import { hintTitle, useHints } from '../lib/hints';
 
 interface DictionaryViewProps {
   words: string[];
@@ -11,6 +12,7 @@ interface DictionaryViewProps {
 }
 
 export function DictionaryView({ words, onAdd, onRemove, onClose }: DictionaryViewProps) {
+  const showHints = useHints();
   const [inputValue, setInputValue] = useState('');
 
   const handleAdd = () => {
@@ -87,7 +89,8 @@ export function DictionaryView({ words, onAdd, onRemove, onClose }: DictionaryVi
                   <Book size={20} className="text-white/30" />
                 </div>
                 <p className="text-sm text-white/40 max-w-xs">
-                  No custom words yet. Add names, technical terms, or jargon the AI often gets wrong.
+                  No custom words yet. Add names, technical terms, or jargon the AI often gets
+                  wrong.
                 </p>
               </motion.div>
             ) : (
@@ -104,7 +107,8 @@ export function DictionaryView({ words, onAdd, onRemove, onClose }: DictionaryVi
                   <button
                     onClick={() => onRemove(word)}
                     className="flex items-center justify-center w-7 h-7 rounded-md text-white/30 hover:text-red-400 hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100"
-                    title="Remove"
+                    aria-label={`Remove ${word}`}
+                    title={hintTitle(showHints, 'Remove')}
                   >
                     <Trash2 size={14} />
                   </button>

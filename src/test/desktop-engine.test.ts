@@ -52,6 +52,7 @@ function createBridge(
     onNotice: vi
       .fn<(listener: (notice: DesktopNotice) => void) => () => void>()
       .mockReturnValue(() => undefined),
+    exportTranscript: vi.fn().mockResolvedValue({ path: '' }),
     ...overrides,
   };
 

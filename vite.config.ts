@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig } from 'vite';
 
+import { contentSecurityPolicy } from './vite.csp';
+
 export default defineConfig(({ mode }) => {
   if (mode === 'test') {
     // Simulate a machine that still exports bundled API keys. The app must
@@ -16,7 +18,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), contentSecurityPolicy()],
     // Relative asset URLs let the Electron production build load the same
     // `dist/` folder from disk (file://) without changing the web build.
     base: './',

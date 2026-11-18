@@ -16,6 +16,7 @@ const CHANNELS = {
   modelCatalog: 'dotanote:model-catalog',
   selectModel: 'dotanote:select-model',
   notice: 'dotanote:notice',
+  exportTranscript: 'dotanote:export-transcript',
 };
 
 /**
@@ -62,6 +63,15 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
     const handler = (_event, status) => listener(status);
     ipcRenderer.on(CHANNELS.modelStatusChanged, handler);
     return () => ipcRenderer.removeListener(CHANNELS.modelStatusChanged, handler);
+  },
+
+  /** Writes a new transcript into the export folder; the main process picks the file. */
+  exportTranscript(request) {
+    return ipcRenderer.invoke(CHANNELS.exportTranscript, {
+      format: request?.format,
+      text: request?.text,
+      timestamp: request?.timestamp,
+    });
   },
 
   /** Subscribes to notices from the main process. */

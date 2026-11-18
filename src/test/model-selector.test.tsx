@@ -49,7 +49,8 @@ const CATALOG: DesktopModelCatalog = {
         id: 'OpenMDW-1.1',
         name: 'Open Model, Data, and Software License 1.1',
         url: 'https://openmdw.ai/license/1-1/',
-        attribution: 'NVIDIA Nemotron 3.5 ASR Streaming 0.6B (nvidia/nemotron-3.5-asr-streaming-0.6b)',
+        attribution:
+          'NVIDIA Nemotron 3.5 ASR Streaming 0.6B (nvidia/nemotron-3.5-asr-streaming-0.6b)',
       },
     },
   ],
@@ -85,13 +86,9 @@ describe('model selector', () => {
     installBridge();
     render(<ModelSelector />);
 
-    expect(
-      await screen.findByText('NVIDIA Parakeet TDT 0.6B v3 (int8)')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('NVIDIA Parakeet TDT 0.6B v3 (int8)')).toBeInTheDocument();
     expect(screen.getByText('Moondream Parakeet Ultra (int8)')).toBeInTheDocument();
-    expect(
-      screen.getByText('NVIDIA Nemotron 3.5 ASR Streaming 0.6B (int8)')
-    ).toBeInTheDocument();
+    expect(screen.getByText('NVIDIA Nemotron 3.5 ASR Streaming 0.6B (int8)')).toBeInTheDocument();
 
     expect(screen.getByText('Model ready')).toBeInTheDocument();
     expect(screen.getByText('Installed')).toBeInTheDocument();
@@ -123,7 +120,9 @@ describe('model selector', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Moondream Parakeet Ultra attribution')).toBeInTheDocument();
     expect(
-      screen.getByText('NVIDIA Nemotron 3.5 ASR Streaming 0.6B (nvidia/nemotron-3.5-asr-streaming-0.6b)')
+      screen.getByText(
+        'NVIDIA Nemotron 3.5 ASR Streaming 0.6B (nvidia/nemotron-3.5-asr-streaming-0.6b)'
+      )
     ).toBeInTheDocument();
 
     const ccLinks = screen.getAllByRole('link', { name: 'CC-BY-4.0' });
@@ -159,14 +158,12 @@ describe('model selector', () => {
     expect(await screen.findByText('Active')).toBeInTheDocument();
   });
 
-  it('disables the streaming model and says why', async () => {
+  it('disables the streaming model and says why without plan IDs', async () => {
     installBridge();
     render(<ModelSelector />);
 
-    expect(await screen.findByText('Requires live capture (10.5)')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /Nemotron 3.5 ASR Streaming/ })
-    ).toBeDisabled();
+    expect(await screen.findByText('Live dictation is coming soon')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Nemotron 3.5 ASR Streaming/ })).toBeDisabled();
   });
 
   it('switches to the model the user chose', async () => {
@@ -220,6 +217,8 @@ describe('model selector', () => {
   it('does nothing without the desktop bridge', async () => {
     render(<ModelSelector />);
 
-    expect(await screen.findByText('The local models are only available in the desktop app.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('The local models are only available in the desktop app.')
+    ).toBeInTheDocument();
   });
 });

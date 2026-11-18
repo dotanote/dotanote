@@ -131,6 +131,15 @@ export interface DesktopBridge {
   onModelStatus(listener: (status: DesktopModelStatus) => void): () => void;
   /** Subscribes to notices from the main process. */
   onNotice(listener: (notice: DesktopNotice) => void): () => void;
+  /** Writes a new transcript into the export folder (General → Auto-Export). */
+  exportTranscript(request: DesktopExportRequest): Promise<{ path: string }>;
+}
+
+/** What the renderer sends to export a transcript; the main process picks the file. */
+export interface DesktopExportRequest {
+  format: 'markdown' | 'txt' | 'pdf';
+  text: string;
+  timestamp: number;
 }
 
 /**

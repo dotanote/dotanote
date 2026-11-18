@@ -88,17 +88,41 @@ Built-in format instructions are in English, including **Key Points** (formerly 
 
 ### Keyboard shortcuts
 
-Shortcuts work while the dotanote window is focused.
+Shortcuts work while the dotanote window is focused. Every shortcut can be changed in Settings → Shortcuts; the change applies right away and is remembered.
 
 | Shortcut                               | Action                               |
 | -------------------------------------- | ------------------------------------ |
 | `Ctrl + Space`                         | Start or stop recording              |
-| `Cmd + Z` (macOS) / `Alt + Z` (others) | Push-to-talk (hold to record)        |
+| `Option + Z` (macOS) / `Alt + Z` (others) | Push-to-talk (hold to record)     |
 | `Cmd/Ctrl + J`                         | Toggle sidebar                       |
 | `Cmd/Ctrl + L`                         | Toggle stats dashboard               |
 | `Cmd/Ctrl + K`                         | Focus mode (hide all panels)         |
 | `Cmd/Ctrl + P` or `Cmd/Ctrl + ,`       | Open or close General settings       |
 | `Cmd/Ctrl + N`                         | Open or close Magic Formats settings |
+
+### Settings
+
+Every setting takes effect right away and is remembered between sessions.
+
+**General**
+
+| Setting | What it does |
+| --- | --- |
+| Default Dictation Language | The language the recording capsule starts with. Changing the language in the capsule lasts for the current session only. |
+| Auto-Export Format | Exports every new transcript (recording or upload) automatically. The desktop app saves Markdown, plain text or PDF files in `Documents/dotanote` and never overwrites an earlier file; the web app downloads Markdown or plain text. A failed export shows an error and keeps the transcript. |
+| Show UI Hints | Shows or hides hover hints and tooltips. Buttons keep their accessible names either way. |
+| Sidebar visible by default | Whether the sidebar is open when the app starts. Toggling it during a session does not change this default. |
+| Dashboard visible by default | Whether the stats dashboard is open when the app starts. |
+
+**Audio**
+
+| Setting | What it does |
+| --- | --- |
+| Input Device | The microphone dotanote records from. |
+| Output Device | The speaker that plays Audio Monitoring. If it is unplugged, the default speaker is used and a warning is shown. |
+| Noise Suppression / Automatic Gain Control | Browser audio processing applied to the microphone. |
+| Voice Detection Sensitivity | A recording whose input level never reaches the speech threshold is discarded with "No clear speech was detected." and is not sent to any engine. Higher sensitivity accepts quieter speech. |
+| Audio Monitoring | Plays your microphone back while you record. |
 
 ### Screenshots
 
@@ -151,6 +175,8 @@ Desktop environment variables:
 | `DOTANOTE_MODEL_DIR`      | Use an existing model folder instead of downloading one.                                                                  |
 | `DOTANOTE_DEV_SERVER_URL` | Dev server for `pnpm desktop:dev` (default `http://127.0.0.1:3000`).                                                      |
 | `DOTANOTE_MODEL_URL`      | Development only: download the model archive (`.tar.bz2`) from another URL, e.g. a local server, to test the first start. |
+
+Production builds (web and desktop) ship a Content Security Policy defined in `vite.csp.ts`: only the bundled scripts run, and the page can only connect to the cloud providers dotanote calls. A new provider host must be added to `CLOUD_API_ORIGINS`; `src/test/csp.test.ts` fails until it is. The dev server runs without the policy because React Fast Refresh injects an inline script.
 
 Stack: TypeScript, React 19, Vite 6, Tailwind CSS 4, Electron, `sherpa-onnx-node`, Vitest + Testing Library, ESLint, Prettier.
 

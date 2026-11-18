@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 
 import { SettingsWindow } from '../components/Settings';
 import { AIConfig, AudioSettings, GeneralSettings, MagicFormat } from '../types';
+import { DEFAULT_SHORTCUTS } from '../lib/shortcuts';
 
 const PROPS = {
   onClose: () => undefined,
@@ -25,6 +26,9 @@ const PROPS = {
   setMagicFormats: vi.fn(),
   aiConfig: { useCustomKeys: false } as AIConfig,
   setAiConfig: vi.fn(),
+  shortcuts: DEFAULT_SHORTCUTS,
+  setShortcuts: vi.fn(),
+  isMac: true,
 };
 
 beforeEach(() => {
