@@ -146,10 +146,10 @@ describe('keyboard shortcuts', () => {
     await waitFor(() => expect(screen.queryByText('Total words')).not.toBeInTheDocument());
 
     press({ key: 'j', code: 'KeyJ', metaKey: true });
-    await waitFor(() => expect(localStorage.getItem('sidebarOpen')).toBe('false'));
+    await waitFor(() => expect(screen.queryByText('Dictionary')).not.toBeInTheDocument());
 
     press({ key: 'k', code: 'KeyK', metaKey: true });
-    await waitFor(() => expect(localStorage.getItem('sidebarOpen')).toBe('true'));
+    expect(await screen.findByText('Dictionary')).toBeInTheDocument();
     expect(await screen.findByText('Total words')).toBeInTheDocument();
 
     press({ key: ',', code: 'Comma', metaKey: true });
@@ -192,5 +192,138 @@ describe('keyboard shortcuts', () => {
     await openSettings('Shortcuts');
 
     expect(screen.getByRole('button', { name: /Ctrl \+ J/ })).toBeInTheDocument();
+  });
+});
+
+function storeGeneralSettings(settings: Record<string, unknown>) {
+  localStorage.setItem(
+    'vnote_general_settings',
+    JSON.stringify({
+      language: 'es',
+      autoExportFormat: 'none',
+      showHints: true,
+      defaultSidebarVisible: true,
+      defaultDashboardVisible: true,
+      ...settings,
+    })
+  );
+}
+
+async function recordOnce() {
+  fireEvent.click(screen.getByRole('button', { name: 'Start Recording' }));
+  await screen.findByText('00:00');
+}
+
+describe('general settings', () => {
+  it('names the language setting after what it does', async () => {
+    render(<App />);
+    await openSettings('General');
+
+    expect(screen.getByText('Default Dictation Language')).toBeInTheDocument();
+  });
+
+  it('starts dictation in the default language', async () => {
+    storeGeneralSettings({ language: 'fr' });
+    render(<App />);
+
+    await recordOnce();
+    expect(screen.getByText('FR')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Recording' }));
+
+    await screen.findByText('hello world');
+    expect(orchestrator.transcribe).toHaveBeenCalledWith(expect.any(Blob), 'francés');
+  });
+
+  it('keeps Spanish as the default language of a new install', async () => {
+    render(<App />);
+
+    await recordOnce();
+
+    expect(screen.getByText('ES')).toBeInTheDocument();
+  });
+
+  it('changes the language for this session only from the recording capsule', async () => {
+    storeGeneralSettings({ language: 'fr' });
+    render(<App />);
+
+    await recordOnce();
+    fireEvent.click(screen.getByText('FR'));
+
+    expect(screen.getByText('PT')).toBeInTheDocument();
+    const stored = JSON.parse(localStorage.getItem('vnote_general_settings') ?? '{}') as {
+      language?: string;
+    };
+    expect(stored.language).toBe('fr');
+  });
+
+  it('applies a new default language without a restart', async () => {
+    render(<App />);
+    await openSettings('General');
+
+    fireEvent.change(screen.getByLabelText('Default Dictation Language'), {
+      target: { value: 'pt' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await recordOnce();
+
+    expect(screen.getByText('PT')).toBeInTheDocument();
+  });
+
+  it('opens with the sidebar and dashboard hidden when the defaults say so', () => {
+    storeGeneralSettings({ defaultSidebarVisible: false, defaultDashboardVisible: false });
+    render(<App />);
+
+    expect(screen.queryByText('Dictionary')).not.toBeInTheDocument();
+    expect(screen.queryByText('Total words')).not.toBeInTheDocument();
+  });
+
+  it('opens with both panels by default', () => {
+    render(<App />);
+
+    expect(screen.getByText('Dictionary')).toBeInTheDocument();
+    expect(screen.getByText('Total words')).toBeInTheDocument();
+  });
+
+  it('does not let a panel toggled in one session change the next start', () => {
+    const { unmount } = render(<App />);
+    press({ key: 'j', code: 'KeyJ', metaKey: true });
+    press({ key: 'l', code: 'KeyL', metaKey: true });
+    unmount();
+
+    render(<App />);
+
+    expect(screen.getByText('Dictionary')).toBeInTheDocument();
+    expect(screen.getByText('Total words')).toBeInTheDocument();
+  });
+
+  it('shows hover hints by default', async () => {
+    render(<App />);
+
+    expect(
+      screen.getByText('Total number of words transcribed across all your notes.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Recording' })).toHaveAttribute(
+      'title',
+      'Start Recording'
+    );
+    await recordOnce();
+    expect(screen.getByText('Change language')).toBeInTheDocument();
+  });
+
+  it('hides hover hints when they are turned off, keeping accessible names', async () => {
+    storeGeneralSettings({ showHints: false });
+    render(<App />);
+
+    expect(
+      screen.queryByText('Total number of words transcribed across all your notes.')
+    ).not.toBeInTheDocument();
+    const upload = screen.getByRole('button', { name: 'Upload Audio' });
+    expect(upload).not.toHaveAttribute('title');
+    const record = screen.getByRole('button', { name: 'Start Recording' });
+    expect(record).not.toHaveAttribute('title');
+
+    await recordOnce();
+    expect(screen.queryByText('Change language')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change language' })).toBeInTheDocument();
   });
 });

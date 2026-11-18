@@ -16,6 +16,7 @@ import {
 import { cn } from '../lib/utils';
 import { hasApiKeys } from '../lib/settings';
 import { Shortcut, displayKeys, keysFromEvent } from '../lib/shortcuts';
+import { hintTitle, useHints } from '../lib/hints';
 import {
   AudioSettings as AudioSettingsType,
   MagicFormat,
@@ -93,6 +94,7 @@ export function SettingsWindow({
       <header className="p-8 border-b border-white/5 flex items-center gap-4">
         <button
           onClick={onClose}
+          aria-label="Back"
           className="p-2 hover:bg-white/5 rounded-full text-white/70 hover:text-white"
         >
           <ChevronLeft size={24} />
@@ -296,10 +298,15 @@ function Select({
   value: string;
   onChange: (val: string) => void;
 }) {
+  const id = React.useId();
+
   return (
     <div className="space-y-1">
-      <label className="text-xs text-white/50">{label}</label>
+      <label htmlFor={id} className="text-xs text-white/50">
+        {label}
+      </label>
       <select
+        id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="w-full bg-[#151619] border border-white/10 rounded-lg p-2 text-sm text-white focus:outline-none focus:border-white/30"
@@ -382,6 +389,7 @@ function MagicFormatsSettings({
   formats: MagicFormat[];
   setFormats: React.Dispatch<React.SetStateAction<MagicFormat[]>>;
 }) {
+  const showHints = useHints();
   const updateFormat = (id: string, updates: Partial<MagicFormat>) => {
     setFormats((prev) => prev.map((f) => (f.id === id ? { ...f, ...updates } : f)));
   };
@@ -442,9 +450,13 @@ function MagicFormatsSettings({
                       ? 'text-yellow-500 hover:bg-white/5'
                       : 'text-white/30 hover:text-white hover:bg-white/5'
                 )}
-                title={
+                aria-label={
                   format.isDefault ? 'The default format is always active' : 'Pin to the quick menu'
                 }
+                title={hintTitle(
+                  showHints,
+                  format.isDefault ? 'The default format is always active' : 'Pin to the quick menu'
+                )}
               >
                 <Pin size={16} className={format.isPinned ? 'fill-current' : ''} />
               </button>
@@ -725,7 +737,7 @@ function GeneralSettings({
         <h3 className="text-sm font-medium text-white/70">Preferences</h3>
         <div className="space-y-4">
           <Select
-            label="Language / Region"
+            label="Default Dictation Language"
             value={settings.language}
             onChange={(val) => updateSetting('language', val)}
             options={[

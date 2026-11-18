@@ -100,6 +100,19 @@ Shortcuts work while the dotanote window is focused. Every shortcut can be chang
 | `Cmd/Ctrl + P` or `Cmd/Ctrl + ,`       | Open or close General settings       |
 | `Cmd/Ctrl + N`                         | Open or close Magic Formats settings |
 
+### Settings
+
+Every setting takes effect right away and is remembered between sessions.
+
+**General**
+
+| Setting | What it does |
+| --- | --- |
+| Default Dictation Language | The language the recording capsule starts with. Changing the language in the capsule lasts for the current session only. |
+| Show UI Hints | Shows or hides hover hints and tooltips. Buttons keep their accessible names either way. |
+| Sidebar visible by default | Whether the sidebar is open when the app starts. Toggling it during a session does not change this default. |
+| Dashboard visible by default | Whether the stats dashboard is open when the app starts. |
+
 ### Screenshots
 
 | Dictionary                                                       | Settings                                           | Magic Formats                                                          |
