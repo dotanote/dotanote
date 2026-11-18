@@ -46,6 +46,27 @@ describe('content security policy', () => {
     expect([...origins].sort()).toEqual([...CLOUD_API_ORIGINS].sort());
   });
 
+  it('loads no image from another site, which the policy would block', () => {
+    const remoteImages: string[] = [];
+    const visit = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== 'test') visit(path);
+        } else if (entry.name.endsWith('.tsx')) {
+          const source = readFileSync(path, 'utf8');
+          for (const match of source.matchAll(/src=["'{`]+(https?:\/\/[^"'`]+)/g)) {
+            remoteImages.push(`${entry.name}: ${match[1]}`);
+          }
+        }
+      }
+    };
+    visit(join(__dirname, '..'));
+
+    expect(directive('img-src')).not.toContain('https:');
+    expect(remoteImages).toEqual([]);
+  });
+
   it('is added to the page only by production builds', async () => {
     const plugin = contentSecurityPolicy();
 

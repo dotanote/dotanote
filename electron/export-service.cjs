@@ -27,7 +27,11 @@ function validateExportRequest(request) {
   if (request.text.length > MAX_EXPORT_TEXT_LENGTH) {
     throw new Error('The transcript is too long to export.');
   }
-  if (typeof request.timestamp !== 'number' || !Number.isFinite(request.timestamp)) {
+  if (
+    typeof request.timestamp !== 'number' ||
+    !Number.isFinite(request.timestamp) ||
+    Number.isNaN(new Date(request.timestamp).getTime())
+  ) {
     throw new Error('The transcript date is invalid.');
   }
   return { format, text: request.text, timestamp: request.timestamp };
@@ -117,12 +121,17 @@ async function exportTranscript(request, { directory, renderPdf }) {
         ? markdownOf(text, timestamp)
         : plainTextOf(text);
 
-  fs.mkdirSync(directory, { recursive: true });
-  const target = freePath(directory, exportBaseName(timestamp), EXTENSIONS[format]);
-  // `wx` fails instead of replacing a file that appeared after the check.
-  fs.writeFileSync(target, contents, { flag: 'wx' });
-
-  return { path: target };
+  try {
+    fs.mkdirSync(directory, { recursive: true });
+    const target = freePath(directory, exportBaseName(timestamp), EXTENSIONS[format]);
+    // `wx` fails instead of replacing a file that appeared after the check.
+    fs.writeFileSync(target, contents, { flag: 'wx' });
+    return { path: target };
+  } catch (error) {
+    // The system error names local paths; the user gets plain copy and the
+    // main process logs the cause.
+    throw new Error('The transcript could not be saved in Documents/dotanote.', { cause: error });
+  }
 }
 
 module.exports = {

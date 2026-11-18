@@ -69,6 +69,12 @@ describe('export request validation', () => {
     expect(() => service.validateExportRequest(null)).toThrow('Unsupported export format.');
   });
 
+  it('rejects a timestamp outside the range of dates', () => {
+    expect(() =>
+      service.validateExportRequest({ format: 'txt', text: 'hi', timestamp: 1e300 })
+    ).toThrow('The transcript date is invalid.');
+  });
+
   it('rejects a transcript that is too long', () => {
     const text = 'a'.repeat(service.MAX_EXPORT_TEXT_LENGTH + 1);
     expect(() =>
@@ -150,6 +156,18 @@ describe('exported files', () => {
     expect(readFileSync(path, 'utf8')).toBe('%PDF-test');
     expect(rendered).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quotes&quot;');
     expect(rendered).not.toContain('<script>');
+  });
+
+  it('explains a failed write without exposing the system error', async () => {
+    const blocker = join(scratchDir(), 'not-a-folder');
+    writeFileSync(blocker, 'a file where the folder should be');
+
+    await expect(
+      service.exportTranscript(
+        { format: 'txt', text: 'hi', timestamp: TIMESTAMP },
+        { directory: join(blocker, 'dotanote'), renderPdf: noPdf }
+      )
+    ).rejects.toThrow(/^The transcript could not be saved in Documents\/dotanote\.$/);
   });
 
   it('writes nothing for an invalid request', async () => {

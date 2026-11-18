@@ -573,11 +573,9 @@ function AIProvidersSettings({
                 <ProviderInput
                   label="Google Gemini"
                   icon={
-                    <img
-                      src="https://www.gstatic.com/lamda/images/favicon_v1_150160d1396b2aa7b663.ico"
-                      className="w-4 h-4"
-                      alt="Gemini"
-                    />
+                    <div className="w-4 h-4 bg-[#4285F4] rounded-sm flex items-center justify-center text-[10px] font-bold text-white">
+                      G
+                    </div>
                   }
                   placeholder="AIza..."
                   value={config.geminiKey}
