@@ -176,6 +176,8 @@ Desktop environment variables:
 | `DOTANOTE_DEV_SERVER_URL` | Dev server for `pnpm desktop:dev` (default `http://127.0.0.1:3000`).                                                      |
 | `DOTANOTE_MODEL_URL`      | Development only: download the model archive (`.tar.bz2`) from another URL, e.g. a local server, to test the first start. |
 
+Production builds (web and desktop) ship a Content Security Policy defined in `vite.csp.ts`: only the bundled scripts run, and the page can only connect to the cloud providers dotanote calls. A new provider host must be added to `CLOUD_API_ORIGINS`; `src/test/csp.test.ts` fails until it is. The dev server runs without the policy because React Fast Refresh injects an inline script.
+
 Stack: TypeScript, React 19, Vite 6, Tailwind CSS 4, Electron, `sherpa-onnx-node`, Vitest + Testing Library, ESLint, Prettier.
 
 ### Project structure
