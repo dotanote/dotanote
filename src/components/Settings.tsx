@@ -23,6 +23,7 @@ import {
 } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import { ModelSelector } from './ModelSelector';
+import { DictationSettings } from './DictationSettings';
 import { isDesktopApp } from '../services/engines/desktopBridge';
 
 interface SettingsProps {
@@ -110,7 +111,10 @@ export function SettingsWindow({
           ) : activeCategory === 'AI Providers' ? (
             <AIProvidersSettings config={aiConfig} setConfig={setAiConfig} />
           ) : activeCategory === 'Shortcuts' ? (
-            <ShortcutSettings />
+            <>
+              {isDesktop && <DictationSettings />}
+              <ShortcutSettings />
+            </>
           ) : (
             <div className="text-white/50">{activeCategory} settings content will go here.</div>
           )}

@@ -1,0 +1,79 @@
+import { describe, it, expect } from 'vitest';
+
+import { acceleratorFromKeyEvent, formatAccelerator } from '../lib/accelerator';
+
+type KeyEventInit = Partial<
+  Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>
+>;
+
+function press(init: KeyEventInit) {
+  return {
+    code: '',
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...init,
+  };
+}
+
+describe('acceleratorFromKeyEvent', () => {
+  it('builds the accelerator with the modifiers in a fixed order', () => {
+    const event = press({
+      code: 'Space',
+      metaKey: true,
+      ctrlKey: true,
+      altKey: true,
+      shiftKey: true,
+    });
+
+    expect(acceleratorFromKeyEvent(event)).toBe('Command+Control+Alt+Shift+Space');
+  });
+
+  it('names letters and digits from the physical key', () => {
+    expect(acceleratorFromKeyEvent(press({ code: 'KeyA', metaKey: true }))).toBe('Command+A');
+    expect(acceleratorFromKeyEvent(press({ code: 'Digit5', ctrlKey: true }))).toBe('Control+5');
+  });
+
+  it('ignores the character an Option press produces', () => {
+    const event = { ...press({ code: 'KeyK', altKey: true }), key: 'k-with-accent' };
+
+    expect(acceleratorFromKeyEvent(event)).toBe('Alt+K');
+  });
+
+  it('accepts function keys alone and with modifiers', () => {
+    expect(acceleratorFromKeyEvent(press({ code: 'F5' }))).toBe('F5');
+    expect(acceleratorFromKeyEvent(press({ code: 'F24', shiftKey: true }))).toBe('Shift+F24');
+  });
+
+  it('returns null for a modifier-only press', () => {
+    expect(acceleratorFromKeyEvent(press({ code: 'MetaLeft', metaKey: true }))).toBeNull();
+    expect(acceleratorFromKeyEvent(press({ code: 'ShiftLeft', shiftKey: true }))).toBeNull();
+  });
+
+  it('returns null for a key Electron has no name for', () => {
+    expect(acceleratorFromKeyEvent(press({ code: 'Enter', metaKey: true }))).toBeNull();
+    expect(acceleratorFromKeyEvent(press({ code: 'F25', metaKey: true }))).toBeNull();
+    expect(acceleratorFromKeyEvent(press({ code: '', metaKey: true }))).toBeNull();
+  });
+
+  it('returns null for a plain key without Command, Control or Alt', () => {
+    expect(acceleratorFromKeyEvent(press({ code: 'KeyA' }))).toBeNull();
+    expect(acceleratorFromKeyEvent(press({ code: 'Space', shiftKey: true }))).toBeNull();
+  });
+});
+
+describe('formatAccelerator', () => {
+  it('writes the macOS names of the modifiers', () => {
+    expect(formatAccelerator('CommandOrControl+Shift+Space')).toBe('Cmd + Shift + Space');
+    expect(formatAccelerator('Command+Control+Alt+K')).toBe('Cmd + Ctrl + Option + K');
+  });
+
+  it('writes the Fn key as it is', () => {
+    expect(formatAccelerator('Fn')).toBe('Fn');
+  });
+
+  it('leaves the key as it is', () => {
+    expect(formatAccelerator('Control+F5')).toBe('Ctrl + F5');
+  });
+});

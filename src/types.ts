@@ -98,6 +98,31 @@ export interface DesktopNotice {
   description: string;
 }
 
+/** The settings of the global dictation shortcut, as the main process holds them. */
+export interface DictationSettingsState {
+  /** Electron accelerator, for example `CommandOrControl+Shift+Space`. */
+  accelerator: string;
+  /** Paste the transcript into the focused app after copying it. */
+  pasteIntoFocusedApp: boolean;
+  /** The accelerator is registered right now. */
+  shortcutActive: boolean;
+}
+
+/** What happened to a transcript the main process was asked to insert. */
+export interface InsertTextResult {
+  copied: boolean;
+  pasted: boolean;
+  /** Why the text was not pasted. */
+  reason?: 'empty' | 'disabled' | 'app-focused' | 'accessibility' | 'unsupported' | 'failed';
+}
+
+/** The operating system permissions dictation depends on. */
+export interface DesktopPermissions {
+  microphone: 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown' | 'not-applicable';
+  /** Allowed to send keystrokes to other apps (needed to paste). */
+  accessibility: boolean;
+}
+
 /**
  * The only surface the Electron preload exposes to the React app.
  *
@@ -121,6 +146,24 @@ export interface DesktopBridge {
   onModelStatus(listener: (status: DesktopModelStatus) => void): () => void;
   /** Subscribes to notices from the main process. */
   onNotice(listener: (notice: DesktopNotice) => void): () => void;
+  // The dictation methods are optional: an older preload does not have them,
+  // so the renderer checks before calling.
+
+  /** The dictation shortcut and paste settings. */
+  getDictationSettings?(): Promise<DictationSettingsState>;
+  /** Changes the shortcut or the paste setting; `error` explains a rejected change. */
+  updateDictationSettings?(patch: {
+    accelerator?: string;
+    pasteIntoFocusedApp?: boolean;
+  }): Promise<{ settings: DictationSettingsState; error?: string }>;
+  /** Copies the transcript to the clipboard and pastes it into the focused app when allowed. */
+  insertText?(text: string): Promise<InsertTextResult>;
+  /** The state of the microphone and Accessibility permissions. */
+  getPermissions?(): Promise<DesktopPermissions>;
+  /** Opens the system settings (or the permission prompt) for one permission. */
+  openPermissionSettings?(kind: 'microphone' | 'accessibility'): Promise<DesktopPermissions>;
+  /** Subscribes to the global dictation shortcut; returns an unsubscribe function. */
+  onDictationToggle?(listener: () => void): () => void;
 }
 
 /**

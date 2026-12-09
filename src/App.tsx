@@ -226,6 +226,20 @@ export default function App() {
       unsubscribeNotice();
     };
   }, [isDesktop, showDesktopModelStatus]);
+
+  // The global shortcut fires while another app is focused, so the handler
+  // must always see the latest recording state.
+  const toggleRecordingRef = useRef<() => void>(() => undefined);
+
+  // Desktop only: the global dictation shortcut starts and stops recording.
+  useEffect(() => {
+    if (!isDesktop) return;
+    const bridge = getDesktopBridge();
+    if (typeof bridge?.onDictationToggle !== 'function') return;
+
+    return bridge.onDictationToggle(() => toggleRecordingRef.current());
+  }, [isDesktop]);
+
   const [audioSettings, setAudioSettings] = useState<AudioSettings>({
     noiseSuppression: true,
     autoGainControl: true,
@@ -565,13 +579,46 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    toggleRecordingRef.current = toggleRecording;
+  });
+
+  // The main process owns the clipboard on desktop: the window is usually not
+  // focused while dictating, and the browser clipboard fails then.
+  const insertIntoFocusedApp = async (text: string) => {
+    const bridge = getDesktopBridge();
+    if (typeof bridge?.insertText !== 'function') {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+
+    try {
+      const result = await bridge.insertText(text);
+      if (result.reason === 'accessibility') {
+        addToast(
+          'info',
+          'Copied, not pasted',
+          'Allow dotanote in System Settings > Privacy & Security > Accessibility to paste into other apps. While running from the repository, allow Electron.'
+        );
+      } else if (result.reason === 'failed') {
+        addToast('error', 'Paste failed', 'The text is in the clipboard. Paste it with Cmd+V.');
+      }
+    } catch {
+      await navigator.clipboard.writeText(text);
+    }
+  };
+
   const addResult = (text: string, metadata?: ModelMetadata) => {
     const newEntry = addHistoryEntry([], text, metadata)[0];
     setHistory((prev) => [newEntry, ...prev]);
     setCurrentText('');
 
     if (autoCopy) {
-      void navigator.clipboard.writeText(text);
+      if (isDesktop) {
+        void insertIntoFocusedApp(text).catch(() => undefined);
+      } else {
+        void navigator.clipboard.writeText(text);
+      }
       setCopiedId(newEntry.id);
       setTimeout(() => setCopiedId(null), 2000);
     }
