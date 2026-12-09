@@ -1,0 +1,394 @@
+import { createRequire } from 'node:module';
+import { EventEmitter } from 'node:events';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+
+const require = createRequire(import.meta.url);
+
+type HelperEvent = { type: 'fn-down' | 'fn-up' | 'key' | 'other-modifier' } | {
+  type: 'ready';
+  trusted: boolean;
+};
+
+type StartResult = { ok: true } | { ok: false; reason: 'missing' | 'accessibility' | 'failed' };
+
+interface FakeChild extends EventEmitter {
+  stdout: EventEmitter;
+  kill: ReturnType<typeof vi.fn>;
+}
+
+interface FnKeyModule {
+  createFnTapDetector(onTap: () => void): { feed(event: string): void };
+  parseHelperLine(line: string): HelperEvent | null;
+  describeFnFailure(reason: string): string;
+  createFnKeyMonitor(options: {
+    spawn: (...args: unknown[]) => FakeChild;
+    binaryPath: string;
+    exists?: (path: string) => boolean;
+    onTap: () => void;
+    onExit?: (reason: string) => void;
+    startTimeoutMs?: number;
+  }): {
+    start(): Promise<StartResult>;
+    stop(): void;
+    isRunning(): boolean;
+  };
+}
+
+const fnKey = require('../../electron/fn-key.cjs') as FnKeyModule;
+
+function feedAll(detector: { feed(event: string): void }, events: string[]) {
+  for (const event of events) detector.feed(event);
+}
+
+describe('the Fn tap detector', () => {
+  it('reports a tap when Fn goes down and up on its own', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), ['fn-down', 'fn-up']);
+
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports no tap until Fn is released', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), ['fn-down']);
+
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it('reports every tap of a sequence', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), ['fn-down', 'fn-up', 'fn-down', 'fn-up']);
+
+    expect(onTap).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores Fn used as a modifier of a key', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), ['fn-down', 'key', 'fn-up']);
+
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it('ignores Fn held with another modifier', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), ['fn-down', 'other-modifier', 'fn-up']);
+
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it('ignores Fn when several keys were pressed while it was held', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), ['fn-down', 'key', 'key', 'other-modifier', 'fn-up']);
+
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it('counts a clean tap after a used one', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), [
+      'fn-down',
+      'key',
+      'fn-up',
+      'fn-down',
+      'fn-up',
+    ]);
+
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let a key pressed before Fn spoil the tap', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), ['key', 'other-modifier', 'fn-down', 'fn-up']);
+
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let a key pressed after the release count against the next tap', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), ['fn-down', 'fn-up', 'key', 'fn-down', 'fn-up']);
+
+    expect(onTap).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a release that has no press', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), ['fn-up', 'fn-up']);
+
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it('treats a repeated press as the same tap', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), ['fn-down', 'fn-down', 'fn-up']);
+
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not tap again on a second release', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), ['fn-down', 'fn-up', 'fn-up']);
+
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores events it does not know', () => {
+    const onTap = vi.fn();
+    feedAll(fnKey.createFnTapDetector(onTap), ['fn-down', 'whatever', '', 'fn-up']);
+
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the helper output', () => {
+  it.each(['fn-down', 'fn-up', 'key', 'other-modifier'] as const)('parses %s', (type) => {
+    expect(fnKey.parseHelperLine(type)).toEqual({ type });
+  });
+
+  it('parses the ready line with the trust flag', () => {
+    expect(fnKey.parseHelperLine('ready trusted=true')).toEqual({ type: 'ready', trusted: true });
+    expect(fnKey.parseHelperLine('ready trusted=false')).toEqual({
+      type: 'ready',
+      trusted: false,
+    });
+  });
+
+  it('tolerates surrounding whitespace and a carriage return', () => {
+    expect(fnKey.parseHelperLine('  fn-down\r')).toEqual({ type: 'fn-down' });
+  });
+
+  it.each([[''], ['hello'], ['ready'], ['ready trusted=maybe'], ['FN-DOWN']])(
+    'returns null for %j',
+    (line) => {
+      expect(fnKey.parseHelperLine(line)).toBeNull();
+    }
+  );
+});
+
+describe('the failure descriptions', () => {
+  it('names each reason in words the user can act on', () => {
+    expect(fnKey.describeFnFailure('missing')).toMatch(/not built/i);
+    expect(fnKey.describeFnFailure('accessibility')).toMatch(/Accessibility/);
+    expect(fnKey.describeFnFailure('failed')).toMatch(/could not start/i);
+  });
+});
+
+function createFakeChild(): FakeChild {
+  const child = new EventEmitter() as FakeChild;
+  child.stdout = new EventEmitter();
+  child.kill = vi.fn(() => {
+    child.emit('exit', null, 'SIGTERM');
+    return true;
+  });
+  return child;
+}
+
+function createMonitor(overrides: Partial<Parameters<FnKeyModule['createFnKeyMonitor']>[0]> = {}) {
+  const child = createFakeChild();
+  const spawn = vi.fn(() => child);
+  const onTap = vi.fn();
+  const onExit = vi.fn();
+  const monitor = fnKey.createFnKeyMonitor({
+    spawn,
+    binaryPath: '/app/native/bin/fn-key-monitor',
+    exists: () => true,
+    onTap,
+    onExit,
+    ...overrides,
+  });
+
+  return { child, spawn, onTap, onExit, monitor };
+}
+
+function emitLines(child: FakeChild, text: string) {
+  child.stdout.emit('data', Buffer.from(text));
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('the Fn key monitor', () => {
+  it('spawns the helper with piped stdin so it exits when the app dies', async () => {
+    const { child, spawn, monitor } = createMonitor();
+
+    const started = monitor.start();
+    emitLines(child, 'ready trusted=true\n');
+    await started;
+
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(spawn).toHaveBeenCalledWith('/app/native/bin/fn-key-monitor', [], {
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+  });
+
+  it('starts once the helper says it is trusted', async () => {
+    const { child, monitor } = createMonitor();
+
+    const started = monitor.start();
+    expect(monitor.isRunning()).toBe(false);
+    emitLines(child, 'ready trusted=true\n');
+
+    expect(await started).toEqual({ ok: true });
+    expect(monitor.isRunning()).toBe(true);
+  });
+
+  it('turns Fn taps into onTap calls, across chunk boundaries', async () => {
+    const { child, onTap, monitor } = createMonitor();
+    const started = monitor.start();
+    emitLines(child, 'ready trusted=true\nfn-do');
+    await started;
+
+    emitLines(child, 'wn\nfn-up\nfn-down\nkey\nfn-up\n');
+    expect(onTap).toHaveBeenCalledTimes(1);
+
+    emitLines(child, 'fn-down\nfn-up\n');
+    expect(onTap).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores Fn used with another key', async () => {
+    const { child, onTap, monitor } = createMonitor();
+    const started = monitor.start();
+    emitLines(child, 'ready trusted=true\n');
+    await started;
+
+    emitLines(child, 'fn-down\nother-modifier\nfn-up\n');
+
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it('reports a missing helper without spawning anything', async () => {
+    const { spawn, monitor } = createMonitor({ exists: () => false });
+
+    expect(await monitor.start()).toEqual({ ok: false, reason: 'missing' });
+    expect(spawn).not.toHaveBeenCalled();
+    expect(monitor.isRunning()).toBe(false);
+  });
+
+  it('reports missing Accessibility and stops the helper', async () => {
+    const { child, onExit, monitor } = createMonitor();
+
+    const started = monitor.start();
+    emitLines(child, 'ready trusted=false\n');
+
+    expect(await started).toEqual({ ok: false, reason: 'accessibility' });
+    expect(child.kill).toHaveBeenCalledTimes(1);
+    expect(monitor.isRunning()).toBe(false);
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it('reports a helper that exits before it is ready', async () => {
+    const { child, onExit, monitor } = createMonitor();
+
+    const started = monitor.start();
+    child.emit('exit', 1, null);
+
+    expect(await started).toEqual({ ok: false, reason: 'failed' });
+    expect(monitor.isRunning()).toBe(false);
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it('reports a helper that cannot be spawned', async () => {
+    const { child, monitor } = createMonitor();
+
+    const started = monitor.start();
+    child.emit('error', new Error('spawn EACCES'));
+
+    expect(await started).toEqual({ ok: false, reason: 'failed' });
+    expect(monitor.isRunning()).toBe(false);
+  });
+
+  it('reports a spawn that throws', async () => {
+    const { monitor } = createMonitor({
+      spawn: () => {
+        throw new Error('boom');
+      },
+    });
+
+    expect(await monitor.start()).toEqual({ ok: false, reason: 'failed' });
+    expect(monitor.isRunning()).toBe(false);
+  });
+
+  it('gives up on a helper that never becomes ready', async () => {
+    vi.useFakeTimers();
+    const { child, monitor } = createMonitor({ startTimeoutMs: 1000 });
+
+    const started = monitor.start();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(await started).toEqual({ ok: false, reason: 'failed' });
+    expect(child.kill).toHaveBeenCalledTimes(1);
+    expect(monitor.isRunning()).toBe(false);
+  });
+
+  it('tells the owner when the helper dies after it started', async () => {
+    const { child, onExit, monitor } = createMonitor();
+    const started = monitor.start();
+    emitLines(child, 'ready trusted=true\n');
+    await started;
+
+    child.emit('exit', 1, null);
+
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledWith('failed');
+    expect(monitor.isRunning()).toBe(false);
+  });
+
+  it('kills the helper on stop without reporting it as a failure', async () => {
+    const { child, onTap, onExit, monitor } = createMonitor();
+    const started = monitor.start();
+    emitLines(child, 'ready trusted=true\n');
+    await started;
+
+    monitor.stop();
+
+    expect(child.kill).toHaveBeenCalledTimes(1);
+    expect(monitor.isRunning()).toBe(false);
+    expect(onExit).not.toHaveBeenCalled();
+
+    emitLines(child, 'fn-down\nfn-up\n');
+    expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it('does nothing on stop when it never started', () => {
+    const { child, monitor } = createMonitor();
+
+    monitor.stop();
+
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  it('answers a second start while running without spawning again', async () => {
+    const { child, spawn, monitor } = createMonitor();
+    const started = monitor.start();
+    emitLines(child, 'ready trusted=true\n');
+    await started;
+
+    expect(await monitor.start()).toEqual({ ok: true });
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('can start again after a stop', async () => {
+    const first = createFakeChild();
+    const second = createFakeChild();
+    const spawn = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const onTap = vi.fn();
+    const monitor = fnKey.createFnKeyMonitor({
+      spawn,
+      binaryPath: '/bin/helper',
+      exists: () => true,
+      onTap,
+    });
+
+    const firstStart = monitor.start();
+    emitLines(first, 'ready trusted=true\n');
+    await firstStart;
+    monitor.stop();
+
+    const secondStart = monitor.start();
+    emitLines(second, 'ready trusted=true\nfn-down\nfn-up\n');
+
+    expect(await secondStart).toEqual({ ok: true });
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+});

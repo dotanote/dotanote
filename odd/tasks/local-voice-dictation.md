@@ -35,6 +35,10 @@ Source of truth for this feature. OpenProject mirrors it via `node tools/openpro
 
 - **S23** Remaining English copy and per-card language: "ok. Me gustaría que las cosas que no cambiaste a ingles, ahora las pases a ingles. Sería posible crear un modificador para que las personas puedan asignarle un idioma a sus tarjetas?" — "selector independiente pero que se vea como el selector actual en la barra de grabacion"
 
+- **S24** Dictation like Typeless/Wispr Flow on this Mac: "ultimamente he visto que hay programas que se lanzan cumpliendo esta funcion y me gustaria ver como puedo avanzar la creacion de mi aplcacion, asi la voy prbando. No la quiero web, la quiero aqui en mi intel 2019 macbook pro" — Chosen next step (L55): "Atajo global + pegar en cualquier app + permisos (5.4–5.6)". — Shortcut change (L56): "cambio de atajo global. en mac fn para iniciar, fn para para"
+
+- **S25** Benchmark set: "y no podemos probar con un cunk de algun dataset  un chunk de 20 en esp 20 en ingles y 20 en frances por ejemplo?" — Chosen (L57): "Solo el dataset 20×3".
+
 ## Tasks
 
 Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
@@ -87,9 +91,9 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [x] 5.1 Electron shell loading the existing React UI (dev + production builds) | S3 | inline | commit: d53baaf
 - [x] 5.2 `DesktopParakeetEngine`: IPC to the main process running `sherpa-onnx-node` | S1, S3 | inline | commit: 9b3aaa9
 - [x] 5.3 Model download to the app data folder with progress | S1, S13 | inline | commit: e7f2aec, 126b2d3, f6bafa2, bd3178b
-- [ ] 5.4 Global hotkey (toggle) that works while other apps are focused; configurable | S4 | inline | commit: —
-- [ ] 5.5 Insert transcribed text at the cursor of the focused app (D5); also save to history and keep clipboard behavior | S4, S5 | inline | commit: —
-- [ ] 5.6 macOS permission onboarding (Microphone, Accessibility) | S3, S4 | inline | commit: —
+- [ ] 5.4 Global hotkey (toggle) that works while other apps are focused; configurable; Fn tap on macOS (L56) | S4, S24 | workers | commit: pending (code and tests green; manual macOS check open)
+- [ ] 5.5 Insert transcribed text at the cursor of the focused app (D5); also save to history and keep clipboard behavior | S4, S5, S24 | workers | commit: pending (code and tests green; manual macOS check open)
+- [ ] 5.6 macOS permission onboarding (Microphone, Accessibility) | S3, S4, S24 | workers | commit: pending (code and tests green; manual macOS check open)
 - [ ] 5.7 Store user API keys with `safeStorage` | S8 | inline | commit: —
 - [ ] 5.8 Packaging: macOS x64 `.dmg` (Windows installer moves to 8.3) | S3 | inline | commit: —
 
@@ -105,7 +109,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 ### Phase 11: Own benchmark
 
-- [ ] 11.1 User action: record 20–30 clips with their correct transcript (Spanish, product names, noise, long and short phrases); kept out of git unless the user decides otherwise | S15 | user | commit: —
+- [ ] 11.1 Evaluation set: 20 Spanish + 20 English + 20 French clips from a public dataset with reference transcripts (replaces the user's own recordings, L57); kept out of git | S15, S25 | inline | commit: —
 - [ ] 11.2 Benchmark script over the real main-process path (extends `pnpm desktop:smoke`): WER and CER with one text normalizer, load time, transcription time p50/p95, RSS, per model | S15 | inline | commit: —
 - [ ] 11.3 Run Parakeet v3 int8, Parakeet Ultra, Nemotron 3.5 and Whisper large-v3-turbo (sherpa-onnx), plus Groq and Gemini with the user's keys as cloud references | S15, S14 | inline | commit: —
 - [ ] 11.4 Record the results in the Log and choose the default model and the next investment (latency or post-processing) | S15 | inline | commit: —
@@ -421,3 +425,10 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L53** (delivery verification): GitHub readback confirmed all 12 draft PRs have the expected predecessor base, exact head commit, own-slice diff count, one type label, approved nonclosing issue link, and previous/next PR links. At readback all were MERGEABLE (no detected conflicts) and all had zero remote status checks; that is not a CI pass or permission to merge. The last PR also carries this documentation-only delivery record after implementation commit 4814c68. Future work and the supplemental standalone check limitation remain explicit. Session stops here as requested: "Cadena de PR a main y terminamos despues".
 
 - **L54** (user, verbatim): "merge a main y cerramos". The maintainer now authorizes merging PRs #2–#13 into main in order, using merge commits to preserve published ancestry. The former standalone validation limit for PR #12 is resolved: exact commit cbd588b in a normal in-project snapshot outside .git passed 24 test files / 266 tests and type-check (2026-11-02). No dependency installation or real profile access. GitHub reports merge commits allowed, main protected=false and required-status contexts/checks empty; the separate branch-rules API returned HTTP 403 because the private repository plan does not provide that feature. Use ordinary merge enforcement, never --admin or other bypass. Retarget each successor to main only after its predecessor merges, verify its own diff, then merge the exact expected head. Keep branches; do not force push or squash. Manual microphone validation remains unperformed, not claimed as a pass. Session closes after merge and final main checks as requested.
+
+- **L55** (user, verbatim): "hola, hola\nultimamente he visto que hay programas que se lanzan cumpliendo esta funcion y me gustaria ver como puedo avanzar la creacion de mi aplcacion, asi la voy prbando. No la quiero web, la quiero aqui en mi intel 2019 macbook pro". Offered: hotkey + paste + permissions (5.4–5.6), the x64 `.dmg` (5.8), both, or just running `pnpm desktop`. User chose "Atajo global + pegar en cualquier app + permisos (5.4–5.6)". This moves 5.4–5.6 ahead of Phases 11–12 in the L30 order; branch `feat/desktop-hotkey-paste`.
+
+- **L56** (user, verbatim): "cambio de atajo global. en mac fn para iniciar, fn para para". Electron `globalShortcut` cannot register Fn alone, so a small Swift helper (`swiftc` from the Command Line Tools is present on this Mac) reports Fn presses and the main process toggles dictation on a lone Fn tap (Fn pressed and released with no other key). Fn becomes the default on macOS; the combo `CommandOrControl+Shift+Space` stays as a selectable alternative and as the fallback when the helper cannot run or Accessibility is missing. macOS may also act on Fn ("Press fn key to" in System Settings > Keyboard); the docs tell the user to set it to "Do Nothing" if it clashes. Integration checks before this change: channels match between main and preload, `pnpm vitest run --dir src` 29 files / 357 tests passed (plain `pnpm test` also collects the untracked `.claude/worktrees` copies).
+
+- **L57** (user, verbatim): "y no podemos probar con un cunk de algun dataset  un chunk de 20 en esp 20 en ingles y 20 en frances por ejemplo?". Offered: dataset 20×3 plus 10 own clips (recommended, because a public set does not cover the user's microphone, accent or product names such as "dotanote", "Parakeet", "Kubernetes"), dataset only, or later. User chose "Solo el dataset 20×3". 11.1 now uses a public dataset; the product-name gap stays a known limit of the benchmark and 12.3 keeps its own fixed examples.
+- **L58** (evidence, 2026-12-09): hotkey, paste, permissions and Fn built by three scoped workers against one bridge contract. Integrated checks: IPC channels identical in `main.cjs` and `preload.cjs`; `pnpm vitest run --dir src` 30 files / 425 tests passed; `pnpm type-check` exit 0; `pnpm lint` 0 errors / 46 warnings; `pnpm build` exit 0; Fn helper compiled with `swiftc` and printed `ready trusted=false` from the agent shell (no Accessibility there); `pnpm desktop:smoke` on the Spanish test WAV returned `SMOKE_OK` (4.0 s). Not verified: a real Fn tap, the paste into TextEdit, the Accessibility prompt, Fn with the window hidden (manual on the user's Mac). Known limit: the helper path is not packaging-aware yet (5.8).

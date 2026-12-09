@@ -16,6 +16,12 @@ const CHANNELS = {
   modelCatalog: 'dotanote:model-catalog',
   selectModel: 'dotanote:select-model',
   notice: 'dotanote:notice',
+  dictationSettings: 'dotanote:dictation-settings',
+  updateDictationSettings: 'dotanote:update-dictation-settings',
+  insertText: 'dotanote:insert-text',
+  permissions: 'dotanote:permissions',
+  openPermissionSettings: 'dotanote:open-permission-settings',
+  dictationToggle: 'dotanote:dictation-toggle',
 };
 
 /**
@@ -62,6 +68,38 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
     const handler = (_event, status) => listener(status);
     ipcRenderer.on(CHANNELS.modelStatusChanged, handler);
     return () => ipcRenderer.removeListener(CHANNELS.modelStatusChanged, handler);
+  },
+
+  /** The dictation shortcut, the paste choice and whether the shortcut is registered. */
+  getDictationSettings() {
+    return ipcRenderer.invoke(CHANNELS.dictationSettings);
+  },
+
+  /** Changes the shortcut or the paste choice; a refused shortcut comes back as `error`. */
+  updateDictationSettings(patch) {
+    return ipcRenderer.invoke(CHANNELS.updateDictationSettings, patch);
+  },
+
+  /** Copies the text to the clipboard and pastes it into the focused app when allowed. */
+  insertText(text) {
+    return ipcRenderer.invoke(CHANNELS.insertText, text);
+  },
+
+  /** The Microphone and Accessibility permission state. */
+  getPermissions() {
+    return ipcRenderer.invoke(CHANNELS.permissions);
+  },
+
+  /** Opens the System Settings pane of a permission and returns the fresh state. */
+  openPermissionSettings(kind) {
+    return ipcRenderer.invoke(CHANNELS.openPermissionSettings, kind);
+  },
+
+  /** Subscribes to the global dictation shortcut. Returns an unsubscribe function. */
+  onDictationToggle(listener) {
+    const handler = () => listener();
+    ipcRenderer.on(CHANNELS.dictationToggle, handler);
+    return () => ipcRenderer.removeListener(CHANNELS.dictationToggle, handler);
   },
 
   /** Subscribes to notices from the main process. */

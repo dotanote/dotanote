@@ -14,6 +14,9 @@ memory.md
 implementation_plan*.md
 docs/research/
 
+# Compiled native helpers
+electron/native/bin/
+
 # Temp / tool-generated directories
 .uipro-temp/
 .gemini/

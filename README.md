@@ -28,7 +28,7 @@ _Screenshots use sample data._
 | ------------------------------------------------------- | -------------------------------------------- |
 | Web app with cloud transcription                        | Works                                        |
 | Desktop app on macOS Intel with on-device transcription | Works from the repository (no installer yet) |
-| Global hotkey and paste into any app                    | Next (proven in `spikes/desktop-macos/`)     |
+| Global shortcut (Fn) and paste into any app            | Built; manual macOS check pending            |
 | Windows, Apple Silicon, on-device engine on the web     | Planned                                      |
 
 Known issue: the first desktop start takes a few minutes, mostly to unpack the model (about 1–2 minutes after the download).
@@ -54,7 +54,7 @@ pnpm install
 
 **API keys** go in **Settings → AI Providers** (turn the switch on and add your own). They are never read from environment variables, so no key ends up in a build. Cloud providers receive the audio or text you send them.
 
-**macOS permissions:** the desktop app asks for the Microphone on its first start. Without it, macOS records silence instead of failing, so the app warns you.
+**macOS permissions:** the desktop app needs two. **Microphone**: asked on the first start; without it macOS records silence instead of failing, so the app warns you. **Accessibility**: needed to read the Fn key and to paste into other apps. While you run from the repository, allow **Electron** (not dotanote) in System Settings > Privacy & Security > Accessibility, then restart the app. Settings > Shortcuts shows both and opens the right System Settings pane.
 
 ---
 
@@ -85,6 +85,24 @@ Each transcript card has an independent circular language button next to Magic F
 Built-in format instructions are in English, including **Key Points** (formerly **Puntual**). Existing unmodified built-in instructions update automatically; custom prompts and custom names are preserved.
 
 ![Independent language selectors on two sample transcript cards](docs/screenshots/card-language.png)
+
+### Dictate into any app (desktop)
+
+1. Put the cursor where you want the text (TextEdit, a browser form, Slack).
+2. Tap **Fn** once and speak. Tap **Fn** again to stop.
+3. The text is transcribed on your Mac, saved to the history, copied to the clipboard and pasted at the cursor.
+
+| Situation                                 | What happens                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------------ |
+| Fn used with another key (Fn+F1, Fn+Delete) | Ignored: only a lone Fn tap toggles dictation                                |
+| dotanote itself is focused                | Saved and copied, not pasted                                                   |
+| Accessibility not allowed                 | Fn falls back to `Cmd + Shift + Space`; the text is copied, not pasted         |
+| "Paste into the focused app" turned off   | Saved and copied only                                                          |
+| Window closed                             | The app keeps running and Fn still works; quit with `Cmd + Q`                  |
+
+Change the shortcut, or go back to a key combination, in **Settings > Shortcuts**. If macOS also reacts to Fn (emoji picker, input source, its own dictation), set System Settings > Keyboard > "Press fn key to" to **Do Nothing**.
+
+The Fn key is read by a small Swift helper (`electron/native/fn-key-monitor.swift`). `pnpm desktop` compiles it with `swiftc` from the Xcode Command Line Tools; without them the app uses the key combination.
 
 ### Keyboard shortcuts
 

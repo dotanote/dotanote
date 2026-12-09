@@ -2,13 +2,32 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const electron = require('electron');
 const sherpa = require('sherpa-onnx-node');
 
-const { app, BrowserWindow, ipcMain, session, shell, systemPreferences } = electron;
+const {
+  app,
+  BrowserWindow,
+  clipboard,
+  globalShortcut,
+  ipcMain,
+  session,
+  shell,
+  systemPreferences,
+} = electron;
 
+const {
+  FN_ACCELERATOR,
+  createDictationController,
+  createDictationShortcut,
+  insertText,
+  parseSettingsPatch,
+  readDictationSettings,
+  writeDictationSettings,
+} = require('./dictation.cjs');
+const { createFnKeyMonitor, describeFnFailure } = require('./fn-key.cjs');
 const { createModelService } = require('./model-service.cjs');
 const { getDefaultModel } = require('./model-catalog.cjs');
 const { sherpaVersion } = require('./recognizer.cjs');
@@ -28,6 +47,19 @@ const CHANNELS = {
   modelCatalog: 'dotanote:model-catalog',
   selectModel: 'dotanote:select-model',
   notice: 'dotanote:notice',
+  dictationSettings: 'dotanote:dictation-settings',
+  updateDictationSettings: 'dotanote:update-dictation-settings',
+  insertText: 'dotanote:insert-text',
+  permissions: 'dotanote:permissions',
+  openPermissionSettings: 'dotanote:open-permission-settings',
+  dictationToggle: 'dotanote:dictation-toggle',
+};
+
+const MAX_INSERT_TEXT_LENGTH = 100000;
+
+const PERMISSION_PANES = {
+  microphone: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
+  accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
 };
 
 app.setName('dotanote');
@@ -36,6 +68,46 @@ let mainWindow = null;
 let devServerProcess = null;
 let lastNotice = null;
 let lastModelStatus = null;
+let isQuitting = false;
+let dictationSettings = null;
+
+/** The window stays alive while hidden, so the hotkey works with it closed. */
+function isWindowAlive() {
+  return mainWindow !== null && !mainWindow.isDestroyed();
+}
+
+function toggleDictation() {
+  if (isWindowAlive()) {
+    mainWindow.webContents.send(CHANNELS.dictationToggle);
+  }
+}
+
+const fnKeyMonitor = createFnKeyMonitor({
+  spawn,
+  binaryPath: path.join(__dirname, 'native', 'bin', 'fn-key-monitor'),
+  exists: fs.existsSync,
+  onTap: toggleDictation,
+  onExit: (reason) => dictationController.handleFnExit(reason),
+});
+
+const dictationController = createDictationController({
+  shortcut: createDictationShortcut({ globalShortcut, onTrigger: toggleDictation }),
+  fnMonitor: fnKeyMonitor,
+  onFnLost: ({ reason, fallback }) => sendFnUnavailableNotice(reason, fallback),
+});
+
+function sendFnUnavailableNotice(reason, fallback) {
+  console.warn(`DICTATION_FN_UNAVAILABLE ${reason}`);
+  sendNotice({
+    type: 'warning',
+    title: 'Fn shortcut unavailable',
+    description:
+      `The Fn key cannot be used: ${describeFnFailure(reason)}. ` +
+      (fallback ? 'Dictation uses Cmd + Shift + Space instead. ' : 'No shortcut is active. ') +
+      'Allow dotanote (Electron while running from the repository) in System Settings > ' +
+      'Privacy & Security > Accessibility, then restart the app.',
+  });
+}
 
 /**
  * The local model: download, verification and the single recognizer.
@@ -122,7 +194,142 @@ async function requestMicrophoneAccess() {
   return { granted, status: statusAfter };
 }
 
+function getDictationState() {
+  return {
+    accelerator: dictationSettings.accelerator,
+    pasteIntoFocusedApp: dictationSettings.pasteIntoFocusedApp,
+    shortcutActive: dictationController.isActive(dictationSettings.accelerator),
+  };
+}
+
+function isAccessibilityTrusted() {
+  return process.platform !== 'darwin' || systemPreferences.isTrustedAccessibilityClient(false);
+}
+
+function getPermissions() {
+  return {
+    microphone:
+      process.platform === 'darwin'
+        ? systemPreferences.getMediaAccessStatus('microphone')
+        : 'not-applicable',
+    accessibility: isAccessibilityTrusted(),
+  };
+}
+
+function sendPasteKeystroke() {
+  return new Promise((resolve, reject) => {
+    execFile(
+      '/usr/bin/osascript',
+      ['-e', 'tell application "System Events" to keystroke "v" using command down'],
+      (error) => (error ? reject(error) : resolve())
+    );
+  });
+}
+
+async function openPermissionSettings(kind) {
+  if (process.platform !== 'darwin') {
+    return;
+  }
+
+  if (kind === 'accessibility') {
+    // Registers dotanote in the Accessibility list and shows the macOS prompt.
+    systemPreferences.isTrustedAccessibilityClient(true);
+  } else if (systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') {
+    await systemPreferences.askForMediaAccess('microphone');
+    return;
+  }
+
+  try {
+    await shell.openExternal(PERMISSION_PANES[kind]);
+  } catch (error) {
+    console.error('OPEN_PERMISSION_SETTINGS_FAILED', error);
+  }
+}
+
+function registerDictationHandlers() {
+  ipcMain.handle(CHANNELS.dictationSettings, () => getDictationState());
+
+  ipcMain.handle(CHANNELS.updateDictationSettings, async (_event, patch) => {
+    const parsed = parseSettingsPatch(patch);
+    if (!parsed.ok) {
+      return { settings: getDictationState(), error: parsed.error };
+    }
+
+    // The shortcut is applied first: a refused accelerator must leave the
+    // stored settings untouched.
+    if (parsed.patch.accelerator !== undefined) {
+      const applied = await dictationController.apply(parsed.patch.accelerator);
+      if (!applied.ok) {
+        return { settings: getDictationState(), error: applied.error };
+      }
+    }
+
+    dictationSettings = { ...dictationSettings, ...parsed.patch };
+    writeDictationSettings(app.getPath('userData'), dictationSettings);
+
+    return { settings: getDictationState() };
+  });
+
+  ipcMain.handle(CHANNELS.insertText, (_event, text) => {
+    if (typeof text === 'string' && text.length > MAX_INSERT_TEXT_LENGTH) {
+      // A rejection makes the renderer fall back to its own clipboard copy.
+      throw new Error('The text is too long to insert.');
+    }
+
+    return insertText(text, {
+      clipboard,
+      platform: process.platform,
+      pasteEnabled: dictationSettings.pasteIntoFocusedApp,
+      isAppFocused: () => isWindowAlive() && mainWindow.isFocused(),
+      isAccessibilityTrusted,
+      sendPasteKeystroke,
+    });
+  });
+
+  ipcMain.handle(CHANNELS.permissions, () => getPermissions());
+
+  ipcMain.handle(CHANNELS.openPermissionSettings, async (_event, kind) => {
+    if (kind === 'microphone' || kind === 'accessibility') {
+      await openPermissionSettings(kind);
+    }
+
+    return getPermissions();
+  });
+}
+
+/** Registers the saved shortcut and tells the user what needs their action. */
+async function startDictation() {
+  if (
+    process.platform === 'darwin' &&
+    dictationSettings.pasteIntoFocusedApp &&
+    !isAccessibilityTrusted()
+  ) {
+    sendNotice({
+      type: 'info',
+      title: 'Allow Accessibility to paste',
+      description:
+        'Dictated text is copied to the clipboard. To paste it straight into other apps, allow ' +
+        'dotanote (Electron while running from the repository) in System Settings > Privacy & ' +
+        'Security > Accessibility.',
+    });
+  }
+
+  const applied = await dictationController.start(dictationSettings.accelerator);
+  if (!applied.ok && dictationSettings.accelerator === FN_ACCELERATOR) {
+    sendFnUnavailableNotice(applied.reason, applied.fallback);
+  } else if (!applied.ok) {
+    console.warn(`DICTATION_SHORTCUT_FAILED ${applied.error}`);
+    sendNotice({
+      type: 'warning',
+      title: 'Dictation shortcut unavailable',
+      description: `${applied.error} Pick another one in Settings > Shortcuts.`,
+    });
+  }
+}
+
 function registerIpcHandlers() {
+  registerDictationHandlers();
+
   ipcMain.handle(CHANNELS.transcribe, async (_event, buffer) => {
     try {
       return await modelService.transcribe(buffer);
@@ -208,6 +415,8 @@ function createWindow() {
       sandbox: true,
       webSecurity: true,
       spellcheck: false,
+      // Recording must keep running while the window is hidden.
+      backgroundThrottling: false,
     },
   });
 
@@ -230,6 +439,14 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!isTrustedUrl(url)) {
       event.preventDefault();
+    }
+  });
+
+  // Closing hides the window on macOS so the global shortcut keeps working.
+  mainWindow.on('close', (event) => {
+    if (process.platform === 'darwin' && !isQuitting) {
+      event.preventDefault();
+      mainWindow.hide();
     }
   });
 
@@ -356,6 +573,7 @@ function startApp() {
     if (mainWindow.isMinimized()) {
       mainWindow.restore();
     }
+    mainWindow.show();
     mainWindow.focus();
   });
 
@@ -363,9 +581,11 @@ function startApp() {
     .whenReady()
     .then(async () => {
       configurePermissions();
+      dictationSettings = readDictationSettings(app.getPath('userData'));
       registerIpcHandlers();
       createWindow();
       await loadRenderer();
+      await startDictation();
 
       // The recognizer loads in the background, so the first dictation does
       // not wait for the cold load.
@@ -402,10 +622,23 @@ if (smokeIndex >= 0) {
 }
 
 app.on('window-all-closed', () => {
-  app.quit();
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+app.on('activate', () => {
+  if (isWindowAlive()) {
+    mainWindow.show();
+  }
+});
+
+app.on('will-quit', () => {
+  dictationController.dispose();
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
   if (devServerProcess) {
     devServerProcess.kill();
     devServerProcess = null;
