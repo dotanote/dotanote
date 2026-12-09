@@ -216,11 +216,15 @@ function getPermissions() {
   };
 }
 
+const PASTE_TIMEOUT_MS = 5000;
+
 function sendPasteKeystroke() {
   return new Promise((resolve, reject) => {
     execFile(
       '/usr/bin/osascript',
       ['-e', 'tell application "System Events" to keystroke "v" using command down'],
+      // The macOS Automation prompt can leave osascript waiting forever.
+      { timeout: PASTE_TIMEOUT_MS },
       (error) => (error ? reject(error) : resolve())
     );
   });
@@ -585,11 +589,11 @@ function startApp() {
       registerIpcHandlers();
       createWindow();
       await loadRenderer();
-      await startDictation();
 
       // The recognizer loads in the background, so the first dictation does
-      // not wait for the cold load.
+      // not wait for the cold load, nor for a slow shortcut helper.
       void modelService.prepare();
+      await startDictation();
       void requestMicrophoneAccess();
     })
     .catch((error) => {

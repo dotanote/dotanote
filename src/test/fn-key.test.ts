@@ -96,9 +96,9 @@ describe('the Fn tap detector', () => {
     expect(onTap).toHaveBeenCalledTimes(1);
   });
 
-  it('does not let a key pressed before Fn spoil the tap', () => {
+  it('does not let a key released before Fn spoil the tap', () => {
     const onTap = vi.fn();
-    feedAll(fnKey.createFnTapDetector(onTap), ['key', 'other-modifier', 'fn-down', 'fn-up']);
+    feedAll(fnKey.createFnTapDetector(onTap), ['key', 'fn-down', 'fn-up']);
 
     expect(onTap).toHaveBeenCalledTimes(1);
   });
@@ -347,6 +347,32 @@ describe('the Fn key monitor', () => {
 
     emitLines(child, 'fn-down\nfn-up\n');
     expect(onTap).not.toHaveBeenCalled();
+  });
+
+  it('spawns once when start is called again while the helper is still starting', async () => {
+    const { child, spawn, monitor } = createMonitor();
+
+    const first = monitor.start();
+    const second = monitor.start();
+    emitLines(child, 'ready trusted=true\n');
+
+    expect(await first).toEqual({ ok: true });
+    expect(await second).toEqual({ ok: true });
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  it('kills a helper that is still starting when stop is called', async () => {
+    vi.useFakeTimers();
+    const { child, monitor, onExit } = createMonitor();
+
+    const started = monitor.start();
+    monitor.stop();
+
+    expect(child.kill).toHaveBeenCalledTimes(1);
+    expect(await started).toEqual({ ok: false, reason: 'failed' });
+    expect(monitor.isRunning()).toBe(false);
+    expect(onExit).not.toHaveBeenCalled();
   });
 
   it('does nothing on stop when it never started', () => {

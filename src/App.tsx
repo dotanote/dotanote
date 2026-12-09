@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { Trash2, Check, Globe, ChevronLeft, Upload } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { TranscriptFeed } from './components/TranscriptFeed';
@@ -579,7 +579,9 @@ export default function App() {
     }
   }
 
-  useEffect(() => {
+  // A layout effect runs before any later event can arrive, so a second press
+  // never reaches the handler of the previous render and starts twice.
+  useLayoutEffect(() => {
     toggleRecordingRef.current = toggleRecording;
   });
 

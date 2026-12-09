@@ -78,17 +78,24 @@ function createFnKeyMonitor({
 }) {
   let child = null;
   let running = false;
+  let pending = null;
+  let cancelPending = () => undefined;
 
   function start() {
     if (running) {
       return Promise.resolve({ ok: true });
     }
 
+    // A second helper would be orphaned: only the last spawned one is tracked.
+    if (pending !== null) {
+      return pending;
+    }
+
     if (!exists(binaryPath)) {
       return Promise.resolve({ ok: false, reason: 'missing' });
     }
 
-    return new Promise((resolve) => {
+    const attempt = new Promise((resolve) => {
       let spawned = null;
       try {
         // Piped stdin lets the helper notice when this process dies.
@@ -111,6 +118,8 @@ function createFnKeyMonitor({
         clearTimeout(timer);
         resolve(result);
       }
+
+      cancelPending = () => settle({ ok: false, reason: 'failed' });
 
       function fail(reason, kill) {
         if (child === spawned) child = null;
@@ -172,6 +181,13 @@ function createFnKeyMonitor({
 
       timer = setTimeout(() => fail('failed', true), startTimeoutMs);
     });
+
+    pending = attempt;
+    const clear = () => {
+      if (pending === attempt) pending = null;
+    };
+    attempt.then(clear, clear);
+    return attempt;
   }
 
   function stop() {
@@ -181,6 +197,7 @@ function createFnKeyMonitor({
     child = null;
     running = false;
     stopping.kill();
+    cancelPending();
   }
 
   return { start, stop, isRunning: () => running };

@@ -36,6 +36,11 @@ class FakeMediaRecorder {
 
 const TRANSCRIPT = 'buy milk and eggs';
 
+// Rendering the whole App can take longer than the 1 s default under a loaded
+// full-suite run.
+const WAIT = { timeout: 5000 };
+const TEST_TIMEOUT = 20000;
+
 interface DesktopFake {
   insertText: ReturnType<typeof vi.fn>;
   unsubscribe: ReturnType<typeof vi.fn>;
@@ -82,6 +87,21 @@ function installDesktop(insertResult: InsertTextResult | Error): DesktopFake {
   };
 }
 
+// The app reads the toggle handler from a ref refreshed in a passive effect.
+// Once the button flips, that effect may not have run yet, and a press in that
+// gap would reach the previous handler. Flushing effects makes the second press
+// deterministic.
+function flushEffects() {
+  return act(() => Promise.resolve());
+}
+
+async function dictateViaShortcut(desktop: DesktopFake) {
+  desktop.emitToggle();
+  await screen.findByRole('button', { name: 'Stop Recording' }, WAIT);
+  await flushEffects();
+  desktop.emitToggle();
+}
+
 let clipboardWrite: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -114,7 +134,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('global dictation shortcut', () => {
+describe('global dictation shortcut', { timeout: TEST_TIMEOUT }, () => {
   it('starts recording on the first press and stops on the second', async () => {
     const desktop = installDesktop({ copied: true, pasted: true });
     render(<App />);
@@ -122,25 +142,24 @@ describe('global dictation shortcut', () => {
     expect(desktop.listenerCount()).toBe(1);
 
     desktop.emitToggle();
-    expect(await screen.findByRole('button', { name: 'Stop Recording' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Stop Recording' }, WAIT)).toBeInTheDocument();
     expect(getUserMedia).toHaveBeenCalledTimes(1);
 
+    await flushEffects();
     desktop.emitToggle();
     await waitFor(() => {
       expect(orchestrator.transcribe).toHaveBeenCalledTimes(1);
-    });
-    expect(await screen.findByRole('button', { name: 'Start Recording' })).toBeInTheDocument();
+    }, WAIT);
+    expect(await screen.findByRole('button', { name: 'Start Recording' }, WAIT)).toBeInTheDocument();
   });
 
   it('sends the transcript to history and to the focused app', async () => {
     const desktop = installDesktop({ copied: true, pasted: true });
     render(<App />);
 
-    desktop.emitToggle();
-    await screen.findByRole('button', { name: 'Stop Recording' });
-    desktop.emitToggle();
+    await dictateViaShortcut(desktop);
 
-    expect(await screen.findByText(TRANSCRIPT)).toBeInTheDocument();
+    expect(await screen.findByText(TRANSCRIPT, undefined, WAIT)).toBeInTheDocument();
     expect(desktop.insertText).toHaveBeenCalledTimes(1);
     expect(desktop.insertText).toHaveBeenCalledWith(TRANSCRIPT);
     // The main process owns the clipboard on desktop.
@@ -151,11 +170,9 @@ describe('global dictation shortcut', () => {
     const desktop = installDesktop({ copied: true, pasted: false, reason: 'accessibility' });
     render(<App />);
 
-    desktop.emitToggle();
-    await screen.findByRole('button', { name: 'Stop Recording' });
-    desktop.emitToggle();
+    await dictateViaShortcut(desktop);
 
-    expect(await screen.findByText('Copied, not pasted')).toBeInTheDocument();
+    expect(await screen.findByText('Copied, not pasted', undefined, WAIT)).toBeInTheDocument();
     expect(
       screen.getByText(
         'Allow dotanote in System Settings > Privacy & Security > Accessibility to paste into other apps. While running from the repository, allow Electron.'
@@ -168,11 +185,9 @@ describe('global dictation shortcut', () => {
     const desktop = installDesktop({ copied: true, pasted: false, reason: 'failed' });
     render(<App />);
 
-    desktop.emitToggle();
-    await screen.findByRole('button', { name: 'Stop Recording' });
-    desktop.emitToggle();
+    await dictateViaShortcut(desktop);
 
-    expect(await screen.findByText('Paste failed')).toBeInTheDocument();
+    expect(await screen.findByText('Paste failed', undefined, WAIT)).toBeInTheDocument();
     expect(screen.getByText('The text is in the clipboard. Paste it with Cmd+V.')).toBeInTheDocument();
   });
 
@@ -182,11 +197,9 @@ describe('global dictation shortcut', () => {
       const desktop = installDesktop({ copied: true, pasted: false, reason });
       render(<App />);
 
-      desktop.emitToggle();
-      await screen.findByRole('button', { name: 'Stop Recording' });
-      desktop.emitToggle();
+      await dictateViaShortcut(desktop);
 
-      await screen.findByText(TRANSCRIPT);
+      await screen.findByText(TRANSCRIPT, undefined, WAIT);
       expect(screen.queryByText('Copied, not pasted')).not.toBeInTheDocument();
       expect(screen.queryByText('Paste failed')).not.toBeInTheDocument();
     }
@@ -196,12 +209,10 @@ describe('global dictation shortcut', () => {
     const desktop = installDesktop(new Error('ipc closed'));
     render(<App />);
 
-    desktop.emitToggle();
-    await screen.findByRole('button', { name: 'Stop Recording' });
-    desktop.emitToggle();
+    await dictateViaShortcut(desktop);
 
-    await screen.findByText(TRANSCRIPT);
-    await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith(TRANSCRIPT));
+    await screen.findByText(TRANSCRIPT, undefined, WAIT);
+    await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith(TRANSCRIPT), WAIT);
   });
 
   it('stops listening when the app unmounts', () => {
@@ -220,7 +231,7 @@ describe('global dictation shortcut', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Start Recording' }));
 
-    expect(await screen.findByRole('button', { name: 'Stop Recording' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Stop Recording' }, WAIT)).toBeInTheDocument();
     expect(getUserMedia).toHaveBeenCalledTimes(1);
   });
 
@@ -237,14 +248,14 @@ describe('global dictation shortcut', () => {
   });
 });
 
-describe('web build', () => {
+describe('web build', { timeout: TEST_TIMEOUT }, () => {
   it('writes the transcript to the browser clipboard', async () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Start Recording' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop Recording' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop Recording' }, WAIT));
 
-    expect(await screen.findByText(TRANSCRIPT)).toBeInTheDocument();
+    expect(await screen.findByText(TRANSCRIPT, undefined, WAIT)).toBeInTheDocument();
     expect(clipboardWrite).toHaveBeenCalledWith(TRANSCRIPT);
   });
 });

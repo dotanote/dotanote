@@ -33,8 +33,11 @@ NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { event i
 
     // When both change at once, the order decides whether the press counts as
     // a tap: another modifier must land inside the Fn press, not outside it.
+    // A modifier already held when Fn goes down makes it a chord, not a tap.
+    let heldBeforeFn = fnChanged && fnDown && !flags.intersection(otherModifiers).isEmpty
+
     if fnChanged && fnDown { emit("fn-down") }
-    if othersChanged { emit("other-modifier") }
+    if othersChanged || heldBeforeFn { emit("other-modifier") }
     if fnChanged && !fnDown { emit("fn-up") }
 }
 
