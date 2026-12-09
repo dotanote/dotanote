@@ -8,6 +8,7 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
+    "bench": "node tools/benchmark/run.mjs",
     "clean": "rm -rf dist",
     "desktop": "vite build && node electron/native/build-fn-monitor.mjs && electron electron/main.cjs",
     "desktop:dev": "node electron/native/build-fn-monitor.mjs && electron electron/main.cjs --dev",

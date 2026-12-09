@@ -21,3 +21,7 @@ electron/native/bin/
 .uipro-temp/
 .gemini/
 .atl/
+
+# Benchmark dataset (downloaded, untrusted) and results
+bench/data/
+bench/results/
