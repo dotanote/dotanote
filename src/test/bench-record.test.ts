@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import * as audioModule from '../../tools/bench/audio.mjs';
 import * as recordModule from '../../tools/bench/record.mjs';
@@ -15,6 +17,7 @@ interface Models {
     models?: { id: string }[]
   ): { models: { id: string }[]; unknown: string[] };
   modelRoots(environment?: Record<string, string>): string[];
+  ROOT: string;
 }
 
 const audio = audioModule as unknown as Audio;
@@ -90,9 +93,10 @@ describe('model selection', () => {
   it('looks in the repository first and the app folder second, read only', () => {
     const roots = models.modelRoots({});
 
-    expect(roots).toHaveLength(2);
-    expect(roots[0].endsWith('/dotanote/models')).toBe(true);
-    expect(roots[1].endsWith('/Library/Application Support/dotanote/models')).toBe(true);
+    expect(roots).toEqual([
+      join(models.ROOT, 'models'),
+      join(homedir(), 'Library', 'Application Support', 'dotanote', 'models'),
+    ]);
   });
 
   it('lets the environment replace both folders', () => {

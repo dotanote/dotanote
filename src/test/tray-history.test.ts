@@ -12,8 +12,14 @@ interface Recent {
 interface HistoryControl {
   setStoredCount(count: unknown): void;
   count(): number;
-  clear(): void;
+  clear(options?: { fromWindow?: boolean }): void;
   confirmAndClear(): Promise<boolean>;
+  windowUnloaded(): void;
+}
+
+interface DialogWindow {
+  isDestroyed(): boolean;
+  isVisible(): boolean;
 }
 
 interface MessageBoxOptions {
@@ -31,8 +37,10 @@ const trayHistory = require('../../electron/tray-history.cjs') as {
   createHistoryControl(deps: {
     recent: Recent;
     confirm: (count: number) => Promise<boolean>;
+    notifyWindow: () => void;
     onCleared: () => void;
   }): HistoryControl;
+  dialogParent(window: DialogWindow | null): DialogWindow | null;
   createClearConfirm(deps: {
     dialog: { showMessageBox: (...args: unknown[]) => Promise<{ response: number }> };
     getWindow: () => unknown;
@@ -96,8 +104,9 @@ describe('clearing all history from the menu bar', () => {
     recent.add('two', 2);
     const confirm = vi.fn().mockResolvedValue(confirmAnswer);
     const onCleared = vi.fn();
-    const control = trayHistory.createHistoryControl({ recent, confirm, onCleared });
-    return { recent, confirm, onCleared, control };
+    const notifyWindow = vi.fn();
+    const control = trayHistory.createHistoryControl({ recent, confirm, notifyWindow, onCleared });
+    return { recent, confirm, onCleared, notifyWindow, control };
   }
 
   it('counts the stored history reported by the window, never fewer than the recent list', () => {
@@ -147,7 +156,12 @@ describe('clearing all history from the menu bar', () => {
     const recent = trayHistory.createRecentHistory();
     const confirm = vi.fn().mockResolvedValue(true);
     const onCleared = vi.fn();
-    const control = trayHistory.createHistoryControl({ recent, confirm, onCleared });
+    const control = trayHistory.createHistoryControl({
+      recent,
+      confirm,
+      notifyWindow: vi.fn(),
+      onCleared,
+    });
 
     await expect(control.confirmAndClear()).resolves.toBe(false);
 
@@ -165,6 +179,200 @@ describe('clearing all history from the menu bar', () => {
     expect(recent.list()).toEqual([]);
     expect(control.count()).toBe(0);
     expect(onCleared).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('clearing from the menu bar while the window is open', () => {
+  function readyControl() {
+    const parts = (() => {
+      const recent = trayHistory.createRecentHistory();
+      recent.add('one', 1);
+      const confirm = vi.fn().mockResolvedValue(true);
+      const notifyWindow = vi.fn();
+      const onCleared = vi.fn();
+      const control = trayHistory.createHistoryControl({ recent, confirm, notifyWindow, onCleared });
+      return { control, notifyWindow, onCleared };
+    })();
+    parts.control.setStoredCount(4);
+    return parts;
+  }
+
+  it('tells the window to empty itself', async () => {
+    const { control, notifyWindow } = readyControl();
+
+    await control.confirmAndClear();
+
+    expect(notifyWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not echo a clear the window started back to it', () => {
+    const { control, notifyWindow, onCleared } = readyControl();
+
+    control.clear({ fromWindow: true });
+
+    expect(notifyWindow).not.toHaveBeenCalled();
+    expect(control.count()).toBe(0);
+    expect(onCleared).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not clear the window again when it reports its count afterwards', async () => {
+    const { control, notifyWindow } = readyControl();
+    await control.confirmAndClear();
+    notifyWindow.mockClear();
+
+    control.setStoredCount(0);
+    control.setStoredCount(2);
+
+    expect(notifyWindow).not.toHaveBeenCalled();
+    expect(control.count()).toBe(2);
+  });
+});
+
+describe('clearing from the menu bar while the window is not loaded', () => {
+  function awayControl() {
+    const recent = trayHistory.createRecentHistory();
+    recent.add('one', 1);
+    const notifyWindow = vi.fn();
+    const control = trayHistory.createHistoryControl({
+      recent,
+      confirm: vi.fn().mockResolvedValue(true),
+      notifyWindow,
+      onCleared: vi.fn(),
+    });
+    return { control, notifyWindow };
+  }
+
+  it('holds the clear back instead of sending it into the void', async () => {
+    const { control, notifyWindow } = awayControl();
+
+    await control.confirmAndClear();
+
+    expect(notifyWindow).not.toHaveBeenCalled();
+  });
+
+  it('clears the stored history when the window reports its count, and does not trust that count', async () => {
+    const { control, notifyWindow } = awayControl();
+    await control.confirmAndClear();
+
+    control.setStoredCount(40);
+
+    expect(notifyWindow).toHaveBeenCalledTimes(1);
+    expect(control.count()).toBe(0);
+  });
+
+  it('delivers the held clear only once', async () => {
+    const { control, notifyWindow } = awayControl();
+    await control.confirmAndClear();
+
+    control.setStoredCount(40);
+    control.setStoredCount(0);
+    control.setStoredCount(1);
+
+    expect(notifyWindow).toHaveBeenCalledTimes(1);
+    expect(control.count()).toBe(1);
+  });
+
+  it('drops the held clear when the window reports an already empty history', async () => {
+    const { control, notifyWindow } = awayControl();
+    await control.confirmAndClear();
+
+    control.setStoredCount(0);
+    control.setStoredCount(3);
+
+    expect(notifyWindow).not.toHaveBeenCalled();
+    expect(control.count()).toBe(3);
+  });
+
+  it('holds the clear again when the window goes away after reporting', () => {
+    const { control, notifyWindow } = awayControl();
+    control.setStoredCount(6);
+    control.windowUnloaded();
+    control.setStoredCount(6);
+    expect(notifyWindow).not.toHaveBeenCalled();
+
+    control.windowUnloaded();
+    control.clear();
+    expect(notifyWindow).not.toHaveBeenCalled();
+
+    control.setStoredCount(6);
+    expect(notifyWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets a held clear when the window clears itself', () => {
+    const { control, notifyWindow } = awayControl();
+    control.clear();
+
+    control.clear({ fromWindow: true });
+    control.setStoredCount(5);
+
+    expect(notifyWindow).not.toHaveBeenCalled();
+    expect(control.count()).toBe(5);
+  });
+});
+
+describe('asking twice from the menu bar', () => {
+  it('shows one dialog and ignores the second click while it is open', async () => {
+    let answer: (value: boolean) => void = () => undefined;
+    const confirm = vi.fn().mockImplementation(
+      () => new Promise<boolean>((resolve) => (answer = resolve))
+    );
+    const onCleared = vi.fn();
+    const recent = trayHistory.createRecentHistory();
+    recent.add('one', 1);
+    const control = trayHistory.createHistoryControl({
+      recent,
+      confirm,
+      notifyWindow: vi.fn(),
+      onCleared,
+    });
+
+    const first = control.confirmAndClear();
+    const second = control.confirmAndClear();
+
+    await expect(second).resolves.toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(1);
+
+    answer(true);
+    await expect(first).resolves.toBe(true);
+    expect(onCleared).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again once the first dialog is closed, also after an error', async () => {
+    const confirm = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('dialog failed'))
+      .mockResolvedValueOnce(false);
+    const recent = trayHistory.createRecentHistory();
+    recent.add('one', 1);
+    const control = trayHistory.createHistoryControl({
+      recent,
+      confirm,
+      notifyWindow: vi.fn(),
+      onCleared: vi.fn(),
+    });
+
+    await expect(control.confirmAndClear()).rejects.toThrow('dialog failed');
+    await expect(control.confirmAndClear()).resolves.toBe(false);
+
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the window that parents the confirmation dialog', () => {
+  const alive = (visible: boolean): DialogWindow => ({ isDestroyed: () => false, isVisible: () => visible });
+
+  it('is the window when it is visible', () => {
+    const window = alive(true);
+    expect(trayHistory.dialogParent(window)).toBe(window);
+  });
+
+  it('is none when the window is hidden, because a sheet on a hidden window never shows', () => {
+    expect(trayHistory.dialogParent(alive(false))).toBeNull();
+  });
+
+  it('is none when the window is destroyed or missing', () => {
+    expect(trayHistory.dialogParent({ isDestroyed: () => true, isVisible: () => true })).toBeNull();
+    expect(trayHistory.dialogParent(null)).toBeNull();
   });
 });
 

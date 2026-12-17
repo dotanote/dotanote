@@ -34,7 +34,16 @@ export function ClearHistory({ count, onClear }: ClearHistoryProps) {
       </div>
 
       {confirming && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60">
+        <div
+          data-testid="clear-history-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setConfirming(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setConfirming(false);
+          }}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60"
+        >
           <div
             role="alertdialog"
             aria-modal="true"

@@ -5,6 +5,7 @@ import App from '../App';
 import { ClearHistory } from '../components/ClearHistory';
 import { SettingsWindow } from '../components/Settings';
 import { loadHistory } from '../lib/history';
+import { createDefaultAIConfig, createDefaultGeneralSettings } from '../lib/settings';
 import { AIConfig, AudioSettings, GeneralSettings, MagicFormat } from '../types';
 
 const orchestrator = vi.hoisted(() => ({ transcribe: vi.fn(), enhance: vi.fn() }));
@@ -92,6 +93,32 @@ describe('the clear history button', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
+  it('closes on Escape without clearing', () => {
+    const onClear = vi.fn();
+    render(<ClearHistory count={3} onClear={onClear} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all history' }));
+
+    fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(onClear).not.toHaveBeenCalled();
+  });
+
+  it('closes when the backdrop is clicked, but not when the panel is', () => {
+    const onClear = vi.fn();
+    render(<ClearHistory count={3} onClear={onClear} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all history' }));
+
+    fireEvent.click(screen.getByRole('alertdialog'));
+    fireEvent.click(screen.getByText('Delete all history?'));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('clear-history-backdrop'));
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(onClear).not.toHaveBeenCalled();
+  });
+
   it('is disabled when the history is empty', () => {
     render(<ClearHistory count={0} onClear={vi.fn()} />);
 
@@ -112,6 +139,22 @@ describe('the clear history button in the settings window', () => {
     expect(screen.queryByRole('button', { name: 'Clear all history' })).not.toBeInTheDocument();
   });
 });
+
+// Values in the shape the app writes back, so a byte comparison shows only a real change.
+const KEPT_VALUES: Record<string, string> = {
+  vnote_dictionary: JSON.stringify(['kubernetes', 'dotanote']),
+  vnote_formats: JSON.stringify([
+    { id: 'mine', name: 'Mine', prompt: 'Summarize in one line.', isPinned: true },
+  ]),
+  vnote_ai_config: JSON.stringify({ ...createDefaultAIConfig(), openRouterModel: 'custom/model' }),
+  vnote_general_settings: JSON.stringify({
+    ...createDefaultGeneralSettings(),
+    language: 'en',
+    showHints: false,
+  }),
+  vnote_shortcuts: JSON.stringify([{ id: 'rec', label: 'Start/Stop Recording', keys: 'Ctrl + R' }]),
+};
+const KEPT_KEYS = Object.keys(KEPT_VALUES);
 
 describe('clearing the history in the app', () => {
   const ENTRIES = [
@@ -149,12 +192,8 @@ describe('clearing the history in the app', () => {
     'deletes every stored entry, pinned ones included, and keeps settings and custom words',
     async () => {
       localStorage.setItem('vozia-history', JSON.stringify(ENTRIES));
-      localStorage.setItem('vozia-dictionary', JSON.stringify(['Kubernetes']));
-      localStorage.setItem('vnote_shortcuts', '[]');
-      const before = {
-        dictionary: localStorage.getItem('vozia-dictionary'),
-        shortcuts: localStorage.getItem('vnote_shortcuts'),
-      };
+      for (const key of KEPT_KEYS) localStorage.setItem(key, KEPT_VALUES[key]);
+      const before = KEPT_KEYS.map((key) => localStorage.getItem(key));
       render(<App />);
 
       fireEvent.click(await openGeneralSettings());
@@ -162,8 +201,7 @@ describe('clearing the history in the app', () => {
       fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
 
       expect(loadHistory()).toEqual([]);
-      expect(localStorage.getItem('vozia-dictionary')).toBe(before.dictionary);
-      expect(localStorage.getItem('vnote_shortcuts')).toBe(before.shortcuts);
+      expect(KEPT_KEYS.map((key) => localStorage.getItem(key))).toEqual(before);
       expect(screen.getByRole('button', { name: 'Clear all history' })).toBeDisabled();
     },
     TEST_TIMEOUT

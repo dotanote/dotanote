@@ -56,6 +56,7 @@ const {
   createClearConfirm,
   createHistoryControl,
   createRecentHistory,
+  dialogParent,
 } = require('./tray-history.cjs');
 const {
   VAD_MISSING_NOTE,
@@ -136,13 +137,11 @@ const historyControl = createHistoryControl({
   recent: recentHistory,
   confirm: createClearConfirm({
     dialog,
-    getWindow: () => (isWindowAlive() ? mainWindow : null),
+    getWindow: () => dialogParent(mainWindow),
   }),
-  // The window keeps the full history, so it must drop it whoever asked.
-  onCleared: () => {
-    sendToWindow(CHANNELS.clearHistory);
-    refreshTray();
-  },
+  // The window keeps the full history, so a clear from the menu bar reaches it.
+  notifyWindow: () => sendToWindow(CHANNELS.clearHistory),
+  onCleared: refreshTray,
 });
 
 /** The window stays alive while hidden, so the hotkey works with it closed. */
@@ -192,6 +191,11 @@ const dictationController = createDictationController({
   onFnLost: ({ reason, fallback }) => sendFnUnavailableNotice(reason, fallback),
 });
 
+/** The name macOS lists under Accessibility: the repository runs as Electron. */
+function accessibilityAppName() {
+  return app.isPackaged ? 'dotanote' : 'Electron';
+}
+
 function sendFnUnavailableNotice(reason, fallback) {
   console.warn(`DICTATION_FN_UNAVAILABLE ${reason}`);
   sendNotice({
@@ -200,7 +204,7 @@ function sendFnUnavailableNotice(reason, fallback) {
     description:
       `The Fn key cannot be used: ${describeFnFailure(reason)}. ` +
       (fallback ? 'Dictation uses Cmd + Shift + Space instead. ' : 'No shortcut is active. ') +
-      'Allow dotanote (Electron while running from the repository) in System Settings > ' +
+      `Allow ${accessibilityAppName()} in System Settings > ` +
       'Privacy & Security > Accessibility, then restart the app.',
   });
 }
@@ -441,8 +445,7 @@ async function startDictation() {
       title: 'Allow Accessibility to paste',
       description:
         'Dictated text is copied to the clipboard. To paste it straight into other apps, allow ' +
-        'dotanote (Electron while running from the repository) in System Settings > Privacy & ' +
-        'Security > Accessibility.',
+        `${accessibilityAppName()} in System Settings > Privacy & Security > Accessibility.`,
     });
   }
 
@@ -689,7 +692,7 @@ function registerAppSettingsHandlers() {
   ipcMain.handle(CHANNELS.updateAppSettings, (_event, patch) => applyAppSettings(patch));
 
   // The window confirms by itself; the menu bar confirms through a dialog.
-  ipcMain.handle(CHANNELS.clearHistory, () => historyControl.clear());
+  ipcMain.handle(CHANNELS.clearHistory, () => historyControl.clear({ fromWindow: true }));
   ipcMain.on(CHANNELS.historyCount, (_event, count) => {
     historyControl.setStoredCount(count);
     refreshTray();
@@ -794,6 +797,9 @@ function createWindow() {
     }
   });
 
+  // A page that is loading has no listener yet; the menu bar holds its clear.
+  mainWindow.webContents.on('did-start-loading', () => historyControl.windowUnloaded());
+
   mainWindow.webContents.on('did-finish-load', () => {
     if (lastNotice) {
       mainWindow?.webContents.send(CHANNELS.notice, lastNotice);
@@ -830,6 +836,7 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    historyControl.windowUnloaded();
   });
 }
 
