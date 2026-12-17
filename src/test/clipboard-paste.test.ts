@@ -31,7 +31,7 @@ interface ClipboardModule {
     text: string,
     deps: {
       pasteboard: Pasteboard;
-      sendPaste: () => Promise<void>;
+      sendPaste: () => Promise<unknown>;
       wait?: (ms: number) => Promise<void>;
       restoreDelayMs?: number;
     }
@@ -281,6 +281,53 @@ describe('pasting without clobbering the clipboard', () => {
 
     expect(result).toEqual({ restored: false });
     expect(pasteboard.dispose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('pasting with a keystroke that reports why it failed', () => {
+  it('restores the clipboard when the keystroke reports it pasted', async () => {
+    const { pasteboard } = fakePasteboard();
+
+    const result = await clipboardPaste.pasteWithoutClobbering('hi', {
+      pasteboard,
+      sendPaste: async () => ({ pasted: true }),
+      wait: async () => undefined,
+    });
+
+    expect(result).toEqual({ restored: true });
+  });
+
+  it('keeps the dictated text in the clipboard and rejects with the reason when the paste failed', async () => {
+    const { pasteboard, calls } = fakePasteboard();
+    const wait = vi.fn(async () => undefined);
+
+    const failure = clipboardPaste.pasteWithoutClobbering('hi', {
+      pasteboard,
+      sendPaste: async () => ({ pasted: false, reason: 'no-accessibility' }),
+      wait,
+    });
+
+    await expect(failure).rejects.toMatchObject({ reason: 'no-accessibility' });
+    expect(pasteboard.restore).not.toHaveBeenCalled();
+    expect(wait).not.toHaveBeenCalled();
+    expect(calls).toEqual(['snapshot', 'write:hi', 'dispose']);
+  });
+
+  it('serves the next paste after a reported failure', async () => {
+    const { pasteboard } = fakePasteboard();
+    const failing = clipboardPaste.pasteWithoutClobbering('a', {
+      pasteboard,
+      sendPaste: async () => ({ pasted: false, reason: 'timeout' }),
+      wait: async () => undefined,
+    });
+    const next = clipboardPaste.pasteWithoutClobbering('b', {
+      pasteboard,
+      sendPaste: async () => ({ pasted: true }),
+      wait: async () => undefined,
+    });
+
+    await expect(failing).rejects.toMatchObject({ reason: 'timeout' });
+    await expect(next).resolves.toEqual({ restored: true });
   });
 });
 
