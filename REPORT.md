@@ -71,4 +71,62 @@ Tests: `pnpm test` → 71 archivos, 1047 tests en verde; `pnpm lint` → 0 error
 
 Graba tu voz (`bin/bench --record --name es-01`, etc.) y repite `bin/bench`: con voz real la elección por defecto puede cambiar. Hoy recomiendo **Parakeet Ultra** (es/en) y **Whisper Small** solo cuando quieras catalán.
 
-## Fase 2: app de barra de menú — en curso
+## Fase 2: app de barra de menú — hecha (falta tu prueba manual en macOS)
+
+### Stack (3 líneas)
+
+Electron + sherpa-onnx-node, el mismo de la app dotanote que ya tenías.
+Reutiliza lo ya probado: catálogo con SHA-256, descargas, reconocedor, helper Swift de Fn y pegado.
+Lo nativo que Electron no cubre (tecla Fn, portapapeles completo) va en dos helpers Swift pequeños.
+
+### Qué hice
+
+- Icono en la barra de menú con estado (en reposo, grabando, transcribiendo, cargando modelo). Al cerrar la ventana la app sigue viva y el icono del Dock se oculta. Menú: estado, abrir dotanote, modelo, idioma, VAD, quitar muletillas, descargar tras 5 min, últimas 5 transcripciones (clic = copiar), salir.
+- Fn mantenido = graba mientras lo mantienes; un toque de menos de 300 ms deja la grabación fija hasta el siguiente toque. Ajuste `hold` (por defecto) o `toggle`. Fn + otra tecla cancela.
+- Pegado sin pisar el portapapeles: un helper Swift guarda todos los formatos (archivos 0600 en carpeta 0700), escribe el texto, envía Cmd+V y restaura lo anterior solo si nadie copió otra cosa entretanto. Las copias se borran al restaurar, al salir y al arrancar (si quedó alguna vieja).
+- Ajustes (ventana y menú): modelo, idioma (auto, es, en, ca), VAD Silero (0,6 MB, descarga fijada por SHA-256), quitar muletillas (eh, ehm, em, mmm, uh, um, ah, hmm y tartamudeos de palabras función; nunca "este", "pues", "like"), palabras personalizadas (`palabra` o `mal -> bien`), descargar el modelo tras 5 min sin uso, historial de 5 en el menú.
+- Verificador independiente (riesgo: copia del portapapeles en disco): S8, S9 y D5 aprobados; encontró 2 defectos medios y 4 bajos, todos corregidos con tests en `bcdc1af`.
+- Commits: `564530a`, `9b73bf6`, `0b81752`, `c16e6b0`, `808d684`, `bcdc1af`.
+
+### Qué funciona (salida real)
+
+```text
+$ pnpm desktop:smoke samples/es-01.wav
+MODEL_LOADED model=parakeet-tdt-0.6b-v3-int8 threads=4 elapsed_ms=3617
+MODEL_STATUS status=ready
+SMOKE_OK sherpa_onnx_node=2.0.1 model=parakeet-tdt-0.6b-v3-int8 wav=.../samples/es-01.wav elapsed_ms=4053 transcript=Hola, quiero reservar una mesa para cuatro personas el viernes a las 8 de la noche.
+exit=0
+
+$ pnpm test        → Test Files 75 passed (75) · Tests 1118 passed (1118)
+$ pnpm type-check  → exit 0
+$ pnpm lint        → 0 errors, 100 warnings (las nuevas son del mismo tipo que las que ya había)
+```
+
+### Qué falló o queda pendiente
+
+- No probé la barra de menú, Fn ni el pegado reales: necesitan permisos de macOS que solo tú puedes dar. Prueba manual (`pnpm desktop`):
+  1. Concede Micrófono, Accesibilidad y Monitorización de entrada a Electron.
+  2. En TextEdit, mantén Fn, habla, suelta: se pega el texto y vuelve tu portapapeles (prueba con texto, una imagen y un archivo copiados).
+  3. Toque corto de Fn, habla, otro toque: modo fijo.
+  4. Fn + F1 mientras grabas: se descarta.
+  5. Cierra la ventana: desaparece del Dock y Fn sigue funcionando; reábrela desde el icono.
+  6. VAD activado y grabas silencio: no pega nada.
+  7. Espera 5 min sin dictar y dicta: aparece "Loading" y funciona.
+  8. Cambia a Whisper Small con idioma `ca` y dicta en catalán.
+- La revisión nativa del commit del portapapeles (`9b73bf6`) espera tu consentimiento (ver abajo). La de toda la fase 2 junta no cabe en el presupuesto del revisor.
+- Muletillas entre comas: "Hola, eh, ¿qué tal?" conserva la coma; "Yo, eh, creo" queda "Yo creo" (decisión para no romper casos existentes).
+- El historial de 5 del menú vive en memoria (se pierde al cerrar la app); el historial completo de la ventana se mantiene como antes.
+
+### Decisiones
+
+- VAD, quitar muletillas y descargar tras 5 min vienen activados por defecto.
+- Si el idioma elegido no lo soporta el modelo (p. ej. `ca` con Parakeet), cae a `auto` y lo avisa.
+- Solo Whisper y Canary recargan al cambiar de idioma; Parakeet lo detecta solo.
+
+### Instalado o descargado en la fase 2
+
+Nada nuevo con brew ni pip. La app descarga `silero_vad.onnx` (643 854 bytes, SHA-256 `9e2449e1…cbb1fd6`) a su carpeta de modelos la primera vez.
+
+### Siguiente paso
+
+Haz la prueba manual de arriba y graba tus 6 frases con `bin/bench --record`. Después: empaquetar como `.app` firmada localmente para no depender de `pnpm desktop`, y probar Canary 1B v2 si sherpa-onnx lo soporta.
