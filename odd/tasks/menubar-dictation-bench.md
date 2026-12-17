@@ -28,6 +28,8 @@ Builds on `odd/tasks/local-voice-dictation.md` (Electron + sherpa-onnx-node 2.0.
 - **S18** App icon (L13): "Antes de esto podemos añadir un icono basados en el logo y en la web actua?"
 - **S19** Recording pill (L14): "el icono de grabando no sale de la app aun como pildora no?" Read as: a floating pill, outside the app window, that shows recording and transcribing (like Handy's overlay).
 
+- **S20** Pill position (L16): "na la pildora puedes verificar permitirle al usuario al haer click prolongado ponerla abajo a la izq y a la der o arriba? con un placeholder de muestra?"
+
 ## Decisions
 
 - **D1** Runtime: sherpa-onnx (already in the app) for every model. Whisper Small/Turbo/Medium and Canary 180M Flash use the official sherpa-onnx int8 ONNX exports from HuggingFace (`csukuangfj/*`), pinned by revision and SHA-256. Handy's GGUF files need transcribe.cpp, which would need brew or a clone (not granted): not used.
@@ -52,6 +54,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [x] T11 Package `dotanote.app` (macOS x64): native helpers, sherpa-onnx addon and renderer inside the bundle, stable self-signed signature, `pnpm desktop:package` installs it into ~/Applications | S17 | worker | commit: c5524a0 + build.mjs hardening (next commit)
 - [x] T12 App icon from the website logo (icns for the bundle, Dock icon in dev) | S18 | worker | commit: 24e6510
 - [x] T13 Floating recording pill: bottom-centre, always on top, never takes focus, shows recording (with Esc hint) and transcribing, hides when idle; setting to turn it off | S19, S14 | worker | commit: next commit (pill; manual macOS check open)
+- [ ] T14 Pill position: long press on the pill (or "Move pill…" in the tray/settings) shows sample placeholder pills at the possible positions (bottom left/centre/right, top left/centre/right); choosing one moves it and persists it; the pill stays non-activating | S20, S19 | worker | commit: —
 - [x] T7 REPORT.md Phase 2, final check | S10, S12 | inline | commit: next commit (REPORT.md Phase 2)
 
 ## Log
@@ -71,3 +74,4 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L13** (user): "Antes de esto podemos añadir un icono basados en el logo y en la web actua?" Logo: dotanote-website/site/favicon.svg (#fdfdfc tile, #7c3aed dot).
 - **L14** (user): "hay algo que vi que no funciona aun. el icono de grabando no sale de la app aun como pildora no?" Order chosen: icon, pill, then merge PR #17 and reinstall.
 - **L15** (evidence): app icon 24e6510 (1272 tests). Recording pill: separate non-focusable panel window (showInactive only, ignore mouse events, all Spaces), states recording/transcribing, setting showRecordingPill; 1315 tests, type-check 0, lint 0 errors / 98 warnings, smoke SMOKE_OK. Not seen on screen yet.
+- **L16** (user): "na la pildora puedes verificar permitirle al usuario al haer click prolongado ponerla abajo a la izq y a la der o arriba? con un placeholder de muestra?" Pill c566e69 pushed to PR #17; the merge waits for this.
