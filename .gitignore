@@ -25,3 +25,6 @@ electron/native/bin/
 # Benchmark dataset (downloaded, untrusted) and results
 bench/data/
 bench/results/
+
+# Models downloaded by the bench CLI
+models/

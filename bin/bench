@@ -1,0 +1,6 @@
+#!/usr/bin/env node
+import process from 'node:process';
+
+import { runBench } from '../tools/bench/cli.mjs';
+
+process.exitCode = await runBench(process.argv.slice(2));
