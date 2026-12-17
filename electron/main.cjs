@@ -65,9 +65,14 @@ const {
 } = require('./vad.cjs');
 const { getDefaultModel } = require('./model-catalog.cjs');
 const { sherpaVersion } = require('./recognizer.cjs');
+const { createAppPaths } = require('./app-paths.cjs');
 
-/** Root of the repository, used to find the Vite build and the dev server. */
-const PROJECT_ROOT = path.resolve(__dirname, '..');
+const appPaths = createAppPaths({
+  electronDir: __dirname,
+  isPackaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+});
+const PROJECT_ROOT = appPaths.projectRoot;
 
 /** Where the Vite dev server listens in development. */
 const DEV_SERVER_URL = process.env.DOTANOTE_DEV_SERVER_URL || 'http://127.0.0.1:3000';
@@ -171,7 +176,7 @@ const fnShortcutMachine = createFnShortcutMachine({
 
 const fnKeyMonitor = createFnKeyMonitor({
   spawn,
-  binaryPath: path.join(__dirname, 'native', 'bin', 'fn-key-monitor'),
+  binaryPath: appPaths.helperPath('fn-key-monitor'),
   exists: fs.existsSync,
   onEvent: (event) => fnShortcutMachine.feed(event),
   onExit: (reason) => {
@@ -319,7 +324,7 @@ function sendPasteKeystroke() {
   });
 }
 
-const PASTEBOARD_HELPER = path.join(__dirname, 'native', 'bin', 'pasteboard-helper');
+const PASTEBOARD_HELPER = appPaths.helperPath('pasteboard-helper');
 
 function runPasteboardHelper(args, input) {
   return new Promise((resolve, reject) => {
@@ -484,7 +489,7 @@ function registerIpcHandlers() {
 }
 
 /** The production page, loaded from disk. */
-const PRODUCTION_INDEX_URL = pathToFileURL(path.join(PROJECT_ROOT, 'dist', 'index.html')).href;
+const PRODUCTION_INDEX_URL = pathToFileURL(appPaths.rendererIndex).href;
 
 /**
  * Only the app's own page may navigate or ask for the microphone.
@@ -735,7 +740,7 @@ function createMenuBarItem() {
     Tray,
     Menu,
     nativeImage,
-    assetsDir: path.join(__dirname, 'assets'),
+    assetsDir: appPaths.assetsDir,
     getState: getTrayState,
     actions: {
       onOpen: showWindow,
@@ -771,7 +776,7 @@ function createWindow() {
     backgroundColor: '#0a0a0a',
     title: 'dotanote',
     webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
+      preload: appPaths.preload,
       contextIsolation: true,
       nodeIntegration: false,
       nodeIntegrationInWorker: false,
@@ -858,7 +863,7 @@ async function ensureDevServer() {
     return;
   }
 
-  const viteBin = path.join(PROJECT_ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+  const viteBin = appPaths.viteBin;
   if (!fs.existsSync(viteBin)) {
     throw new Error('Vite is not installed. Run `pnpm install` first.');
   }
@@ -905,7 +910,7 @@ async function loadRenderer() {
     return;
   }
 
-  await mainWindow.loadFile(path.join(PROJECT_ROOT, 'dist', 'index.html'));
+  await mainWindow.loadFile(appPaths.rendererIndex);
   console.log('RENDERER_READY file=dist/index.html');
 }
 

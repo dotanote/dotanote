@@ -1,0 +1,28 @@
+'use strict';
+
+const path = require('node:path');
+
+/**
+ * Where the app's files live, in the repository and inside a packaged bundle.
+ *
+ * Code and the renderer sit next to the `electron` folder in both cases (inside
+ * app.asar once packaged). Executables are the exception: they cannot run from
+ * an archive, so a packaged app carries them in the bundle's Resources folder.
+ */
+function createAppPaths({ electronDir, isPackaged, resourcesPath }) {
+  const projectRoot = path.resolve(electronDir, '..');
+  const helperDir = isPackaged
+    ? path.join(resourcesPath, 'native', 'bin')
+    : path.join(electronDir, 'native', 'bin');
+
+  return {
+    projectRoot,
+    helperPath: (name) => path.join(helperDir, name),
+    rendererIndex: path.join(projectRoot, 'dist', 'index.html'),
+    assetsDir: path.join(electronDir, 'assets'),
+    preload: path.join(electronDir, 'preload.cjs'),
+    viteBin: path.join(projectRoot, 'node_modules', 'vite', 'bin', 'vite.js'),
+  };
+}
+
+module.exports = { createAppPaths };

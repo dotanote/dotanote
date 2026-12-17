@@ -28,3 +28,6 @@ bench/results/
 
 # Models downloaded by the bench CLI
 models/
+
+# electron-builder output
+release/
