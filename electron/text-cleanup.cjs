@@ -99,6 +99,16 @@ function removeFillerTokens(tokens) {
     if (before >= 0) tokens[before].removed = true;
     if (after >= 0) tokens[after].removed = true;
 
+    // "Hola, eh, ¿qué tal?": the commas around the filler were real pauses
+    // between two clauses, and the second one opens a new question or
+    // exclamation, so one of them stays.
+    if (before >= 0 && after >= 0) {
+      const following = nextSolidIndex(tokens, after);
+      if (following >= 0 && tokens[following].kind === 'mark' && SENTENCE_OPEN.has(tokens[following].text)) {
+        tokens[before].removed = false;
+      }
+    }
+
     // A filler that was a sentence of its own ("Um. Hello.") takes its mark with it.
     const closing = nextSolidIndex(tokens, index);
     const closingToken = closing >= 0 ? tokens[closing] : null;
@@ -116,10 +126,22 @@ function removeFillerTokens(tokens) {
   return tokens;
 }
 
+/**
+ * Words people stumble over when speaking fast. Anything else that repeats
+ * ("had had", "muy muy", "no no no", "bye bye", a name) can be meant.
+ */
+const STUTTER_WORDS = new Set([
+  ...['i', 'a', 'the', 'to', 'and', 'of', 'in', 'it', 'we', 'you', 'my'],
+  ...['yo', 'el', 'la', 'los', 'las', 'un', 'una', 'de', 'que', 'y', 'en', 'me', 'se', 'mi', 'tu', 'su'],
+]);
+
 function collapseStutters(text) {
   return text
     .replace(/\b(\p{L}{1,2})(?:-\1)+-(?=\1)/giu, '')
-    .replace(/(?<![\p{L}\p{N}'’-])([\p{L}]{1,3})(?:[ \t]+\1)+(?![\p{L}\p{N}'’-])/giu, '$1');
+    .replace(
+      /(?<![\p{L}\p{N}'’-])([\p{L}]{1,3})((?:[ \t]+\1)+)(?![\p{L}\p{N}'’-])/giu,
+      (match, word) => (STUTTER_WORDS.has(word.toLowerCase()) ? word : match)
+    );
 }
 
 function tidy(text) {

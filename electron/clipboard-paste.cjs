@@ -1,7 +1,16 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 /** The target app reads the clipboard some time after Cmd+V is sent. */
 const DEFAULT_RESTORE_DELAY_MS = 600;
+
+/** Prefix of every snapshot folder, so a leftover one can be recognized. */
+const SNAPSHOT_PREFIX = 'dotanote-pasteboard-';
+
+/** Far longer than any paste, so a folder this old belongs to a dead process. */
+const STALE_SNAPSHOT_AGE_MS = 5 * 60 * 1000;
 
 const TEXT_FORMAT = 'text/plain';
 const HTML_FORMAT = 'text/html';
@@ -74,6 +83,7 @@ function createElectronPasteboard({ clipboard, nativeImage }) {
     },
 
     dispose() {},
+    disposeAll() {},
   };
 }
 
@@ -85,13 +95,23 @@ function createElectronPasteboard({ clipboard, nativeImage }) {
  * to put the old content back.
  */
 function createNativePasteboard({ run, makeTempDirectory, removeDirectory }) {
+  // The snapshot holds whatever the user had copied, so a folder must not
+  // outlive the app even when it quits in the middle of a paste.
+  const live = new Set();
+
+  function discard(directory) {
+    live.delete(directory);
+    removeDirectory(directory);
+  }
+
   return {
     async snapshot() {
       const directory = makeTempDirectory();
+      live.add(directory);
       try {
         await run(['snapshot', directory]);
       } catch (error) {
-        removeDirectory(directory);
+        discard(directory);
         throw error;
       }
 
@@ -114,9 +134,56 @@ function createNativePasteboard({ run, makeTempDirectory, removeDirectory }) {
     },
 
     dispose(snapshot) {
-      removeDirectory(snapshot.directory);
+      discard(snapshot.directory);
+    },
+
+    disposeAll() {
+      for (const directory of [...live]) {
+        try {
+          discard(directory);
+        } catch {
+          // Quitting must go on; the startup sweep catches what is left.
+        }
+      }
     },
   };
+}
+
+/**
+ * Removes snapshot folders left by an app that crashed or was killed during a
+ * paste. Only directories with our prefix that nobody touched for a while.
+ */
+function sweepStaleSnapshots({
+  root,
+  maxAgeMs = STALE_SNAPSHOT_AGE_MS,
+  now = Date.now(),
+  fileSystem = fs,
+}) {
+  let names;
+  try {
+    names = fileSystem.readdirSync(root);
+  } catch {
+    return [];
+  }
+
+  const removed = [];
+  for (const name of names) {
+    if (!name.startsWith(SNAPSHOT_PREFIX)) continue;
+
+    const target = path.join(root, name);
+    try {
+      const stats = fileSystem.lstatSync(target);
+      if (!stats.isDirectory() || now - stats.mtimeMs < maxAgeMs) continue;
+      if (typeof process.getuid === 'function' && stats.uid !== process.getuid()) continue;
+
+      fileSystem.rmSync(target, { recursive: true, force: true });
+      removed.push(name);
+    } catch {
+      // Whatever cannot be inspected or removed is not ours to worry about.
+    }
+  }
+
+  return removed;
 }
 
 /**
@@ -127,7 +194,24 @@ function createNativePasteboard({ run, makeTempDirectory, removeDirectory }) {
  * unless something else wrote to the clipboard in the meantime. When the
  * keystroke fails the text stays in the clipboard so the user can paste it.
  */
-async function pasteWithoutClobbering(
+function pasteWithoutClobbering(text, deps) {
+  // A second paste inside the restore window would snapshot the first
+  // dictated text as if it were the user's clipboard.
+  const previous = queues.get(deps.pasteboard) ?? Promise.resolve();
+  const result = previous.then(() => pasteOnce(text, deps));
+  queues.set(
+    deps.pasteboard,
+    result.then(
+      () => undefined,
+      () => undefined
+    )
+  );
+  return result;
+}
+
+const queues = new WeakMap();
+
+async function pasteOnce(
   text,
   { pasteboard, sendPaste, wait = delay, restoreDelayMs = DEFAULT_RESTORE_DELAY_MS }
 ) {
@@ -163,7 +247,9 @@ async function pasteWithoutClobbering(
 
 module.exports = {
   DEFAULT_RESTORE_DELAY_MS,
+  SNAPSHOT_PREFIX,
   createElectronPasteboard,
   createNativePasteboard,
   pasteWithoutClobbering,
+  sweepStaleSnapshots,
 };

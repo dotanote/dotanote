@@ -43,6 +43,9 @@ function createFnTapDetector(onTap) {
 /** A press shorter than this is a tap; a longer one is a hold. */
 const TAP_THRESHOLD_MS = 300;
 
+/** Monotonic: a clock change while Fn is held must not turn a hold into a tap. */
+const monotonicNow = () => performance.now();
+
 /**
  * Decides what a Fn press means for dictation.
  *
@@ -57,7 +60,7 @@ const TAP_THRESHOLD_MS = 300;
  */
 function createFnShortcutMachine({
   getMode = () => 'hold',
-  now = Date.now,
+  now = monotonicNow,
   tapThresholdMs = TAP_THRESHOLD_MS,
   onStart = () => undefined,
   onStop = () => undefined,
@@ -124,7 +127,18 @@ function createFnShortcutMachine({
     if (!isRecording) startedByPress = false;
   }
 
-  return { feed, sync, isRecording: () => recording };
+  /**
+   * Forgets a press in progress. The helper that reports the release died, so
+   * waiting for it would swallow the next real press. The recording itself is
+   * left to `sync`, which follows the recorder.
+   */
+  function reset() {
+    down = false;
+    dirty = false;
+    startedByPress = false;
+  }
+
+  return { feed, sync, reset, isRecording: () => recording };
 }
 
 /** One line of the helper's stdout as an event, or null when it is not one. */

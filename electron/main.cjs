@@ -40,8 +40,10 @@ const {
 const { createAppSettingsStore } = require('./app-settings.cjs');
 const {
   createElectronPasteboard,
+  SNAPSHOT_PREFIX,
   createNativePasteboard,
   pasteWithoutClobbering,
+  sweepStaleSnapshots,
 } = require('./clipboard-paste.cjs');
 const { createIdleUnloader } = require('./idle-unload.cjs');
 const { downloadToFile } = require('./model-download.cjs');
@@ -142,7 +144,11 @@ const fnKeyMonitor = createFnKeyMonitor({
   binaryPath: path.join(__dirname, 'native', 'bin', 'fn-key-monitor'),
   exists: fs.existsSync,
   onEvent: (event) => fnShortcutMachine.feed(event),
-  onExit: (reason) => dictationController.handleFnExit(reason),
+  onExit: (reason) => {
+    // A key held when the helper died will never report its release.
+    fnShortcutMachine.reset();
+    dictationController.handleFnExit(reason);
+  },
 });
 
 const dictationController = createDictationController({
@@ -302,7 +308,7 @@ function createPasteboard() {
   if (process.platform === 'darwin' && fs.existsSync(PASTEBOARD_HELPER)) {
     return createNativePasteboard({
       run: runPasteboardHelper,
-      makeTempDirectory: () => fs.mkdtempSync(path.join(os.tmpdir(), 'dotanote-pasteboard-')),
+      makeTempDirectory: () => fs.mkdtempSync(path.join(os.tmpdir(), SNAPSHOT_PREFIX)),
       removeDirectory: (directory) => fs.rmSync(directory, { recursive: true, force: true }),
     });
   }
@@ -872,6 +878,7 @@ function startApp() {
     .whenReady()
     .then(async () => {
       configurePermissions();
+      sweepStaleSnapshots({ root: os.tmpdir() });
       dictationSettings = readDictationSettings(app.getPath('userData'));
       appSettingsStore = createAppSettingsStore({ userDataPath: app.getPath('userData') });
       appSettings = appSettingsStore.get();
@@ -938,6 +945,7 @@ app.on('window-all-closed', () => {
 app.on('activate', showWindow);
 
 app.on('will-quit', () => {
+  pasteboard.disposeAll();
   dictationController.dispose();
   idleUnloader?.dispose();
   tray?.destroy();

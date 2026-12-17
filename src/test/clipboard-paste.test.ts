@@ -1,5 +1,8 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createRequire } from 'node:module';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 
 const require = createRequire(import.meta.url);
 
@@ -13,6 +16,7 @@ interface Pasteboard {
   writeText(text: string): unknown;
   restore(snapshot: Snapshot, marker: unknown): boolean | Promise<boolean>;
   dispose(snapshot: Snapshot): void;
+  disposeAll?(): void;
 }
 
 interface ClipboardModule {
@@ -32,6 +36,8 @@ interface ClipboardModule {
       restoreDelayMs?: number;
     }
   ): Promise<{ restored: boolean }>;
+  SNAPSHOT_PREFIX: string;
+  sweepStaleSnapshots(options: { root: string; maxAgeMs?: number; now?: number }): string[];
 }
 
 const clipboardPaste = require('../../electron/clipboard-paste.cjs') as ClipboardModule;
@@ -327,5 +333,108 @@ describe('the native pasteboard', () => {
 
     const skipped = native({ restore: 'skipped\n' });
     expect(await skipped.pasteboard.restore({ directory: '/tmp/snap-1' }, 42)).toBe(false);
+  });
+});
+
+describe('snapshot folders that outlive a paste', () => {
+  const scratch: string[] = [];
+
+  function scratchRoot() {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dotanote-test-'));
+    scratch.push(root);
+    return root;
+  }
+
+  afterEach(() => {
+    for (const root of scratch.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('removes the folder of a paste that never finished when everything is disposed', async () => {
+    const root = scratchRoot();
+    const pasteboard = clipboardPaste.createNativePasteboard({
+      run: async () => '5',
+      makeTempDirectory: () => fs.mkdtempSync(path.join(root, clipboardPaste.SNAPSHOT_PREFIX)),
+      removeDirectory: (directory) => fs.rmSync(directory, { recursive: true, force: true }),
+    });
+
+    void clipboardPaste.pasteWithoutClobbering('hello', {
+      pasteboard,
+      sendPaste: async () => undefined,
+      wait: () => new Promise<void>(() => undefined),
+    });
+    await vi.waitFor(() => expect(fs.readdirSync(root)).toHaveLength(1));
+
+    pasteboard.disposeAll?.();
+
+    expect(fs.readdirSync(root)).toEqual([]);
+  });
+
+  it('removes only old folders with our prefix on the startup sweep', () => {
+    const root = scratchRoot();
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    const made = (name: string, old: boolean) => {
+      const directory = path.join(root, name);
+      fs.mkdirSync(directory);
+      if (old) fs.utimesSync(directory, hourAgo, hourAgo);
+    };
+    made(`${clipboardPaste.SNAPSHOT_PREFIX}old`, true);
+    made(`${clipboardPaste.SNAPSHOT_PREFIX}fresh`, false);
+    made('someone-elses-old', true);
+    fs.writeFileSync(path.join(root, `${clipboardPaste.SNAPSHOT_PREFIX}file`), 'x');
+    fs.utimesSync(path.join(root, `${clipboardPaste.SNAPSHOT_PREFIX}file`), hourAgo, hourAgo);
+
+    const removed = clipboardPaste.sweepStaleSnapshots({ root, maxAgeMs: 5 * 60 * 1000 });
+
+    expect(removed).toEqual([`${clipboardPaste.SNAPSHOT_PREFIX}old`]);
+    expect(fs.readdirSync(root).sort()).toEqual(
+      [`${clipboardPaste.SNAPSHOT_PREFIX}file`, `${clipboardPaste.SNAPSHOT_PREFIX}fresh`, 'someone-elses-old'].sort()
+    );
+  });
+
+  it('does not touch anything when the root cannot be listed', () => {
+    expect(
+      clipboardPaste.sweepStaleSnapshots({ root: path.join(os.tmpdir(), 'dotanote-missing-root') })
+    ).toEqual([]);
+  });
+});
+
+describe('two pastes close together', () => {
+  it('restores the original clipboard, not the first dictated text', async () => {
+    const clipboard = new FakeClipboard();
+    clipboard.contents.set('text/plain', Buffer.from('original'));
+    const pasteboard = electronPasteboard(clipboard);
+
+    const releases: (() => void)[] = [];
+    const wait = () => new Promise<void>((resolve) => releases.push(resolve));
+    const sendPaste = vi.fn(async () => undefined);
+
+    const first = clipboardPaste.pasteWithoutClobbering('first', { pasteboard, sendPaste, wait });
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    const second = clipboardPaste.pasteWithoutClobbering('second', { pasteboard, sendPaste, wait });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    while (releases.length > 0) releases.shift()?.();
+    await vi.waitFor(() => expect(sendPaste).toHaveBeenCalledTimes(2));
+    while (releases.length > 0) releases.shift()?.();
+    await Promise.all([first, second]);
+
+    expect(clipboard.contents.get('text/plain')?.toString()).toBe('original');
+  });
+
+  it('keeps going after a paste fails', async () => {
+    const { pasteboard } = fakePasteboard();
+    const failing = clipboardPaste.pasteWithoutClobbering('a', {
+      pasteboard,
+      sendPaste: () => Promise.reject(new Error('no accessibility')),
+      wait: async () => undefined,
+    });
+    const next = clipboardPaste.pasteWithoutClobbering('b', {
+      pasteboard,
+      sendPaste: async () => undefined,
+      wait: async () => undefined,
+    });
+
+    await expect(failing).rejects.toThrow('no accessibility');
+    await expect(next).resolves.toEqual({ restored: true });
   });
 });

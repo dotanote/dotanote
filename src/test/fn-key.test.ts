@@ -452,6 +452,7 @@ interface Machine {
   feed(event: string): void;
   sync(recording: boolean): void;
   isRecording(): boolean;
+  reset(): void;
 }
 
 const { createFnShortcutMachine, TAP_THRESHOLD_MS } = fnKey as unknown as {
@@ -603,6 +604,48 @@ describe('the Fn shortcut machine in hold mode', () => {
     machine.feed('ready');
     machine.feed('');
     expect(calls).toEqual([]);
+  });
+});
+
+describe('the Fn shortcut machine when the helper dies', () => {
+  it('forgets a press that was still held, so the next press counts', () => {
+    const { machine, calls, clock } = setup();
+
+    machine.feed('fn-down');
+    machine.reset();
+    machine.sync(false);
+    clock.time += 5000;
+    machine.feed('fn-down');
+
+    expect(calls).toEqual(['start', 'start']);
+  });
+
+  it('ignores the release of a press it forgot', () => {
+    const { machine, calls } = setup();
+
+    machine.feed('fn-down');
+    machine.reset();
+    machine.sync(false);
+    machine.feed('fn-up');
+
+    expect(calls).toEqual(['start']);
+  });
+
+  it('measures the hold with a clock that wall-clock jumps cannot move', () => {
+    const wall = vi.spyOn(Date, 'now');
+    wall.mockReturnValueOnce(0).mockReturnValue(10 * 60 * 1000);
+    const calls: string[] = [];
+    const machine = createFnShortcutMachine({
+      onStart: () => calls.push('start'),
+      onStop: () => calls.push('stop'),
+    });
+
+    machine.feed('fn-down');
+    machine.feed('fn-up');
+    wall.mockRestore();
+
+    expect(calls).toEqual(['start']);
+    expect(machine.isRecording()).toBe(true);
   });
 });
 

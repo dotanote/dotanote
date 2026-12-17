@@ -63,6 +63,28 @@ describe('removing filler words', () => {
     );
   });
 
+  it.each([
+    'He had had enough',
+    'muy muy bien',
+    'bye bye',
+    'no no no',
+    'Ana Ana',
+    'ha ha ha',
+  ])('keeps the repeated words of %j', (input) => {
+    expect(cleanup.removeFillerWords(input)).toBe(input);
+  });
+
+  it('collapses stutters of Spanish function words', () => {
+    expect(cleanup.removeFillerWords('El el perro de de Ana y y yo')).toBe('El perro de Ana y yo');
+    expect(cleanup.removeFillerWords('Voy a a la la casa')).toBe('Voy a la casa');
+  });
+
+  it('keeps one pause mark when a filler sat between two', () => {
+    expect(cleanup.removeFillerWords('Hola, eh, ¿qué tal?')).toBe('Hola, ¿qué tal?');
+    expect(cleanup.removeFillerWords('Bueno, eh, ¡vamos!')).toBe('Bueno, ¡vamos!');
+    expect(cleanup.removeFillerWords('Yo, eh, creo que sí.')).toBe('Yo creo que sí.');
+  });
+
   it('keeps punctuation tidy and the text unchanged when there is nothing to remove', () => {
     expect(cleanup.removeFillerWords('Hola, ¿cómo estás? Bien.')).toBe('Hola, ¿cómo estás? Bien.');
     expect(cleanup.removeFillerWords('First. Eh, second. Third')).toBe('First. Second. Third');
