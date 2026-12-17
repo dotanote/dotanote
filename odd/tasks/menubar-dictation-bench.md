@@ -19,6 +19,9 @@ Builds on `odd/tasks/local-voice-dictation.md` (Electron + sherpa-onnx-node 2.0.
 - **S12** Report: "Al terminar cada fase, actualiza `REPORT.md` con: qué hiciste, qué funciona (con la salida real de un comando de prueba), qué falló, decisiones tomadas y el siguiente paso. Escríbelo en español, corto y directo."
 - **S13** Permissions granted (L3): work inside `dotanote`; read Handy models in `~/.cache/huggingface/hub`, the sherpa-onnx models in `~/Library/Application Support/dotanote/models` and the dotanote code; download missing models from HuggingFace; pip only in a venv inside the project. Not granted: brew installs, cloning Handy, using the user's Handy recordings.
 
+- **S14** Shortcut and cancel (L9): "se pueden mantener las dos teclas fn y esc para cancelar pero que fn toggle sea el default y que esc funcione igual"
+- **S15** Languages (L9): "si hay idiomas que no podemos manejar podemos sacarlos?" Read as: the language choices offered are only those the selected model handles.
+
 ## Decisions
 
 - **D1** Runtime: sherpa-onnx (already in the app) for every model. Whisper Small/Turbo/Medium and Canary 180M Flash use the official sherpa-onnx int8 ONNX exports from HuggingFace (`csukuangfj/*`), pinned by revision and SHA-256. Handy's GGUF files need transcribe.cpp, which would need brew or a clone (not granted): not used.
@@ -37,6 +40,8 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [x] T4 Run the bench on the first 4 models, then extras that fit; REPORT.md Phase 1 | S4, S1, S12 | inline | commit: 44c98ee
 - [x] T5 Menu-bar app: Tray, hold-to-talk on Fn, paste into the active app and restore the clipboard | S8, D4, D5 | worker B | commit: 9b73bf6, c16e6b0, 808d684, bcdc1af (manual macOS check open)
 - [x] T6 Settings: model, language, VAD, filler removal, custom words, unload after 5 min idle, last 5 history entries in the tray | S9, S2 | worker B | commit: 564530a, 0b81752, 808d684, bcdc1af (manual macOS check open)
+- [ ] T8 Fn toggle as the default shortcut mode; Esc cancels a recording (registered only while recording), next to the existing Fn + other key cancel | S14, D5 | worker | commit: —
+- [ ] T9 Language menu and settings list only the languages of the selected model; a stored unsupported language falls back to auto | S15, S2 | worker | commit: —
 - [x] T7 REPORT.md Phase 2, final check | S10, S12 | inline | commit: next commit (REPORT.md Phase 2)
 
 ## Log
@@ -48,3 +53,5 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L5** (evidence, Phase 1): `bin/bench` over the 6 synthetic samples, 7 models (bench-2026-12-17T11-51-02, T11-53-05). Mean RTF: Parakeet Ultra 0.077, Canary 180M 0.113, Parakeet v3 0.113, Nemotron 0.250, Whisper Small 0.470, Whisper Turbo 0.878 (slow), Whisper Medium 1.909 (slow). Exit codes checked by hand: 0, 2 (`--bogus`), 3 (missing file). `pnpm test` 1047 passed.
 - **L6** (evidence, Phase 2): worker B, `pnpm test` 75 files / 1102 passed, type-check 0, lint 0 errors; `desktop:smoke` SMOKE_OK; Fn, paste and tray not exercised (TCC). Native review of 44c98ee..HEAD stopped with `lens_context_budget_exceeded`; the high-risk clipboard commit 9b73bf6 alone waits for the user's consent.
 - **L7** (evidence, verification): gentle-ai-verify passed S8, S9, D5; defects (medium: snapshot left on crash, files 0644; low: stutter collapse of real words, double comma, Fn state after helper exit, overlapping pastes) fixed test-first in bcdc1af. `pnpm test` 75 files / 1118 passed, type-check 0, lint 0 errors; `pnpm desktop:smoke samples/es-01.wav` SMOKE_OK. Native review of 9b73bf6 (worktree in $TMPDIR) waits for the user's consent.
+- **L8** (user, 2026-12-17): "Funcionó muy bien,se integra en otras apps directamente. lo unico a trabajar es hacaer mas sencillo el aceso a las cosas." Launch fix 9fd3c27 (open Electron.app via LaunchServices; TCC killed the app when spawned from the terminal).
+- **L9** (user, 2026-12-17): "se pueden mantener las dos teclas fn y esc para cancelar pero que fn toggle sea el default y que esc funcione igual" — "si hay idiomas que no podemos manejar podemos sacarlos?" Decision: D5 default changes to toggle (hold stays as an option); Esc cancels only while recording; languages are filtered per model instead of removing Catalan, which Whisper handles.
