@@ -20,6 +20,7 @@ function createAppPaths({ electronDir, isPackaged, resourcesPath }) {
     helperPath: (name) => path.join(helperDir, name),
     rendererIndex: path.join(projectRoot, 'dist', 'index.html'),
     assetsDir: path.join(electronDir, 'assets'),
+    appIcon: path.join(electronDir, 'assets', 'icon.png'),
     preload: path.join(electronDir, 'preload.cjs'),
     viteBin: path.join(projectRoot, 'node_modules', 'vite', 'bin', 'vite.js'),
   };

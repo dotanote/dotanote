@@ -12,6 +12,7 @@ files:
   - '!electron/native/**'
   - '!electron/launch.mjs'
   - '!electron/assets/generate-tray-icons.mjs'
+  - '!electron/assets/generate-app-icon.mjs'
   - '!node_modules/**'
   - node_modules/sherpa-onnx-node/**
   - node_modules/sherpa-onnx-darwin-x64/**
@@ -26,6 +27,7 @@ extraResources:
     to: native/bin
 
 mac:
+  icon: electron/assets/icon.icns
   target:
     - target: dir
       arch: x64

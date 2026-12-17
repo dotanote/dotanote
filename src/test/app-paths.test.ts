@@ -6,6 +6,7 @@ interface AppPaths {
   helperPath: (name: string) => string;
   rendererIndex: string;
   assetsDir: string;
+  appIcon: string;
   preload: string;
   viteBin: string;
 }
@@ -37,6 +38,7 @@ describe('app paths', () => {
       expect(paths.projectRoot).toBe('/repo');
       expect(paths.rendererIndex).toBe('/repo/dist/index.html');
       expect(paths.assetsDir).toBe('/repo/electron/assets');
+      expect(paths.appIcon).toBe('/repo/electron/assets/icon.png');
       expect(paths.preload).toBe('/repo/electron/preload.cjs');
       expect(paths.viteBin).toBe('/repo/node_modules/vite/bin/vite.js');
     });

@@ -1017,6 +1017,11 @@ function startApp() {
       await modelService.setLanguage(appSettings.language);
       registerIpcHandlers();
       createMenuBarItem();
+      // A packaged app gets its icon from the bundle; Electron's own bundle has
+      // the default one.
+      if (!app.isPackaged) {
+        app.dock?.setIcon(nativeImage.createFromPath(appPaths.appIcon));
+      }
       if (startHidden) {
         app.dock?.hide();
       }

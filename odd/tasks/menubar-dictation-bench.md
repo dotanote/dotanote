@@ -25,6 +25,9 @@ Builds on `odd/tasks/local-voice-dictation.md` (Electron + sherpa-onnx-node 2.0.
 - **S16** Clear history (L10): "Añade una opcion para eliminar todo el historial"
 - **S17** Package (L10): "luego empaqueta para tener una app ya en el ordenador" — with a stable self-signed signature so macOS permissions survive rebuilds (proposal the user accepted: "ok").
 
+- **S18** App icon (L13): "Antes de esto podemos añadir un icono basados en el logo y en la web actua?"
+- **S19** Recording pill (L14): "el icono de grabando no sale de la app aun como pildora no?" Read as: a floating pill, outside the app window, that shows recording and transcribing (like Handy's overlay).
+
 ## Decisions
 
 - **D1** Runtime: sherpa-onnx (already in the app) for every model. Whisper Small/Turbo/Medium and Canary 180M Flash use the official sherpa-onnx int8 ONNX exports from HuggingFace (`csukuangfj/*`), pinned by revision and SHA-256. Handy's GGUF files need transcribe.cpp, which would need brew or a clone (not granted): not used.
@@ -47,6 +50,8 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [x] T9 Language menu and settings list only the languages of the selected model; a stored unsupported language falls back to auto | S15, S2 | worker | commit: 458bd78
 - [x] T10 Clear all history: tray item and settings button, with a confirmation; clears the tray recent list and the full stored history | S16 | worker | commit: 3b3eb56, b48e749 (review fixes)
 - [x] T11 Package `dotanote.app` (macOS x64): native helpers, sherpa-onnx addon and renderer inside the bundle, stable self-signed signature, `pnpm desktop:package` installs it into ~/Applications | S17 | worker | commit: c5524a0 + build.mjs hardening (next commit)
+- [ ] T12 App icon from the website logo (icns for the bundle, Dock icon in dev) | S18 | worker | commit: —
+- [ ] T13 Floating recording pill: bottom-centre, always on top, never takes focus, shows recording (with Esc hint) and transcribing, hides when idle; setting to turn it off | S19, S14 | worker | commit: —
 - [x] T7 REPORT.md Phase 2, final check | S10, S12 | inline | commit: next commit (REPORT.md Phase 2)
 
 ## Log
@@ -62,3 +67,6 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L9** (user, 2026-12-17): "se pueden mantener las dos teclas fn y esc para cancelar pero que fn toggle sea el default y que esc funcione igual" — "si hay idiomas que no podemos manejar podemos sacarlos?" Decision: D5 default changes to toggle (hold stays as an option); Esc cancels only while recording; languages are filtered per model instead of removing Catalan, which Whisper handles.
 - **L10** (user, 2026-12-17): "si empaquetamos es facil corregir cosas despues?" (answered: rebuild with one command; sign with a local self-signed certificate so permissions persist) — "ok haz los arreglos. Añade una opcion para eliminar todo el historial y luego empaqueta para tener una app ya en el ordenador".
 - **L11** (evidence): T8-T9 458bd78 (1145 tests). T10 3b3eb56: native review approved (advisories R3-001 hidden-window dialog parent, R3-002 echo), verifier PASS on data safety; fixes b48e749 (1189 tests). T11 c5524a0: dotanote.app signed with "dotanote Local Signing" (designated requirement pins the certificate leaf), packaged smoke SMOKE_OK with the installed model; verifier PASS with install-step advisories (atomic replace, wait for quit, fail without helpers) applied in build.mjs. The user declined the native review of c5524a0.
+- **L12** (user, 2026-12-17): "puedes hacer push a main?" — chose "Unir main, resolver y abrir un PR"; merge dd571ea; review disabled for this clone by the user; PR #17. Then: "HAzlo tu merge y luego actualiza la app".
+- **L13** (user): "Antes de esto podemos añadir un icono basados en el logo y en la web actua?" Logo: dotanote-website/site/favicon.svg (#fdfdfc tile, #7c3aed dot).
+- **L14** (user): "hay algo que vi que no funciona aun. el icono de grabando no sale de la app aun como pildora no?" Order chosen: icon, pill, then merge PR #17 and reinstall.
