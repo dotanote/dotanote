@@ -64,6 +64,8 @@ const { createIdleUnloader } = require('./idle-unload.cjs');
 const { downloadToFile } = require('./model-download.cjs');
 const { defaultHashFile } = require('./model-files.cjs');
 const { createModelService } = require('./model-service.cjs');
+const { createLoginItem } = require('./login-item.cjs');
+const { createSoundCues, createSoundPlayer, materializeSound } = require('./sound.cjs');
 const { buildTrayState, createTray } = require('./tray.cjs');
 const {
   createClearConfirm,
@@ -236,6 +238,12 @@ const LANGUAGE_FALLBACK_NOTE = 'The selected model detects the language itself.'
 
 const recentHistory = createRecentHistory();
 
+const loginItem = createLoginItem({
+  app,
+  platform: process.platform,
+  isPackaged: app.isPackaged,
+});
+
 const historyControl = createHistoryControl({
   recent: recentHistory,
   confirm: createClearConfirm({
@@ -262,18 +270,47 @@ function toggleDictation() {
   sendToWindow(CHANNELS.dictationToggle);
 }
 
+const soundCues = createSoundCues({
+  player: createSoundPlayer({
+    execFile,
+    platform: process.platform,
+    soundsDir: path.join(__dirname, 'assets'),
+    isEnabled: () => appSettings?.soundFeedback === true,
+    resolvePlayable: (file) => materializeSound(file, path.join(app.getPath('userData'), 'sounds')),
+  }),
+});
+
+/** Discards the recording; the stop sound is skipped because nothing will be transcribed. */
+function cancelRecording() {
+  soundCues.markCancel();
+  sendToWindow(CHANNELS.dictationCancel);
+}
+
+/**
+ * The menu bar Cancel: a recording is discarded like with Esc, and a
+ * transcription already running has its text dropped so nothing is pasted.
+ */
+function cancelDictation() {
+  if (dictationState === 'transcribing') {
+    transcriptionPipeline.cancel();
+    return;
+  }
+
+  cancelRecording();
+}
+
 /** Esc is only taken from other apps while a recording can be cancelled. */
 const escapeCancel = createEscapeCancel({
   globalShortcut,
-  onCancel: () => sendToWindow(CHANNELS.dictationCancel),
+  onCancel: cancelRecording,
 });
 
-/** What a Fn press means: plain toggle, or hold to talk with a short tap to latch. */
+/** What a Fn press means: auto, strict hold or plain toggle. */
 const fnShortcutMachine = createFnShortcutMachine({
-  getMode: () => dictationSettings?.shortcutMode ?? 'toggle',
+  getMode: () => dictationSettings?.shortcutMode ?? 'auto',
   onStart: () => sendToWindow(CHANNELS.dictationStart),
   onStop: () => sendToWindow(CHANNELS.dictationStop),
-  onCancel: () => sendToWindow(CHANNELS.dictationCancel),
+  onCancel: cancelRecording,
 });
 
 const fnKeyMonitor = createFnKeyMonitor({
@@ -795,6 +832,10 @@ async function applyAppSettings(patch, { fellBack = false } = {}) {
   if (appSettings.showRecordingPill !== previous.showRecordingPill) {
     syncRecordingPill();
   }
+  if (appSettings.openAtLogin !== previous.openAtLogin) {
+    const applied = loginItem.apply(appSettings.openAtLogin);
+    if (!applied.applied) warning = warning ?? applied.note;
+  }
   if (appSettings.pillPosition !== previous.pillPosition) {
     recordingPill.reposition();
   }
@@ -880,6 +921,7 @@ function registerAppSettingsHandlers() {
     }
 
     dictationState = state;
+    soundCues.onState(state);
     fnShortcutMachine.sync(state === 'recording');
     // Closes first, so the chooser lets go of Escape before a recording takes it.
     pillChooser.syncDictation(state);
@@ -940,6 +982,7 @@ function createMenuBarItem() {
       onSelectLanguage: (language) => void applyAppSettings({ language }),
       onToggle: (key, value) => void applyAppSettings({ [key]: value }),
       onCopyRecent: (text) => clipboard.writeText(text),
+      onCancel: cancelDictation,
       onClearHistory: () => void historyControl.confirmAndClear(),
       onMovePill: openPillChooser,
       onQuit: () => app.quit(),
@@ -1140,6 +1183,11 @@ function startApp() {
       dictationSettings = readDictationSettings(app.getPath('userData'));
       appSettingsStore = createAppSettingsStore({ userDataPath: app.getPath('userData') });
       appSettings = appSettingsStore.get();
+      // The user can change the login item in System Settings behind our back.
+      const openAtLogin = loginItem.effective(appSettings.openAtLogin);
+      if (openAtLogin !== appSettings.openAtLogin) {
+        appSettings = appSettingsStore.update({ openAtLogin }).settings;
+      }
       idleUnloader = createIdleUnloader({
         enabled: appSettings.unloadAfterIdle,
         onUnload: () => {

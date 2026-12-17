@@ -18,9 +18,30 @@ const DEFAULT_APP_SETTINGS = Object.freeze({
   unloadAfterIdle: true,
   showRecordingPill: true,
   pillPosition: DEFAULT_PILL_POSITION,
+  openAtLogin: false,
+  soundFeedback: false,
 });
 
-const BOOLEAN_FIELDS = ['vad', 'removeFillers', 'unloadAfterIdle', 'showRecordingPill'];
+const BOOLEAN_FIELDS = [
+  'vad',
+  'removeFillers',
+  'unloadAfterIdle',
+  'showRecordingPill',
+  'openAtLogin',
+  'soundFeedback',
+];
+
+const STORED_FIELDS = [
+  'language',
+  'vad',
+  'removeFillers',
+  'customWords',
+  'unloadAfterIdle',
+  'showRecordingPill',
+  'pillPosition',
+  'openAtLogin',
+  'soundFeedback',
+];
 
 function resolveSettingsPath(userDataPath) {
   return path.join(userDataPath, ...SETTINGS_FILE_PATH);
@@ -104,17 +125,13 @@ function readAppSettings(userDataPath) {
 
 function writeAppSettings(userDataPath, settings) {
   const filePath = resolveSettingsPath(userDataPath);
-  const { language, vad, removeFillers, customWords, unloadAfterIdle, showRecordingPill, pillPosition } =
-    settings;
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(
-    filePath,
-    `${JSON.stringify(
-      { language, vad, removeFillers, customWords, unloadAfterIdle, showRecordingPill, pillPosition },
-      null,
-      2
-    )}\n`
-  );
+  // Only the known fields reach the file, whatever else the object carries.
+  const stored = {};
+  for (const field of STORED_FIELDS) {
+    stored[field] = settings[field];
+  }
+  fs.writeFileSync(filePath, `${JSON.stringify(stored, null, 2)}\n`);
 
   return filePath;
 }

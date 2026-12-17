@@ -202,6 +202,22 @@ export function DesktopPreferences() {
         onChange={(value) => void update({ showRecordingPill: value })}
       />
 
+      <ToggleRow
+        label="Open at login"
+        help="Starts dotanote hidden in the menu bar when you log in. Only works in the installed app."
+        checked={settings.openAtLogin}
+        disabled={false}
+        onChange={(value) => void update({ openAtLogin: value })}
+      />
+
+      <ToggleRow
+        label="Sound feedback"
+        help="A short blip when recording starts and stops. Cancelling is silent."
+        checked={settings.soundFeedback}
+        disabled={false}
+        onChange={(value) => void update({ soundFeedback: value })}
+      />
+
       <div className="space-y-2">
         <div className="flex items-center justify-between p-3 bg-white/5 rounded-lg">
           <label htmlFor="pill-position" className="text-sm text-white">

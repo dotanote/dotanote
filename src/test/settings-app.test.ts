@@ -14,6 +14,8 @@ interface AppSettings {
   unloadAfterIdle: boolean;
   showRecordingPill: boolean;
   pillPosition: string;
+  openAtLogin: boolean;
+  soundFeedback: boolean;
 }
 
 interface Store {
@@ -72,6 +74,8 @@ describe('the app settings defaults', () => {
       unloadAfterIdle: true,
       showRecordingPill: true,
       pillPosition: 'bottom-center',
+      openAtLogin: false,
+      soundFeedback: false,
     });
   });
 
@@ -97,6 +101,8 @@ describe('the app settings file', () => {
       unloadAfterIdle: false,
       showRecordingPill: false,
       pillPosition: 'top-right',
+      openAtLogin: true,
+      soundFeedback: true,
     };
 
     const file = settings.writeAppSettings(directory, chosen);
@@ -117,9 +123,11 @@ describe('the app settings file', () => {
       [
         'customWords',
         'language',
+        'openAtLogin',
         'pillPosition',
         'removeFillers',
         'showRecordingPill',
+        'soundFeedback',
         'unloadAfterIdle',
         'vad',
       ].sort()
@@ -163,6 +171,8 @@ describe('the app settings file', () => {
       unloadAfterIdle: false,
       showRecordingPill: true,
       pillPosition: 'bottom-center',
+      openAtLogin: false,
+      soundFeedback: false,
     });
   });
 
@@ -293,23 +303,32 @@ describe('the app settings store', () => {
 });
 
 describe('the shortcut mode setting', () => {
-  it('defaults to toggle and remembers hold', () => {
+  it('defaults to auto when no mode was saved', () => {
     const directory = tempDirectory();
-    expect(dictation.readDictationSettings(directory, 'darwin').shortcutMode).toBe('toggle');
+    expect(dictation.readDictationSettings(directory, 'darwin').shortcutMode).toBe('auto');
 
+    const file = join(directory, 'settings', 'dictation.json');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ accelerator: 'Fn', pasteIntoFocusedApp: true }));
+
+    expect(dictation.readDictationSettings(directory, 'darwin').shortcutMode).toBe('auto');
+  });
+
+  it.each(['auto', 'hold', 'toggle'])('keeps a stored %s mode as the user chose it', (mode) => {
+    const directory = tempDirectory();
     dictation.writeDictationSettings(directory, {
       accelerator: 'Fn',
       pasteIntoFocusedApp: true,
-      shortcutMode: 'hold',
+      shortcutMode: mode,
     });
 
     expect(dictation.readDictationSettings(directory, 'darwin')).toMatchObject({
       accelerator: 'Fn',
-      shortcutMode: 'hold',
+      shortcutMode: mode,
     });
   });
 
-  it('falls back to toggle for an unknown stored mode and keeps the other fields', () => {
+  it('falls back to auto for an unknown stored mode and keeps the other fields', () => {
     const directory = tempDirectory();
     const file = join(directory, 'settings', 'dictation.json');
     mkdirSync(dirname(file), { recursive: true });
@@ -318,17 +337,82 @@ describe('the shortcut mode setting', () => {
     expect(dictation.readDictationSettings(directory, 'darwin')).toEqual({
       accelerator: 'Fn',
       pasteIntoFocusedApp: false,
-      shortcutMode: 'toggle',
+      shortcutMode: 'auto',
     });
   });
 
-  it('accepts hold and toggle in a patch and rejects anything else', () => {
-    expect(dictation.parseSettingsPatch({ shortcutMode: 'toggle' })).toEqual({
+  it.each(['auto', 'hold', 'toggle'])('accepts %s in a patch', (mode) => {
+    expect(dictation.parseSettingsPatch({ shortcutMode: mode })).toEqual({
       ok: true,
-      patch: { shortcutMode: 'toggle' },
+      patch: { shortcutMode: mode },
     });
+  });
+
+  it('rejects any other mode and says which are allowed', () => {
     const bad = dictation.parseSettingsPatch({ shortcutMode: 'press' });
     expect(bad.ok).toBe(false);
-    expect(bad.error).toMatch(/hold or toggle/);
+    expect(bad.error).toMatch(/auto, hold or toggle/);
+  });
+});
+
+describe('the open at login and sound settings', () => {
+  it('are off by default', () => {
+    const stored = settings.readAppSettings(tempDirectory());
+    expect(stored.openAtLogin).toBe(false);
+    expect(stored.soundFeedback).toBe(false);
+  });
+
+  it('remember what was chosen and are written with the other fields', () => {
+    const directory = tempDirectory();
+    settings.writeAppSettings(directory, {
+      ...settings.DEFAULT_APP_SETTINGS,
+      openAtLogin: true,
+      soundFeedback: true,
+    });
+
+    expect(settings.readAppSettings(directory)).toMatchObject({
+      openAtLogin: true,
+      soundFeedback: true,
+    });
+    const stored = JSON.parse(readFileSync(settings.resolveSettingsPath(directory), 'utf8')) as object;
+    expect(Object.keys(stored)).toEqual(expect.arrayContaining(['openAtLogin', 'soundFeedback']));
+  });
+
+  it('fall back to false for a stored value of the wrong type', () => {
+    const directory = tempDirectory();
+    const file = settings.resolveSettingsPath(directory);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ openAtLogin: 'yes', soundFeedback: 1, vad: false }));
+
+    expect(settings.readAppSettings(directory)).toMatchObject({
+      openAtLogin: false,
+      soundFeedback: false,
+      vad: false,
+    });
+  });
+
+  it('are accepted in a patch when they are booleans', () => {
+    expect(settings.parseAppSettingsPatch({ openAtLogin: true, soundFeedback: false })).toEqual({
+      ok: true,
+      patch: { openAtLogin: true, soundFeedback: false },
+    });
+  });
+
+  it.each([
+    [{ openAtLogin: 'yes' }, /openAtLogin setting must be true or false/],
+    [{ soundFeedback: 1 }, /soundFeedback setting must be true or false/],
+  ])('reject %j', (patch, message) => {
+    const result = settings.parseAppSettingsPatch(patch);
+    expect(result.ok).toBe(false);
+    expect((result as { error: string }).error).toMatch(message);
+  });
+
+  it('leave the stored settings untouched when the patch is rejected', () => {
+    const store = settings.createAppSettingsStore({ userDataPath: tempDirectory() });
+
+    const result = store.update({ openAtLogin: 'yes' });
+
+    expect(result.ok).toBe(false);
+    expect(store.get().openAtLogin).toBe(false);
   });
 });

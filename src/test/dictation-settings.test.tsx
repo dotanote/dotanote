@@ -42,7 +42,7 @@ const PROPS = {
 const DEFAULT_SETTINGS: DictationSettingsState = {
   accelerator: 'CommandOrControl+Shift+Space',
   pasteIntoFocusedApp: true,
-  shortcutMode: 'toggle',
+  shortcutMode: 'auto',
   shortcutActive: true,
 };
 
@@ -214,7 +214,7 @@ describe('the Fn key shortcut', () => {
     expect(screen.queryByRole('button', { name: 'Use Fn key' })).not.toBeInTheDocument();
   });
 
-  it('explains hold to talk when Fn is in hold mode', async () => {
+  it('explains the strict hold when Fn is in hold mode', async () => {
     setPlatform('MacIntel');
     installBridge({
       getDictationSettings: vi
@@ -224,21 +224,22 @@ describe('the Fn key shortcut', () => {
     render(<SettingsWindow {...PROPS} />);
 
     expect(await screen.findByRole('button', { name: /^Fn$/ })).toBeInTheDocument();
-    expect(screen.getByText(/Hold Fn while you talk and release it to transcribe and paste/)).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Hold to talk' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('radio', { name: 'Press to toggle' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(/Hold Fn while you talk.*A quick tap is ignored/)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Hold' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: 'Toggle' })).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('shows toggle as the Fn behavior by default and still offers hold', async () => {
+  it('shows Auto as the Fn behavior by default and offers Hold and Toggle', async () => {
     setPlatform('MacIntel');
     installBridge({ getDictationSettings: vi.fn().mockResolvedValue(FN_SETTINGS) });
     render(<SettingsWindow {...PROPS} />);
 
-    expect(await screen.findByRole('radio', { name: 'Press to toggle' })).toHaveAttribute(
-      'aria-checked',
-      'true'
-    );
-    expect(screen.getByRole('radio', { name: 'Hold to talk' })).toHaveAttribute('aria-checked', 'false');
+    expect(
+      await screen.findByRole('radio', { name: 'Auto (hold to record or tap to toggle)' })
+    ).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: 'Hold' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('radio', { name: 'Toggle' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(/A quick tap starts dictating, and another tap stops/)).toBeInTheDocument();
     expect(screen.getByText(/Esc cancels/)).toBeInTheDocument();
   });
 
@@ -251,12 +252,12 @@ describe('the Fn key shortcut', () => {
     });
     render(<SettingsWindow {...PROPS} />);
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'Hold to talk' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Hold' }));
 
     await waitFor(() => {
       expect(stubs.updateDictationSettings).toHaveBeenCalledWith({ shortcutMode: 'hold' });
     });
-    expect(await screen.findByRole('radio', { name: 'Hold to talk' })).toHaveAttribute(
+    expect(await screen.findByRole('radio', { name: 'Hold' })).toHaveAttribute(
       'aria-checked',
       'true'
     );
@@ -267,7 +268,7 @@ describe('the Fn key shortcut', () => {
     render(<SettingsWindow {...PROPS} />);
 
     await screen.findByRole('button', { name: /Cmd \+ Shift \+ Space/ });
-    expect(screen.queryByRole('radio', { name: 'Hold to talk' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Hold' })).not.toBeInTheDocument();
   });
 
   it('shows the Fn key and how to use it when it is the shortcut', async () => {

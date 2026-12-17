@@ -19,7 +19,7 @@ Onboarding steps welcome → permissions → model → demo → try → done, pr
 
 Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
-- [ ] T1 Extras: shortcut behavior Auto (hold or tap) as default with Hold and Toggle as options; tray "Copy Last Transcript" and "Cancel" while recording/transcribing; "Open at login" setting (macOS login item); optional start/stop sounds (off by default) | S5 | worker | commit: —
+- [x] T1 Extras: shortcut behavior Auto (hold or tap) as default with Hold and Toggle as options; tray "Copy Last Transcript" and "Cancel" while recording/transcribing; "Open at login" setting (macOS login item); optional start/stop sounds (off by default) | S5 | worker | commit: next commit (manual check on the packaged app open)
 - [ ] T2 New desktop window: five sections in the dotanote design, recording capture kept working, Experimental reveals Magic Format and API keys | S2, S3 | worker | commit: —
 - [ ] T3 First-run assistant | S4 | worker | commit: —
 - [ ] T4 Package, smoke, push, PR and merge; update REPORT.md | S1 | inline | commit: —
@@ -28,3 +28,4 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
 - **L1** (user, 2026-12-17): "verifica como funciona handy, puedes ir al repo o descargar. Me gustaría qu sea asi de sencilo". Explorer read the Handy repo (MIT) read-only.
 - **L2** (user answers): window "Nueva y simple, estilo Handy"; Magic Format/API keys "Esconderlos en Avanzado → Experimental"; onboarding "Sí, completo"; extras: Auto shortcut, tray Copy last + Cancel, open at login + sounds. Order: T1 → T2 → T3 (all touch electron/main.cjs and the renderer).
+- **L3** (user): "en que va?" (status answered). T1 evidence: auto (old hold behaviour) default, strict hold ignores taps, toggle on release; tray Copy Last Transcript + Cancel (busy only, drops in-flight text); openAtLogin (packaged only) and soundFeedback (afplay, sounds copied out of asar to userData). 1527 tests, type-check 0, lint 0 errors / 91 warnings, SMOKE_OK. Open: the old renderer shows a "no speech" toast after a cancel while transcribing; the new window (T2) must read `cancelled`.

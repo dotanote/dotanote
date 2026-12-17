@@ -4,11 +4,25 @@ import { Edit2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { acceleratorFromKeyEvent, formatAccelerator } from '../lib/accelerator';
 import { getDesktopBridge } from '../services/engines/desktopBridge';
-import { DesktopPermissions, DictationSettingsState } from '../types';
+import { DesktopPermissions, DictationSettingsState, ShortcutMode } from '../types';
 
 type PermissionKind = 'microphone' | 'accessibility';
 
 const FN_ACCELERATOR = 'Fn';
+
+const SHORTCUT_MODES: ShortcutMode[] = ['auto', 'hold', 'toggle'];
+
+const MODE_LABELS: Record<ShortcutMode, string> = {
+  auto: 'Auto (hold to record or tap to toggle)',
+  hold: 'Hold',
+  toggle: 'Toggle',
+};
+
+const FN_HELP: Record<ShortcutMode, string> = {
+  auto: 'Hold Fn while you talk and release it to transcribe and paste. A quick tap starts dictating, and another tap stops.',
+  hold: 'Hold Fn while you talk and release it to transcribe and paste. A quick tap is ignored.',
+  toggle: 'Press Fn once to start dictating and once more to stop.',
+};
 
 /** Fn is reported by a macOS-only helper, so the choice is only offered there. */
 function isMac(): boolean {
@@ -75,7 +89,7 @@ export function DictationSettings() {
     async (patch: {
       accelerator?: string;
       pasteIntoFocusedApp?: boolean;
-      shortcutMode?: 'hold' | 'toggle';
+      shortcutMode?: ShortcutMode;
     }) => {
       const bridge = getDesktopBridge();
       if (typeof bridge?.updateDictationSettings !== 'function') return;
@@ -128,7 +142,7 @@ export function DictationSettings() {
 
   const pasteEnabled = settings?.pasteIntoFocusedApp ?? true;
   const usesFn = settings?.accelerator === FN_ACCELERATOR;
-  const shortcutMode = settings?.shortcutMode ?? 'toggle';
+  const shortcutMode = settings?.shortcutMode ?? 'auto';
 
   return (
     <div className="space-y-6 max-w-xl mb-8">
@@ -167,9 +181,7 @@ export function DictationSettings() {
         )}
         <p className="text-xs text-white/50 px-1">
           {usesFn
-            ? shortcutMode === 'hold'
-              ? 'Hold Fn while you talk and release it to transcribe and paste. A quick tap starts dictating, and another tap stops. Esc cancels a recording. If macOS also reacts to Fn, set System Settings > Keyboard > "Press fn key to" to "Do Nothing".'
-              : 'Press Fn once to start dictating and once more to stop. Esc cancels a recording. If macOS also reacts to Fn, set System Settings > Keyboard > "Press fn key to" to "Do Nothing".'
+            ? `${FN_HELP[shortcutMode]} Esc cancels a recording. If macOS also reacts to Fn, set System Settings > Keyboard > "Press fn key to" to "Do Nothing".`
             : 'Works in any app. Press it to start dictating and again to stop. Esc cancels a recording.'}
         </p>
         {settings && !settings.shortcutActive && (
@@ -191,7 +203,7 @@ export function DictationSettings() {
           <div className="flex items-center justify-between p-3 bg-white/5 rounded-lg">
             <span className="text-sm text-white">Fn behavior</span>
             <div role="radiogroup" aria-label="Fn behavior" className="flex gap-2">
-              {(['hold', 'toggle'] as const).map((mode) => (
+              {SHORTCUT_MODES.map((mode) => (
                 <button
                   key={mode}
                   role="radio"
@@ -204,7 +216,7 @@ export function DictationSettings() {
                       : 'bg-white/10 text-white hover:bg-white/20'
                   )}
                 >
-                  {mode === 'hold' ? 'Hold to talk' : 'Press to toggle'}
+                  {MODE_LABELS[mode]}
                 </button>
               ))}
             </div>

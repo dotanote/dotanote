@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 interface DictationSettings {
   accelerator: string;
   pasteIntoFocusedApp: boolean;
-  shortcutMode: 'hold' | 'toggle';
+  shortcutMode: 'auto' | 'hold' | 'toggle';
 }
 
 interface ShortcutResult {
@@ -103,7 +103,7 @@ function writeRawSettings(scratch: string, raw: string): void {
 const DEFAULTS: DictationSettings = {
   accelerator: 'CommandOrControl+Shift+Space',
   pasteIntoFocusedApp: true,
-  shortcutMode: 'toggle',
+  shortcutMode: 'auto',
 };
 
 describe('dictation settings', () => {
@@ -122,7 +122,7 @@ describe('dictation settings', () => {
     expect(dictation.defaultSettings('darwin')).toEqual({
       accelerator: 'Fn',
       pasteIntoFocusedApp: true,
-      shortcutMode: 'toggle',
+      shortcutMode: 'auto',
     });
     expect(dictation.defaultSettings('win32')).toEqual(DEFAULTS);
   });
@@ -132,7 +132,7 @@ describe('dictation settings', () => {
       expect(dictation.readDictationSettings(scratch, 'darwin')).toEqual({
         accelerator: 'Fn',
         pasteIntoFocusedApp: true,
-        shortcutMode: 'toggle',
+        shortcutMode: 'auto',
       });
     });
   });
@@ -217,7 +217,7 @@ describe('dictation settings', () => {
       expect(dictation.readDictationSettings(scratch, 'linux')).toEqual({
         accelerator: DEFAULTS.accelerator,
         pasteIntoFocusedApp: false,
-        shortcutMode: 'toggle',
+        shortcutMode: 'auto',
       });
     });
   });
@@ -232,7 +232,7 @@ describe('dictation settings', () => {
       expect(dictation.readDictationSettings(scratch, 'linux')).toEqual({
         accelerator: 'Alt+F5',
         pasteIntoFocusedApp: true,
-        shortcutMode: 'toggle',
+        shortcutMode: 'auto',
       });
     });
   });

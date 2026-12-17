@@ -28,7 +28,7 @@ _Screenshots use sample data._
 | ------------------------------------------------------- | -------------------------------------------- |
 | Web app with cloud transcription                        | Works                                        |
 | Desktop app on macOS Intel with on-device transcription | Works; `pnpm desktop:package` installs the app |
-| Menu bar app, tap-to-toggle Fn, paste without touching the clipboard, dictation settings | Built; manual macOS check pending |
+| Menu bar app, Fn shortcut (auto, hold or toggle), paste without touching the clipboard, dictation settings | Built; manual macOS check pending |
 | Windows, Apple Silicon, on-device engine on the web     | Planned                                      |
 
 Known issue: the first desktop start takes a few minutes, mostly to unpack the model (about 1–2 minutes after the download).
@@ -90,20 +90,27 @@ Built-in format instructions are in English, including **Key Points** (formerly 
 
 dotanote lives in the macOS menu bar. The icon shows what it is doing (ready, recording, transcribing, loading the model). Closing the window keeps the app running and hides its Dock icon; open it again from the menu bar item (**Open dotanote**). Quit from the same menu or with `Cmd + Q`. Start it without the window with `pnpm desktop -- --hidden`.
 
-**Tap to toggle (default):**
+**Auto (default):** hold **Fn** longer than 300 ms to record while it is held and stop on release, or tap it quickly to latch the recording and tap again to stop.
 
 1. Put the cursor where you want the text (TextEdit, a browser form, Slack).
-2. Tap **Fn** to start dictating, speak, tap **Fn** again to stop.
+2. Hold **Fn**, speak, release. Or tap **Fn**, speak, tap **Fn** again.
 3. The text is transcribed on your Mac, saved to the history and pasted at the cursor. Your clipboard is put back as it was.
 
 Press **Esc** while recording to cancel: the audio is discarded and nothing is pasted. Esc is only taken from other apps while a recording is in progress.
 
-**Hold to talk (optional):** in **Settings > Shortcuts**, "Hold to talk" records while **Fn** is held and stops on release. A quick tap (under 300 ms) latches the recording and another tap stops it.
+**Shortcut behavior** (**Settings > Shortcuts**, Fn only). A mode that was saved before keeps working as chosen; only a missing value becomes Auto.
+
+| Mode                                  | Hold Fn longer than 300 ms         | Tap Fn (under 300 ms)                                     |
+| ------------------------------------- | ---------------------------------- | --------------------------------------------------------- |
+| Auto (hold to record or tap to toggle) | Records while held, stops on release | Starts a recording; the next tap stops it                |
+| Hold                                  | Records while held, stops on release | Ignored: the recording it started is discarded            |
+| Toggle                                | Starts a recording on release; the next press stops it, however long | Starts a recording; the next tap stops it |
 
 | Situation                                   | What happens                                                                              |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Fn used with another key (Fn+F1, Fn+Delete) | Ignored; in hold mode the recording it started is discarded                               |
+| Fn used with another key (Fn+F1, Fn+Delete) | Ignored; in Auto and Hold mode the recording it started is discarded                               |
 | Esc while recording                         | Recording discarded, nothing pasted                                                       |
+| Cancel in the menu bar menu                 | While recording: like Esc. While transcribing: the text is dropped and nothing is pasted |
 | dotanote itself is focused                  | Saved and copied, not pasted                                                              |
 | Accessibility not allowed                   | Fn falls back to `Cmd + Shift + Space` (toggle only); the text is copied, not pasted      |
 | "Paste into the focused app" turned off     | Saved and copied only                                                                     |
@@ -112,7 +119,7 @@ Press **Esc** while recording to cancel: the audio is discarded and nothing is p
 
 **Clipboard:** to paste, dotanote saves every item and format of the clipboard, writes the text, sends `Cmd + V`, waits about 0.6 s and restores the saved content only if the clipboard still holds the dictated text. If it cannot paste (no Accessibility, paste turned off), the text stays in the clipboard instead. The native `pasteboard-helper` keeps every format (files, images, rich text); without it, only text, HTML, RTF and an image come back.
 
-**Menu bar menu:** status line, Open dotanote, Model, Language, voice detection, remove filler words, unload after 5 minutes, show recording pill, Move recording pill…, the last 5 transcriptions (click one to copy it) and Quit.
+**Menu bar menu:** status line, Cancel (only while recording or transcribing), Copy Last Transcript (disabled until there is one), Open dotanote, Model, Language, voice detection, remove filler words, unload after 5 minutes, show recording pill, Move recording pill…, the last 5 transcriptions (click one to copy it) and Quit.
 
 **Settings** (menu bar or **Settings > Local Model**; they are saved on your Mac):
 
@@ -126,6 +133,8 @@ Press **Esc** while recording to cancel: the audio is discarded and nothing is p
 | Unload after 5 min idle  | On by default. Frees the model from memory; the next dictation shows "Loading model" and reloads it.                                                                        |
 | Show recording pill      | On by default. A small floating pill (bottom centre by default) shows Recording (with the time and an Esc hint) and Transcribing while you work in another app. It never takes focus. Also in the menu bar menu. |
 | Pill position            | Bottom, top, left, centre or right (six places). Hold the pill for half a second, use Move… here or "Move recording pill…" in the menu bar menu: sample pills appear at every position, click one to move the pill there (click anywhere else or press Esc to cancel). |
+| Open at login            | Off by default. Starts dotanote hidden in the menu bar when you log in. Works in the installed app only (the repository build would register Electron itself, so it is skipped with a note); the switch follows the real state in System Settings > General > Login Items. |
+| Sound feedback           | Off by default. A short soft blip when recording starts and when it stops (nothing on cancel). Played with `afplay` without taking focus. The two files are generated by `node electron/assets/generate-sounds.mjs`. |
 | History                  | The full history stays in the window; the menu bar keeps the last 5 transcriptions in memory only. Audio is never stored.                                                    |
 | Clear all history        | Menu bar > **Clear all history…** or Settings > General > **Clear all history**. Asks first, then deletes every transcription (pinned ones too) from the window and the menu bar. It cannot be undone; settings, custom words, models and the clipboard stay as they are. |
 

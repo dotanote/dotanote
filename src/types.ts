@@ -108,14 +108,19 @@ export interface DesktopNotice {
   description: string;
 }
 
+export type ShortcutMode = 'auto' | 'hold' | 'toggle';
+
 /** The settings of the global dictation shortcut, as the main process holds them. */
 export interface DictationSettingsState {
   /** Electron accelerator, for example `CommandOrControl+Shift+Space`. */
   accelerator: string;
   /** Paste the transcript into the focused app after copying it. */
   pasteIntoFocusedApp: boolean;
-  /** `hold`: record while Fn is held. `toggle`: press once to start, once to stop. */
-  shortcutMode: 'hold' | 'toggle';
+  /**
+   * `auto`: record while Fn is held, a tap latches. `hold`: only while held.
+   * `toggle`: press once to start, once to stop.
+   */
+  shortcutMode: ShortcutMode;
   /** The accelerator is registered right now. */
   shortcutActive: boolean;
 }
@@ -147,6 +152,10 @@ export interface AppSettingsState {
   /** A floating pill shows recording and transcribing while another app is in front. */
   showRecordingPill: boolean;
   pillPosition: PillPosition;
+  /** Start dotanote hidden when the user logs in (installed macOS app only). */
+  openAtLogin: boolean;
+  /** A short blip when recording starts and stops. */
+  soundFeedback: boolean;
   /** The voice detection model is installed. */
   vadAvailable: boolean;
   /** Why voice detection is not working, shown under its toggle. */
@@ -165,6 +174,8 @@ export type AppSettingsPatch = Partial<
     | 'unloadAfterIdle'
     | 'showRecordingPill'
     | 'pillPosition'
+    | 'openAtLogin'
+    | 'soundFeedback'
   >
 >;
 
@@ -215,7 +226,7 @@ export interface DesktopBridge {
   updateDictationSettings?(patch: {
     accelerator?: string;
     pasteIntoFocusedApp?: boolean;
-    shortcutMode?: 'hold' | 'toggle';
+    shortcutMode?: ShortcutMode;
   }): Promise<{ settings: DictationSettingsState; error?: string }>;
   /** Copies the transcript to the clipboard and pastes it into the focused app when allowed. */
   insertText?(text: string): Promise<InsertTextResult>;

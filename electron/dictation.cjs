@@ -18,13 +18,13 @@ function defaultAccelerator(platform) {
   return platform === 'darwin' ? FN_ACCELERATOR : DEFAULT_ACCELERATOR;
 }
 
-const SHORTCUT_MODES = ['hold', 'toggle'];
+const SHORTCUT_MODES = ['auto', 'hold', 'toggle'];
 
 function defaultSettings(platform) {
   return {
     accelerator: defaultAccelerator(platform),
     pasteIntoFocusedApp: true,
-    shortcutMode: 'toggle',
+    shortcutMode: 'auto',
   };
 }
 
@@ -86,7 +86,7 @@ function parseSettingsPatch(patch) {
 
   if (patch.shortcutMode !== undefined) {
     if (!SHORTCUT_MODES.includes(patch.shortcutMode)) {
-      return { ok: false, error: 'The shortcut mode must be hold or toggle.' };
+      return { ok: false, error: 'The shortcut mode must be auto, hold or toggle.' };
     }
     parsed.shortcutMode = patch.shortcutMode;
   }
@@ -103,7 +103,7 @@ function parseSettingsPatch(patch) {
 function readDictationSettings(userDataPath, platform = process.platform) {
   const defaults = defaultSettings(platform);
 
-  let parsed = null;
+  let parsed;
   try {
     parsed = JSON.parse(fs.readFileSync(resolveSettingsPath(userDataPath), 'utf8'));
   } catch {
@@ -152,7 +152,7 @@ function createDictationShortcut({ globalShortcut, onTrigger }) {
       return { ok: true };
     }
 
-    let registered = false;
+    let registered;
     try {
       registered = globalShortcut.register(accelerator, onTrigger);
     } catch {
@@ -378,8 +378,12 @@ function readSamples(buffer) {
  * empty text, which the renderer treats as nothing to paste.
  */
 function createTranscriptionPipeline({ modelService, getSettings, vad, history, idle }) {
+  const inFlight = new Set();
+
   async function transcribe(buffer) {
     const settings = getSettings();
+    const ticket = { cancelled: false };
+    inFlight.add(ticket);
     idle?.markBusy();
 
     try {
@@ -397,16 +401,26 @@ function createTranscriptionPipeline({ modelService, getSettings, vad, history, 
       }
 
       const result = await modelService.transcribe(payload);
+      if (ticket.cancelled) {
+        // The model cannot be interrupted, so the text is simply thrown away.
+        return { ...result, text: '', cancelled: true };
+      }
       const text = cleanTranscript(result.text, settings);
       history.add(text);
 
       return { ...result, text };
     } finally {
+      inFlight.delete(ticket);
       idle?.markIdle();
     }
   }
 
-  return { transcribe };
+  /** Drops the result of every transcription running now, not the ones that start later. */
+  function cancel() {
+    for (const ticket of inFlight) ticket.cancelled = true;
+  }
+
+  return { transcribe, cancel };
 }
 
 module.exports = {
