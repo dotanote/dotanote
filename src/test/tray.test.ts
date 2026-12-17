@@ -20,6 +20,7 @@ interface TrayState {
   vadNote?: string | null;
   models: { id: string; label: string; installed: boolean; active: boolean; selectable: boolean }[];
   settings: { language: string; vad: boolean; removeFillers: boolean; unloadAfterIdle: boolean };
+  languages: string[];
   recent: { text: string }[];
 }
 
@@ -45,7 +46,13 @@ interface TrayModule {
     modelMessage?: string;
     catalog: {
       activeModelId: string;
-      models: { modelId: string; displayName: string; kind: string; status: string }[];
+      models: {
+        modelId: string;
+        displayName: string;
+        kind: string;
+        status: string;
+        languages?: string[];
+      }[];
     };
     settings: TrayState['settings'];
     vadNote: string | null;
@@ -80,6 +87,7 @@ function baseState(overrides: Partial<TrayState> = {}): TrayState {
       { id: 'nemotron', label: 'Nemotron', installed: true, active: false, selectable: false },
     ],
     settings: { language: 'auto', vad: true, removeFillers: false, unloadAfterIdle: true },
+    languages: ['auto', 'es', 'en', 'ca'],
     recent: [],
     ...overrides,
   };
@@ -134,9 +142,9 @@ describe('the tray state', () => {
   const catalog = {
     activeModelId: 'a',
     models: [
-      { modelId: 'a', displayName: 'Model A', kind: 'offline', status: 'ready' },
-      { modelId: 'b', displayName: 'Model B', kind: 'offline', status: 'not-installed' },
-      { modelId: 'c', displayName: 'Model C', kind: 'streaming', status: 'installed' },
+      { modelId: 'a', displayName: 'Model A', kind: 'offline', status: 'ready', languages: ['auto', 'es', 'en'] },
+      { modelId: 'b', displayName: 'Model B', kind: 'offline', status: 'not-installed', languages: ['auto', 'es', 'en', 'ca'] },
+      { modelId: 'c', displayName: 'Model C', kind: 'streaming', status: 'installed', languages: ['auto', 'es'] },
     ],
   };
   const input = {
@@ -160,6 +168,22 @@ describe('the tray state', () => {
     expect(state.status).toBe('idle');
     expect(state.note).toBeNull();
     expect(state.recent).toEqual([{ text: 'hola' }]);
+  });
+
+  it('offers the languages of the active model, and follows a model change', () => {
+    expect(tray.buildTrayState(input).languages).toEqual(['auto', 'es', 'en']);
+
+    const whisper = tray.buildTrayState({ ...input, catalog: { ...catalog, activeModelId: 'b' } });
+    expect(whisper.languages).toEqual(['auto', 'es', 'en', 'ca']);
+  });
+
+  it('offers only auto when the active model lists no languages', () => {
+    const bare = {
+      activeModelId: 'a',
+      models: [{ modelId: 'a', displayName: 'Model A', kind: 'offline', status: 'ready' }],
+    };
+
+    expect(tray.buildTrayState({ ...input, catalog: bare }).languages).toEqual(['auto']);
   });
 
   it('puts the model problem in the status line before the permission', () => {
@@ -224,6 +248,13 @@ describe('the tray menu', () => {
 
     submenu[1].click?.({ checked: true });
     expect(handlers.onSelectModel).toHaveBeenCalledWith('whisper');
+  });
+
+  it('offers only auto, Spanish and English for a model without Catalan', () => {
+    const state = baseState({ languages: ['auto', 'es', 'en'] });
+    const submenu = find(tray.buildTrayMenu(state, actions()), 'Language').submenu ?? [];
+
+    expect(submenu.map((item) => item.label)).toEqual(['Auto-detect', 'Spanish', 'English']);
   });
 
   it('offers auto, Spanish, English and Catalan with the current one checked', () => {

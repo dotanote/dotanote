@@ -34,6 +34,30 @@ const MODEL_DOWNLOAD_BYTES = 487 * 1024 * 1024;
 /** The code that asks the model to detect the language. */
 const AUTO_LANGUAGE = 'auto';
 
+/** The languages the product offers; a model's own list is intersected with these. */
+const OFFERED_LANGUAGES = ['es', 'en', 'ca'];
+
+/** `auto` plus the offered languages the model can transcribe. */
+function languageChoices(model) {
+  const supported = Array.isArray(model.languages)
+    ? OFFERED_LANGUAGES.filter((code) => model.languages.includes(code))
+    : OFFERED_LANGUAGES;
+
+  return [AUTO_LANGUAGE, ...supported];
+}
+
+/**
+ * The stored language after the model changed: kept when the new model offers
+ * it, `auto` otherwise, with `fellBack` so the caller can tell the user.
+ */
+function reconcileLanguage(model, language) {
+  if (languageChoices(model).includes(language)) {
+    return { language, fellBack: false };
+  }
+
+  return { language: AUTO_LANGUAGE, fellBack: true };
+}
+
 /** Only the Whisper and Canary families take a language; the transducers ignore it. */
 function modelTakesLanguage(model) {
   return model.recognizer?.modelType === 'whisper' || model.recognizer?.modelType === 'canary';
@@ -557,6 +581,7 @@ function createModelService({
           modelId: model.id,
           displayName: model.displayName,
           kind: model.kind,
+          languages: languageChoices(model),
           // The model being prepared is the one the renderer follows; the
           // others are only installed or not there.
           status: model.id === focusModelId ? status.status : inactiveStatus(model),
@@ -585,7 +610,9 @@ function createModelService({
     getModelCatalog,
     getStatus,
     isLoaded: () => recognizer !== null,
+    getLanguageChoices: () => languageChoices(getActiveModel()),
     languageFor: (value) => languageFor(getActiveModel(), value),
+    reconcileLanguage: (value) => reconcileLanguage(getActiveModel(), value),
     prepare,
     selectModel,
     setLanguage,
@@ -594,4 +621,12 @@ function createModelService({
   };
 }
 
-module.exports = { AUTO_LANGUAGE, createModelService, MODEL_DOWNLOAD_BYTES, languageFor, modelTakesLanguage };
+module.exports = {
+  AUTO_LANGUAGE,
+  createModelService,
+  MODEL_DOWNLOAD_BYTES,
+  languageChoices,
+  languageFor,
+  modelTakesLanguage,
+  reconcileLanguage,
+};

@@ -6,6 +6,7 @@ import { AppSettingsPatch, AppSettingsState } from '../types';
 
 const DEFAULTS: AppSettingsState = {
   language: 'auto',
+  languages: ['auto', 'es', 'en', 'ca'],
   vad: true,
   removeFillers: true,
   customWords: ['Kubernetes'],
@@ -82,6 +83,39 @@ describe('the dictation preferences', () => {
 
     await waitFor(() => expect(stubs.updateAppSettings).toHaveBeenCalledWith({ language: 'es' }));
     await waitFor(() => expect(screen.getByLabelText('Language')).toHaveValue('es'));
+  });
+
+  it('offers only auto, Spanish and English when the model has no Catalan', async () => {
+    installBridge({ initial: { ...DEFAULTS, languages: ['auto', 'es', 'en'] } });
+    render(<DesktopPreferences />);
+
+    const select = await screen.findByLabelText('Language');
+    expect(
+      Array.from((select as HTMLSelectElement).options).map((option) => [option.value, option.textContent])
+    ).toEqual([
+      ['auto', 'Auto-detect'],
+      ['es', 'Spanish'],
+      ['en', 'English'],
+    ]);
+  });
+
+  it('updates the choices and shows the note when the model changes under it', async () => {
+    const stubs = installBridge({ initial: { ...DEFAULTS, language: 'ca' } });
+    render(<DesktopPreferences />);
+    await screen.findByLabelText('Language');
+
+    stubs.emitChange({
+      ...DEFAULTS,
+      language: 'auto',
+      languages: ['auto', 'es', 'en'],
+      languageNote: 'The selected model detects the language itself.',
+    });
+
+    await waitFor(() => expect(screen.getByLabelText('Language')).toHaveValue('auto'));
+    expect(
+      Array.from(screen.getByLabelText<HTMLSelectElement>('Language').options).map((o) => o.value)
+    ).toEqual(['auto', 'es', 'en']);
+    expect(screen.getByText('The selected model detects the language itself.')).toBeInTheDocument();
   });
 
   it.each([

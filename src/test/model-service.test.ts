@@ -22,6 +22,7 @@ interface ModelCatalogEntry {
   displayName: string;
   kind: string;
   status: string;
+  languages: string[];
 }
 
 interface ModelCatalog {
@@ -48,11 +49,17 @@ interface ModelService {
   isLoaded(): boolean;
   getLanguage(): string;
   languageFor(language: string): string;
+  getLanguageChoices(): string[];
   setLanguage(language: string): Promise<{ reloaded: boolean; effective: string }>;
 }
 
 interface ModelServiceModule {
   createModelService(options: Record<string, unknown>): ModelService;
+  languageChoices(model: { languages?: string[] }): string[];
+  reconcileLanguage(
+    model: { languages?: string[] },
+    language: string
+  ): { language: string; fellBack: boolean };
 }
 
 const modelServiceModule = require('../../electron/model-service.cjs') as ModelServiceModule;
@@ -855,6 +862,60 @@ describe('model service failures', () => {
 
 const WHISPER_ID = 'whisper-small-int8';
 const SAMPLES = new Float32Array(1600).buffer;
+
+describe('the languages a model offers', () => {
+  const choicesOf = (modelId: string) =>
+    createService({ readSelectedModelId: () => modelId }).service.getLanguageChoices();
+
+  it('offers auto, Spanish and English for Parakeet and Canary', () => {
+    expect(choicesOf(MODEL_ID)).toEqual(['auto', 'es', 'en']);
+    expect(choicesOf(ULTRA_ID)).toEqual(['auto', 'es', 'en']);
+    expect(choicesOf('canary-180m-flash-int8')).toEqual(['auto', 'es', 'en']);
+  });
+
+  it('offers Catalan as well for Whisper', () => {
+    expect(choicesOf(WHISPER_ID)).toEqual(['auto', 'es', 'en', 'ca']);
+    expect(choicesOf('whisper-medium-int8')).toEqual(['auto', 'es', 'en', 'ca']);
+  });
+
+  it('never offers a language outside Spanish, English and Catalan', () => {
+    expect(modelServiceModule.languageChoices({ languages: ['fr', 'de', 'ca', 'es'] })).toEqual([
+      'auto',
+      'es',
+      'ca',
+    ]);
+    expect(modelServiceModule.languageChoices({ languages: ['fr'] })).toEqual(['auto']);
+  });
+
+  it('follows the model that is selected', async () => {
+    const { service } = createService({ readSelectedModelId: () => WHISPER_ID });
+    expect(service.getLanguageChoices()).toEqual(['auto', 'es', 'en', 'ca']);
+
+    await service.selectModel(MODEL_ID);
+
+    expect(service.getLanguageChoices()).toEqual(['auto', 'es', 'en']);
+  });
+
+  it('lists the choices of every model in the catalog', () => {
+    const { service } = createService();
+    const byId = Object.fromEntries(
+      service.getModelCatalog().models.map((entry) => [entry.modelId, entry.languages])
+    );
+
+    expect(byId[MODEL_ID]).toEqual(['auto', 'es', 'en']);
+    expect(byId[WHISPER_ID]).toEqual(['auto', 'es', 'en', 'ca']);
+  });
+
+  it('keeps a supported language and falls back to auto for an unsupported one', () => {
+    const parakeet = { languages: ['es', 'en', 'fr'] };
+    const whisper = { languages: ['es', 'en', 'ca'] };
+
+    expect(modelServiceModule.reconcileLanguage(parakeet, 'es')).toEqual({ language: 'es', fellBack: false });
+    expect(modelServiceModule.reconcileLanguage(parakeet, 'auto')).toEqual({ language: 'auto', fellBack: false });
+    expect(modelServiceModule.reconcileLanguage(parakeet, 'ca')).toEqual({ language: 'auto', fellBack: true });
+    expect(modelServiceModule.reconcileLanguage(whisper, 'ca')).toEqual({ language: 'ca', fellBack: false });
+  });
+});
 
 describe('model service language and idle unload', () => {
   function selectedService(modelId: string, overrides: ServiceOverrides = {}) {

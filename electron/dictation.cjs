@@ -24,7 +24,7 @@ function defaultSettings(platform) {
   return {
     accelerator: defaultAccelerator(platform),
     pasteIntoFocusedApp: true,
-    shortcutMode: 'hold',
+    shortcutMode: 'toggle',
   };
 }
 
@@ -182,6 +182,50 @@ function createDictationShortcut({ globalShortcut, onTrigger }) {
   }
 
   return { apply, current: () => active, dispose };
+}
+
+const ESCAPE_ACCELERATOR = 'Escape';
+
+/**
+ * Cancels a recording with Escape.
+ *
+ * Escape is registered only while the recorder is recording and released the
+ * moment it is not, because a global shortcut swallows the key for every
+ * other app. A registration another app already holds is skipped quietly:
+ * the Fn plus another key cancel still works and the next recording retries.
+ */
+function createEscapeCancel({ globalShortcut, onCancel }) {
+  let registered = false;
+
+  function release() {
+    if (!registered) {
+      return;
+    }
+    registered = false;
+    try {
+      globalShortcut.unregister(ESCAPE_ACCELERATOR);
+    } catch {
+      // Nothing is left to release.
+    }
+  }
+
+  function sync(state) {
+    if (state !== 'recording') {
+      release();
+      return;
+    }
+    if (registered) {
+      return;
+    }
+
+    try {
+      registered = globalShortcut.register(ESCAPE_ACCELERATOR, onCancel) === true;
+    } catch {
+      registered = false;
+    }
+  }
+
+  return { sync, dispose: release, isRegistered: () => registered };
 }
 
 /**
@@ -372,6 +416,7 @@ module.exports = {
   SETTINGS_FILE_PATH,
   createDictationController,
   createDictationShortcut,
+  createEscapeCancel,
   defaultAccelerator,
   defaultSettings,
   insertText,

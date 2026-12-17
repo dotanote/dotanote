@@ -38,7 +38,7 @@ const PROPS = {
 const DEFAULT_SETTINGS: DictationSettingsState = {
   accelerator: 'CommandOrControl+Shift+Space',
   pasteIntoFocusedApp: true,
-  shortcutMode: 'hold',
+  shortcutMode: 'toggle',
   shortcutActive: true,
 };
 
@@ -94,7 +94,7 @@ describe('dictation shortcut', () => {
     expect(screen.getByText('Dictation shortcut')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /Cmd \+ Shift \+ Space/ })).toBeInTheDocument();
     expect(
-      screen.getByText('Works in any app. Press it to start dictating and again to stop.')
+      screen.getByText('Works in any app. Press it to start dictating and again to stop. Esc cancels a recording.')
     ).toBeInTheDocument();
   });
 
@@ -212,7 +212,11 @@ describe('the Fn key shortcut', () => {
 
   it('explains hold to talk when Fn is in hold mode', async () => {
     setPlatform('MacIntel');
-    installBridge({ getDictationSettings: vi.fn().mockResolvedValue(FN_SETTINGS) });
+    installBridge({
+      getDictationSettings: vi
+        .fn()
+        .mockResolvedValue({ ...FN_SETTINGS, shortcutMode: 'hold' }),
+    });
     render(<SettingsWindow {...PROPS} />);
 
     expect(await screen.findByRole('button', { name: /^Fn$/ })).toBeInTheDocument();
@@ -221,21 +225,34 @@ describe('the Fn key shortcut', () => {
     expect(screen.getByRole('radio', { name: 'Press to toggle' })).toHaveAttribute('aria-checked', 'false');
   });
 
+  it('shows toggle as the Fn behavior by default and still offers hold', async () => {
+    setPlatform('MacIntel');
+    installBridge({ getDictationSettings: vi.fn().mockResolvedValue(FN_SETTINGS) });
+    render(<SettingsWindow {...PROPS} />);
+
+    expect(await screen.findByRole('radio', { name: 'Press to toggle' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+    expect(screen.getByRole('radio', { name: 'Hold to talk' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(/Esc cancels/)).toBeInTheDocument();
+  });
+
   it('saves the Fn behavior the user picks', async () => {
     setPlatform('MacIntel');
-    const toggled: DictationSettingsState = { ...FN_SETTINGS, shortcutMode: 'toggle' };
+    const held: DictationSettingsState = { ...FN_SETTINGS, shortcutMode: 'hold' };
     const stubs = installBridge({
       getDictationSettings: vi.fn().mockResolvedValue(FN_SETTINGS),
-      updateDictationSettings: vi.fn().mockResolvedValue({ settings: toggled }),
+      updateDictationSettings: vi.fn().mockResolvedValue({ settings: held }),
     });
     render(<SettingsWindow {...PROPS} />);
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'Press to toggle' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Hold to talk' }));
 
     await waitFor(() => {
-      expect(stubs.updateDictationSettings).toHaveBeenCalledWith({ shortcutMode: 'toggle' });
+      expect(stubs.updateDictationSettings).toHaveBeenCalledWith({ shortcutMode: 'hold' });
     });
-    expect(await screen.findByRole('radio', { name: 'Press to toggle' })).toHaveAttribute(
+    expect(await screen.findByRole('radio', { name: 'Hold to talk' })).toHaveAttribute(
       'aria-checked',
       'true'
     );
@@ -261,11 +278,11 @@ describe('the Fn key shortcut', () => {
     expect(await screen.findByRole('button', { name: /^Fn$/ })).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Press Fn once to start dictating and once more to stop. If macOS also reacts to Fn, set System Settings > Keyboard > "Press fn key to" to "Do Nothing".'
+        'Press Fn once to start dictating and once more to stop. Esc cancels a recording. If macOS also reacts to Fn, set System Settings > Keyboard > "Press fn key to" to "Do Nothing".'
       )
     ).toBeInTheDocument();
     expect(
-      screen.queryByText('Works in any app. Press it to start dictating and again to stop.')
+      screen.queryByText('Works in any app. Press it to start dictating and again to stop. Esc cancels a recording.')
     ).not.toBeInTheDocument();
   });
 

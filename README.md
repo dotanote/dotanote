@@ -28,7 +28,7 @@ _Screenshots use sample data._
 | ------------------------------------------------------- | -------------------------------------------- |
 | Web app with cloud transcription                        | Works                                        |
 | Desktop app on macOS Intel with on-device transcription | Works from the repository (no installer yet) |
-| Menu bar app, hold-to-talk Fn, paste without touching the clipboard, dictation settings | Built; manual macOS check pending |
+| Menu bar app, tap-to-toggle Fn, paste without touching the clipboard, dictation settings | Built; manual macOS check pending |
 | Windows, Apple Silicon, on-device engine on the web     | Planned                                      |
 
 Known issue: the first desktop start takes a few minutes, mostly to unpack the model (about 1–2 minutes after the download).
@@ -90,17 +90,20 @@ Built-in format instructions are in English, including **Key Points** (formerly 
 
 dotanote lives in the macOS menu bar. The icon shows what it is doing (ready, recording, transcribing, loading the model). Closing the window keeps the app running and hides its Dock icon; open it again from the menu bar item (**Open dotanote**). Quit from the same menu or with `Cmd + Q`. Start it without the window with `pnpm desktop -- --hidden`.
 
-**Hold to talk (default):**
+**Tap to toggle (default):**
 
 1. Put the cursor where you want the text (TextEdit, a browser form, Slack).
-2. Hold **Fn**, speak, release **Fn**.
+2. Tap **Fn** to start dictating, speak, tap **Fn** again to stop.
 3. The text is transcribed on your Mac, saved to the history and pasted at the cursor. Your clipboard is put back as it was.
 
-A quick tap on **Fn** (under 300 ms) starts dictating and another tap stops it, for longer dictations. In **Settings > Shortcuts**, "Press to toggle" makes every Fn press a start/stop toggle instead.
+Press **Esc** while recording to cancel: the audio is discarded and nothing is pasted. Esc is only taken from other apps while a recording is in progress.
+
+**Hold to talk (optional):** in **Settings > Shortcuts**, "Hold to talk" records while **Fn** is held and stops on release. A quick tap (under 300 ms) latches the recording and another tap stops it.
 
 | Situation                                   | What happens                                                                              |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Fn used with another key (Fn+F1, Fn+Delete) | Ignored: the recording it started is discarded                                            |
+| Fn used with another key (Fn+F1, Fn+Delete) | Ignored; in hold mode the recording it started is discarded                               |
+| Esc while recording                         | Recording discarded, nothing pasted                                                       |
 | dotanote itself is focused                  | Saved and copied, not pasted                                                              |
 | Accessibility not allowed                   | Fn falls back to `Cmd + Shift + Space` (toggle only); the text is copied, not pasted      |
 | "Paste into the focused app" turned off     | Saved and copied only                                                                     |

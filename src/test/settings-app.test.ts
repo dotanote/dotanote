@@ -226,23 +226,23 @@ describe('the app settings store', () => {
 });
 
 describe('the shortcut mode setting', () => {
-  it('defaults to hold and remembers toggle', () => {
+  it('defaults to toggle and remembers hold', () => {
     const directory = tempDirectory();
-    expect(dictation.readDictationSettings(directory, 'darwin').shortcutMode).toBe('hold');
+    expect(dictation.readDictationSettings(directory, 'darwin').shortcutMode).toBe('toggle');
 
     dictation.writeDictationSettings(directory, {
       accelerator: 'Fn',
       pasteIntoFocusedApp: true,
-      shortcutMode: 'toggle',
+      shortcutMode: 'hold',
     });
 
     expect(dictation.readDictationSettings(directory, 'darwin')).toMatchObject({
       accelerator: 'Fn',
-      shortcutMode: 'toggle',
+      shortcutMode: 'hold',
     });
   });
 
-  it('falls back to hold for an unknown stored mode and keeps the other fields', () => {
+  it('falls back to toggle for an unknown stored mode and keeps the other fields', () => {
     const directory = tempDirectory();
     const file = join(directory, 'settings', 'dictation.json');
     mkdirSync(dirname(file), { recursive: true });
@@ -251,7 +251,7 @@ describe('the shortcut mode setting', () => {
     expect(dictation.readDictationSettings(directory, 'darwin')).toEqual({
       accelerator: 'Fn',
       pasteIntoFocusedApp: false,
-      shortcutMode: 'hold',
+      shortcutMode: 'toggle',
     });
   });
 

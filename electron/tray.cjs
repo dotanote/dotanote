@@ -72,6 +72,8 @@ function buildTrayState({
     vadNote,
     settings,
     recent,
+    languages: catalog.models.find((model) => model.modelId === catalog.activeModelId)
+      ?.languages ?? ['auto'],
     models: catalog.models.map((model) => ({
       id: model.modelId,
       label: model.displayName,
@@ -99,7 +101,9 @@ function modelItems(models, onSelectModel) {
  * only way the menu changes anything.
  */
 function buildTrayMenu(state, actions) {
-  const statusText = state.note ? `${STATUS_LABELS[state.status]} - ${state.note}` : STATUS_LABELS[state.status];
+  const statusText = state.note
+    ? `${STATUS_LABELS[state.status]} - ${state.note}`
+    : STATUS_LABELS[state.status];
 
   const recent = state.recent.length
     ? state.recent.map((entry) => ({
@@ -116,12 +120,14 @@ function buildTrayMenu(state, actions) {
     { label: 'Model', submenu: modelItems(state.models, actions.onSelectModel) },
     {
       label: 'Language',
-      submenu: LANGUAGE_LABELS.map(([code, label]) => ({
-        label,
-        type: 'radio',
-        checked: state.settings.language === code,
-        click: () => actions.onSelectLanguage(code),
-      })),
+      submenu: LANGUAGE_LABELS.filter(([code]) => state.languages.includes(code)).map(
+        ([code, label]) => ({
+          label,
+          type: 'radio',
+          checked: state.settings.language === code,
+          click: () => actions.onSelectLanguage(code),
+        })
+      ),
     },
     { type: 'separator' },
     {

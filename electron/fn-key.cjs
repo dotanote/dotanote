@@ -59,7 +59,7 @@ const monotonicNow = () => performance.now();
  * failed or a recording stopped from the window cannot leave it out of step.
  */
 function createFnShortcutMachine({
-  getMode = () => 'hold',
+  getMode = () => 'toggle',
   now = monotonicNow,
   tapThresholdMs = TAP_THRESHOLD_MS,
   onStart = () => undefined,
@@ -70,7 +70,7 @@ function createFnShortcutMachine({
   let down = false;
   let dirty = false;
   let startedByPress = false;
-  let pressMode = 'hold';
+  let pressMode = 'toggle';
   let downAt = 0;
 
   function feed(event) {

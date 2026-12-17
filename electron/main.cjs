@@ -26,6 +26,7 @@ const {
   FN_ACCELERATOR,
   createDictationController,
   createDictationShortcut,
+  createEscapeCancel,
   createTranscriptionPipeline,
   insertText,
   parseSettingsPatch,
@@ -113,6 +114,9 @@ let tray = null;
 let idleUnloader = null;
 let vadDownloading = false;
 let vadError = null;
+let languageFallbackNote = null;
+
+const LANGUAGE_FALLBACK_NOTE = 'The selected model detects the language itself.';
 
 const recentHistory = createRecentHistory();
 
@@ -131,9 +135,15 @@ function toggleDictation() {
   sendToWindow(CHANNELS.dictationToggle);
 }
 
-/** What a Fn press means: hold to talk, a short tap to latch, or plain toggle. */
+/** Esc is only taken from other apps while a recording can be cancelled. */
+const escapeCancel = createEscapeCancel({
+  globalShortcut,
+  onCancel: () => sendToWindow(CHANNELS.dictationCancel),
+});
+
+/** What a Fn press means: plain toggle, or hold to talk with a short tap to latch. */
 const fnShortcutMachine = createFnShortcutMachine({
-  getMode: () => dictationSettings?.shortcutMode ?? 'hold',
+  getMode: () => dictationSettings?.shortcutMode ?? 'toggle',
   onStart: () => sendToWindow(CHANNELS.dictationStart),
   onStop: () => sendToWindow(CHANNELS.dictationStop),
   onCancel: () => sendToWindow(CHANNELS.dictationCancel),
@@ -443,7 +453,7 @@ function registerIpcHandlers() {
 
   ipcMain.handle(CHANNELS.selectModel, async (_event, modelId) => {
     try {
-      return await modelService.selectModel(modelId);
+      return await selectModel(modelId);
     } catch (error) {
       console.error('MODEL_SELECT_FAILED', error);
       throw new Error(error?.message ?? 'The model could not be selected.', { cause: error });
@@ -577,12 +587,12 @@ function getAppSettingsState() {
 
   return {
     ...appSettings,
+    languages: modelService.getLanguageChoices(),
     vadAvailable: vadService.isAvailable(),
     vadNote: appSettings.vad ? note : null,
     languageNote:
-      appSettings.language !== 'auto' && effective === 'auto'
-        ? 'The selected model detects the language itself.'
-        : null,
+      languageFallbackNote ??
+      (appSettings.language !== 'auto' && effective === 'auto' ? LANGUAGE_FALLBACK_NOTE : null),
   };
 }
 
@@ -592,7 +602,11 @@ function notifyAppSettingsChanged() {
 }
 
 /** One entry point for the window and the tray, so both apply a change the same way. */
-async function applyAppSettings(patch) {
+async function applyAppSettings(patch, { fellBack = false } = {}) {
+  if (patch?.language !== undefined) {
+    languageFallbackNote = fellBack ? LANGUAGE_FALLBACK_NOTE : null;
+  }
+
   const result = appSettingsStore.update(patch);
   if (!result.ok) {
     return { settings: getAppSettingsState(), error: result.error };
@@ -621,6 +635,30 @@ async function applyAppSettings(patch) {
   return { settings: getAppSettingsState(), ...(warning ? { warning } : {}) };
 }
 
+/**
+ * A language the new model cannot transcribe is replaced by `auto` and saved,
+ * so the next start does not reopen the model with a language it refuses.
+ */
+async function reconcileLanguageWithModel() {
+  const { language, fellBack } = modelService.reconcileLanguage(appSettings.language);
+  if (fellBack) {
+    await applyAppSettings({ language }, { fellBack: true });
+    return;
+  }
+
+  languageFallbackNote = null;
+  notifyAppSettingsChanged();
+}
+
+/** One entry point for the window and the tray, so a model change always fixes the language. */
+async function selectModel(modelId) {
+  try {
+    return await modelService.selectModel(modelId);
+  } finally {
+    await reconcileLanguageWithModel();
+  }
+}
+
 function registerAppSettingsHandlers() {
   ipcMain.handle(CHANNELS.appSettings, () => getAppSettingsState());
   ipcMain.handle(CHANNELS.updateAppSettings, (_event, patch) => applyAppSettings(patch));
@@ -633,6 +671,7 @@ function registerAppSettingsHandlers() {
 
     dictationState = state;
     fnShortcutMachine.sync(state === 'recording');
+    escapeCancel.sync(state);
     if (state === 'idle') {
       idleUnloader?.markIdle();
     } else {
@@ -673,8 +712,7 @@ function createMenuBarItem() {
     actions: {
       onOpen: showWindow,
       onSelectModel: (modelId) => {
-        modelService
-          .selectModel(modelId)
+        selectModel(modelId)
           .catch((error) => {
             console.error('MODEL_SELECT_FAILED', error);
             sendNotice({
@@ -891,6 +929,7 @@ function startApp() {
           }
         },
       });
+      await reconcileLanguageWithModel();
       await modelService.setLanguage(appSettings.language);
       registerIpcHandlers();
       createMenuBarItem();
@@ -947,6 +986,7 @@ app.on('activate', showWindow);
 app.on('will-quit', () => {
   pasteboard.disposeAll();
   dictationController.dispose();
+  escapeCancel.dispose();
   idleUnloader?.dispose();
   tray?.destroy();
 });

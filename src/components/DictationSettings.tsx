@@ -128,7 +128,7 @@ export function DictationSettings() {
 
   const pasteEnabled = settings?.pasteIntoFocusedApp ?? true;
   const usesFn = settings?.accelerator === FN_ACCELERATOR;
-  const shortcutMode = settings?.shortcutMode ?? 'hold';
+  const shortcutMode = settings?.shortcutMode ?? 'toggle';
 
   return (
     <div className="space-y-6 max-w-xl mb-8">
@@ -168,9 +168,9 @@ export function DictationSettings() {
         <p className="text-xs text-white/50 px-1">
           {usesFn
             ? shortcutMode === 'hold'
-              ? 'Hold Fn while you talk and release it to transcribe and paste. A quick tap starts dictating, and another tap stops. If macOS also reacts to Fn, set System Settings > Keyboard > "Press fn key to" to "Do Nothing".'
-              : 'Press Fn once to start dictating and once more to stop. If macOS also reacts to Fn, set System Settings > Keyboard > "Press fn key to" to "Do Nothing".'
-            : 'Works in any app. Press it to start dictating and again to stop.'}
+              ? 'Hold Fn while you talk and release it to transcribe and paste. A quick tap starts dictating, and another tap stops. Esc cancels a recording. If macOS also reacts to Fn, set System Settings > Keyboard > "Press fn key to" to "Do Nothing".'
+              : 'Press Fn once to start dictating and once more to stop. Esc cancels a recording. If macOS also reacts to Fn, set System Settings > Keyboard > "Press fn key to" to "Do Nothing".'
+            : 'Works in any app. Press it to start dictating and again to stop. Esc cancels a recording.'}
         </p>
         {settings && !settings.shortcutActive && (
           <p className="text-xs text-yellow-500 px-1">

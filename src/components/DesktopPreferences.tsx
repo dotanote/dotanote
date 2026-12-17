@@ -125,11 +125,13 @@ export function DesktopPreferences() {
             onChange={(event) => void update({ language: event.target.value as DictationLanguage })}
             className="bg-white/10 text-white text-xs rounded-md px-3 py-1.5"
           >
-            {LANGUAGES.map((language) => (
-              <option key={language.code} value={language.code} className="bg-black">
-                {language.label}
-              </option>
-            ))}
+            {LANGUAGES.filter((language) => settings.languages.includes(language.code)).map(
+              (language) => (
+                <option key={language.code} value={language.code} className="bg-black">
+                  {language.label}
+                </option>
+              )
+            )}
           </select>
         </div>
         <p className="text-xs text-white/50 px-1">
@@ -184,7 +186,10 @@ export function DesktopPreferences() {
       {message && (
         <p
           role="alert"
-          className={cn('text-xs px-1', message.kind === 'error' ? 'text-red-400' : 'text-yellow-500')}
+          className={cn(
+            'text-xs px-1',
+            message.kind === 'error' ? 'text-red-400' : 'text-yellow-500'
+          )}
         >
           {message.text}
         </p>

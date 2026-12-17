@@ -485,6 +485,29 @@ function setup(mode: Mode = 'hold') {
   return { machine, calls, press, clock };
 }
 
+describe('the Fn shortcut machine without a configured mode', () => {
+  it('toggles: a long press starts and does not stop on release, the next press stops', () => {
+    const calls: string[] = [];
+    let time = 0;
+    const machine = createFnShortcutMachine({
+      now: () => time,
+      onStart: () => calls.push('start'),
+      onStop: () => calls.push('stop'),
+      onCancel: () => calls.push('cancel'),
+    });
+
+    machine.feed('fn-down');
+    expect(calls).toEqual([]);
+    time += 1500;
+    machine.feed('fn-up');
+    expect(calls).toEqual(['start']);
+
+    machine.feed('fn-down');
+    machine.feed('fn-up');
+    expect(calls).toEqual(['start', 'stop']);
+  });
+});
+
 describe('the Fn shortcut machine in hold mode', () => {
   it('uses 300 ms as the tap limit', () => {
     expect(TAP_THRESHOLD_MS).toBe(300);

@@ -117,6 +117,8 @@ export type DictationState = 'idle' | 'recording' | 'transcribing';
 /** The dictation preferences the main process applies to every transcript. */
 export interface AppSettingsState {
   language: DictationLanguage;
+  /** The languages the selected model handles, `auto` first. */
+  languages: DictationLanguage[];
   /** Trim silence and skip recordings without speech. */
   vad: boolean;
   removeFillers: boolean;
