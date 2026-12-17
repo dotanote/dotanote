@@ -113,7 +113,11 @@ $ pnpm lint        → 0 errors, 100 warnings (las nuevas son del mismo tipo que
   6. VAD activado y grabas silencio: no pega nada.
   7. Espera 5 min sin dictar y dicta: aparece "Loading" y funciona.
   8. Cambia a Whisper Small con idioma `ca` y dicta en catalán.
-- La revisión nativa del commit del portapapeles (`9b73bf6`) espera tu consentimiento (ver abajo). La de toda la fase 2 junta no cabe en el presupuesto del revisor.
+- Revisión nativa del commit del portapapeles (`9b73bf6`), aceptada por ti: **aprobada** (lentes de riesgo, resiliencia y fiabilidad). La fase 2 entera no cabía en el presupuesto del revisor, así que se revisó solo ese commit. Sus 8 avisos no bloquean; 2 ya estaban resueltos en `bcdc1af` (pegados superpuestos y copia en disco tras un crash). Quedan como trabajo futuro:
+  - `restore` del helper Swift ignora el resultado de `writeObjects` y siempre dice `restored` (`pasteboard-helper.swift:111`).
+  - El `snapshot` no tiene tiempo máximo: una app que tarda en entregar su portapapeles puede frenar el pegado.
+  - Los fallos de snapshot/restore no se registran en ningún log.
+  - `parseInt` acepta respuestas como `42abc` del helper (`clipboard-paste.cjs:123`).
 - Muletillas entre comas: "Hola, eh, ¿qué tal?" conserva la coma; "Yo, eh, creo" queda "Yo creo" (decisión para no romper casos existentes).
 - El historial de 5 del menú vive en memoria (se pierde al cerrar la app); el historial completo de la ventana se mantiene como antes.
 
