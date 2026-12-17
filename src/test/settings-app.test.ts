@@ -1,0 +1,267 @@
+import { createRequire } from 'node:module';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+
+const require = createRequire(import.meta.url);
+
+interface AppSettings {
+  language: string;
+  vad: boolean;
+  removeFillers: boolean;
+  customWords: string[];
+  unloadAfterIdle: boolean;
+}
+
+interface Store {
+  get(): AppSettings;
+  update(patch: unknown): { ok: boolean; error?: string; warning?: string; settings: AppSettings };
+}
+
+interface SettingsModule {
+  LANGUAGES: string[];
+  DEFAULT_APP_SETTINGS: AppSettings;
+  resolveSettingsPath(userDataPath: string): string;
+  parseAppSettingsPatch(
+    patch: unknown
+  ): { ok: true; patch: Partial<AppSettings> } | { ok: false; error: string };
+  readAppSettings(userDataPath: string): AppSettings;
+  writeAppSettings(userDataPath: string, settings: AppSettings): string;
+  createAppSettingsStore(options: {
+    userDataPath: string;
+    read?: (path: string) => AppSettings;
+    write?: (path: string, settings: AppSettings) => void;
+  }): Store;
+}
+
+interface DictationModule {
+  readDictationSettings(userDataPath: string, platform?: string): Record<string, unknown>;
+  writeDictationSettings(userDataPath: string, settings: Record<string, unknown>): string;
+  parseSettingsPatch(
+    patch: unknown
+  ): { ok: boolean; patch?: Record<string, unknown>; error?: string };
+}
+
+const settings = require('../../electron/app-settings.cjs') as SettingsModule;
+const dictation = require('../../electron/dictation.cjs') as DictationModule;
+
+const directories: string[] = [];
+
+function tempDirectory() {
+  const directory = mkdtempSync(join(tmpdir(), 'dotanote-settings-'));
+  directories.push(directory);
+  return directory;
+}
+
+afterEach(() => {
+  for (const directory of directories.splice(0)) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+describe('the app settings defaults', () => {
+  it('uses auto language, voice detection, filler removal and unload after idle', () => {
+    expect(settings.readAppSettings(tempDirectory())).toEqual({
+      language: 'auto',
+      vad: true,
+      removeFillers: true,
+      customWords: [],
+      unloadAfterIdle: true,
+    });
+  });
+
+  it('offers auto, Spanish, English and Catalan', () => {
+    expect(settings.LANGUAGES).toEqual(['auto', 'es', 'en', 'ca']);
+  });
+
+  it('never shares the default custom words list between reads', () => {
+    const first = settings.readAppSettings(tempDirectory());
+    first.customWords.push('mutated');
+    expect(settings.readAppSettings(tempDirectory()).customWords).toEqual([]);
+  });
+});
+
+describe('the app settings file', () => {
+  it('remembers what was written', () => {
+    const directory = tempDirectory();
+    const chosen: AppSettings = {
+      language: 'ca',
+      vad: false,
+      removeFillers: false,
+      customWords: ['Parakeet', 'dota note -> dotanote'],
+      unloadAfterIdle: false,
+    };
+
+    const file = settings.writeAppSettings(directory, chosen);
+
+    expect(file).toBe(join(directory, 'settings', 'app.json'));
+    expect(settings.readAppSettings(directory)).toEqual(chosen);
+  });
+
+  it('writes only the known fields', () => {
+    const directory = tempDirectory();
+    settings.writeAppSettings(directory, {
+      ...settings.DEFAULT_APP_SETTINGS,
+      secret: 'x',
+    } as AppSettings);
+
+    const stored = JSON.parse(readFileSync(settings.resolveSettingsPath(directory), 'utf8')) as object;
+    expect(Object.keys(stored).sort()).toEqual(
+      ['customWords', 'language', 'removeFillers', 'unloadAfterIdle', 'vad'].sort()
+    );
+  });
+
+  it('falls back to the defaults when the file is broken or not an object', () => {
+    const directory = tempDirectory();
+    const file = settings.resolveSettingsPath(directory);
+    mkdirSync(dirname(file), { recursive: true });
+
+    writeFileSync(file, '{ nope');
+    expect(settings.readAppSettings(directory)).toEqual(settings.DEFAULT_APP_SETTINGS);
+
+    writeFileSync(file, '[1,2]');
+    expect(settings.readAppSettings(directory)).toEqual(settings.DEFAULT_APP_SETTINGS);
+  });
+
+  it('falls back per field: one bad value keeps the others', () => {
+    const directory = tempDirectory();
+    const file = settings.resolveSettingsPath(directory);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({
+        language: 'xx',
+        vad: false,
+        removeFillers: 'yes',
+        customWords: ['Kubernetes', 5, ''],
+        unloadAfterIdle: false,
+      })
+    );
+
+    expect(settings.readAppSettings(directory)).toEqual({
+      language: 'auto',
+      vad: false,
+      removeFillers: true,
+      customWords: ['Kubernetes'],
+      unloadAfterIdle: false,
+    });
+  });
+});
+
+describe('an app settings patch', () => {
+  it('keeps only the known, valid fields', () => {
+    expect(
+      settings.parseAppSettingsPatch({ language: 'es', vad: false, other: 1, customWords: [' A '] })
+    ).toEqual({ ok: true, patch: { language: 'es', vad: false, customWords: ['A'] } });
+  });
+
+  it.each([
+    [{ language: 'fr' }, /language must be one of auto, es, en, ca/],
+    [{ vad: 'yes' }, /vad setting must be true or false/],
+    [{ removeFillers: 1 }, /removeFillers/],
+    [{ unloadAfterIdle: null }, /unloadAfterIdle/],
+    [{ customWords: 'Kubernetes' }, /custom words must be a list/],
+    [{ customWords: ['ok', 3] }, /custom words must be a list/],
+    [null, /not valid/],
+    [[], /not valid/],
+    ['text', /not valid/],
+  ])('rejects %j', (patch, message) => {
+    const result = settings.parseAppSettingsPatch(patch);
+    expect(result.ok).toBe(false);
+    expect((result as { error: string }).error).toMatch(message);
+  });
+});
+
+describe('the app settings store', () => {
+  it('persists every change and reads it back after a restart', () => {
+    const directory = tempDirectory();
+    const store = settings.createAppSettingsStore({ userDataPath: directory });
+
+    const result = store.update({ language: 'en', customWords: ['Parakeet'] });
+
+    expect(result.ok).toBe(true);
+    expect(result.settings.language).toBe('en');
+    expect(store.get().customWords).toEqual(['Parakeet']);
+    expect(settings.createAppSettingsStore({ userDataPath: directory }).get()).toMatchObject({
+      language: 'en',
+      customWords: ['Parakeet'],
+      vad: true,
+    });
+  });
+
+  it('leaves the settings and the file untouched when a patch is rejected', () => {
+    const directory = tempDirectory();
+    const store = settings.createAppSettingsStore({ userDataPath: directory });
+
+    const result = store.update({ language: 'klingon' });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/language/);
+    expect(store.get()).toEqual(settings.DEFAULT_APP_SETTINGS);
+    expect(existsSync(settings.resolveSettingsPath(directory))).toBe(false);
+  });
+
+  it('returns copies, so callers cannot change the stored list', () => {
+    const store = settings.createAppSettingsStore({ userDataPath: tempDirectory() });
+    store.get().customWords.push('x');
+    expect(store.get().customWords).toEqual([]);
+  });
+
+  it('applies a change that could not be saved and says so', () => {
+    const write = vi.fn(() => {
+      throw new Error('disk full');
+    });
+    const store = settings.createAppSettingsStore({
+      userDataPath: tempDirectory(),
+      write,
+    });
+
+    const result = store.update({ vad: false });
+
+    expect(result.ok).toBe(true);
+    expect(result.warning).toMatch(/could not be saved: disk full/);
+    expect(store.get().vad).toBe(false);
+  });
+});
+
+describe('the shortcut mode setting', () => {
+  it('defaults to hold and remembers toggle', () => {
+    const directory = tempDirectory();
+    expect(dictation.readDictationSettings(directory, 'darwin').shortcutMode).toBe('hold');
+
+    dictation.writeDictationSettings(directory, {
+      accelerator: 'Fn',
+      pasteIntoFocusedApp: true,
+      shortcutMode: 'toggle',
+    });
+
+    expect(dictation.readDictationSettings(directory, 'darwin')).toMatchObject({
+      accelerator: 'Fn',
+      shortcutMode: 'toggle',
+    });
+  });
+
+  it('falls back to hold for an unknown stored mode and keeps the other fields', () => {
+    const directory = tempDirectory();
+    const file = join(directory, 'settings', 'dictation.json');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ accelerator: 'Fn', pasteIntoFocusedApp: false, shortcutMode: 'press' }));
+
+    expect(dictation.readDictationSettings(directory, 'darwin')).toEqual({
+      accelerator: 'Fn',
+      pasteIntoFocusedApp: false,
+      shortcutMode: 'hold',
+    });
+  });
+
+  it('accepts hold and toggle in a patch and rejects anything else', () => {
+    expect(dictation.parseSettingsPatch({ shortcutMode: 'toggle' })).toEqual({
+      ok: true,
+      patch: { shortcutMode: 'toggle' },
+    });
+    const bad = dictation.parseSettingsPatch({ shortcutMode: 'press' });
+    expect(bad.ok).toBe(false);
+    expect(bad.error).toMatch(/hold or toggle/);
+  });
+});

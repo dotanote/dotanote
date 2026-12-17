@@ -24,6 +24,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { ModelSelector } from './ModelSelector';
 import { DictationSettings } from './DictationSettings';
+import { DesktopPreferences } from './DesktopPreferences';
 import { isDesktopApp } from '../services/engines/desktopBridge';
 
 interface SettingsProps {
@@ -105,7 +106,10 @@ export function SettingsWindow({
           ) : activeCategory === 'Audio' ? (
             <AudioSettings settings={audioSettings} onUpdate={setAudioSettings} />
           ) : activeCategory === 'Local Model' ? (
-            <ModelSelector disabled={isBusy} />
+            <>
+              <ModelSelector disabled={isBusy} />
+              <DesktopPreferences />
+            </>
           ) : activeCategory === 'Magic Formats' ? (
             <MagicFormatsSettings formats={magicFormats} setFormats={setMagicFormats} />
           ) : activeCategory === 'AI Providers' ? (

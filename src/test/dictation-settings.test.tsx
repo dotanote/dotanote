@@ -38,6 +38,7 @@ const PROPS = {
 const DEFAULT_SETTINGS: DictationSettingsState = {
   accelerator: 'CommandOrControl+Shift+Space',
   pasteIntoFocusedApp: true,
+  shortcutMode: 'hold',
   shortcutActive: true,
 };
 
@@ -209,9 +210,52 @@ describe('the Fn key shortcut', () => {
     expect(screen.queryByRole('button', { name: 'Use Fn key' })).not.toBeInTheDocument();
   });
 
-  it('shows the Fn key and how to use it when it is the shortcut', async () => {
+  it('explains hold to talk when Fn is in hold mode', async () => {
     setPlatform('MacIntel');
     installBridge({ getDictationSettings: vi.fn().mockResolvedValue(FN_SETTINGS) });
+    render(<SettingsWindow {...PROPS} />);
+
+    expect(await screen.findByRole('button', { name: /^Fn$/ })).toBeInTheDocument();
+    expect(screen.getByText(/Hold Fn while you talk and release it to transcribe and paste/)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Hold to talk' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: 'Press to toggle' })).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('saves the Fn behavior the user picks', async () => {
+    setPlatform('MacIntel');
+    const toggled: DictationSettingsState = { ...FN_SETTINGS, shortcutMode: 'toggle' };
+    const stubs = installBridge({
+      getDictationSettings: vi.fn().mockResolvedValue(FN_SETTINGS),
+      updateDictationSettings: vi.fn().mockResolvedValue({ settings: toggled }),
+    });
+    render(<SettingsWindow {...PROPS} />);
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'Press to toggle' }));
+
+    await waitFor(() => {
+      expect(stubs.updateDictationSettings).toHaveBeenCalledWith({ shortcutMode: 'toggle' });
+    });
+    expect(await screen.findByRole('radio', { name: 'Press to toggle' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+  });
+
+  it('does not offer the Fn behavior for a combo shortcut', async () => {
+    installBridge();
+    render(<SettingsWindow {...PROPS} />);
+
+    await screen.findByRole('button', { name: /Cmd \+ Shift \+ Space/ });
+    expect(screen.queryByRole('radio', { name: 'Hold to talk' })).not.toBeInTheDocument();
+  });
+
+  it('shows the Fn key and how to use it when it is the shortcut', async () => {
+    setPlatform('MacIntel');
+    installBridge({
+      getDictationSettings: vi
+        .fn()
+        .mockResolvedValue({ ...FN_SETTINGS, shortcutMode: 'toggle' } as DictationSettingsState),
+    });
     render(<SettingsWindow {...PROPS} />);
 
     expect(await screen.findByRole('button', { name: /^Fn$/ })).toBeInTheDocument();

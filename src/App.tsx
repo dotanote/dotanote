@@ -240,6 +240,29 @@ export default function App() {
     return bridge.onDictationToggle(() => toggleRecordingRef.current());
   }, [isDesktop]);
 
+  // Hold to talk. The recorder starts asynchronously, so a release that
+  // arrives while the microphone is still opening is remembered and applied
+  // as soon as the recording exists.
+  const recordingRef = useRef(false);
+  const startingRef = useRef(false);
+  const pendingStopRef = useRef<'stop' | 'cancel' | null>(null);
+  const shortcutRef = useRef({
+    start: () => undefined as void | Promise<void>,
+    stop: (_discard: boolean) => undefined as void,
+  });
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    const bridge = getDesktopBridge();
+    const unsubscribers = [
+      bridge?.onDictationStart?.(() => void shortcutRef.current.start()),
+      bridge?.onDictationStop?.(() => shortcutRef.current.stop(false)),
+      bridge?.onDictationCancel?.(() => shortcutRef.current.stop(true)),
+    ];
+
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe?.());
+  }, [isDesktop]);
+
   const [audioSettings, setAudioSettings] = useState<AudioSettings>({
     noiseSuppression: true,
     autoGainControl: true,
@@ -269,6 +292,9 @@ export default function App() {
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  // The recorder reports its last data and its stop after stop() returns, so
+  // a discarded recording has to be recognised when those events arrive.
+  const discardRecordingRef = useRef(false);
   const localTranscriberRef = useRef<LocalTranscriber | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
@@ -472,6 +498,7 @@ export default function App() {
         const mediaRecorder = new MediaRecorder(stream);
         mediaRecorderRef.current = mediaRecorder;
         audioChunksRef.current = [];
+        discardRecordingRef.current = false;
 
         mediaRecorder.ondataavailable = (event) => {
           if (event.data.size > 0) {
@@ -480,6 +507,12 @@ export default function App() {
         };
 
         mediaRecorder.onstop = async () => {
+          if (discardRecordingRef.current) {
+            discardRecordingRef.current = false;
+            audioChunksRef.current = [];
+            setIsProcessing(false);
+            return;
+          }
           const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
           try {
             if (!orchestrator) throw new Error('The orchestrator is not ready.');
@@ -524,6 +557,7 @@ export default function App() {
 
         mediaRecorder.start();
       }
+      recordingRef.current = true;
       setIsRecording(true);
     } catch (err: unknown) {
       console.error('Recording failed:', err);
@@ -534,6 +568,8 @@ export default function App() {
       setRecordingTime(0);
 
       stopVisualizer();
+      // The shortcut already believes a recording began; tell it otherwise.
+      getDesktopBridge()?.reportDictationState?.('idle');
 
       showError(
         'The microphone could not be accessed. Please grant the permissions.',
@@ -560,6 +596,7 @@ export default function App() {
       }
       setIsProcessing(false);
     } else {
+      discardRecordingRef.current = discard;
       mediaRecorderRef.current?.stop();
       if (discard) {
         audioChunksRef.current = [];
@@ -567,8 +604,37 @@ export default function App() {
       }
     }
     stopVisualizer();
+    recordingRef.current = false;
     setIsRecording(false);
     setCurrentText('');
+  }
+
+  async function startFromShortcut() {
+    if (recordingRef.current || startingRef.current) return;
+
+    startingRef.current = true;
+    pendingStopRef.current = null;
+    try {
+      await startRecording();
+    } finally {
+      startingRef.current = false;
+    }
+
+    const pending = pendingStopRef.current;
+    pendingStopRef.current = null;
+    if (pending !== null && recordingRef.current) {
+      stopRecording(pending === 'cancel');
+    }
+  }
+
+  function stopFromShortcut(discard: boolean) {
+    if (startingRef.current) {
+      pendingStopRef.current = discard ? 'cancel' : 'stop';
+      return;
+    }
+    if (recordingRef.current) {
+      stopRecording(discard);
+    }
   }
 
   function toggleRecording() {
@@ -583,7 +649,20 @@ export default function App() {
   // never reaches the handler of the previous render and starts twice.
   useLayoutEffect(() => {
     toggleRecordingRef.current = toggleRecording;
+    shortcutRef.current = { start: startFromShortcut, stop: stopFromShortcut };
   });
+
+  useEffect(() => {
+    recordingRef.current = isRecording;
+  }, [isRecording]);
+
+  // The menu bar icon follows the recorder, and the main process keeps its
+  // Fn state in step with it.
+  useEffect(() => {
+    if (!isDesktop) return;
+    const state = isRecording ? 'recording' : isProcessing ? 'transcribing' : 'idle';
+    getDesktopBridge()?.reportDictationState?.(state);
+  }, [isDesktop, isRecording, isProcessing]);
 
   // The main process owns the clipboard on desktop: the window is usually not
   // focused while dictating, and the browser clipboard fails then.

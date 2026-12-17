@@ -72,7 +72,11 @@ export function DictationSettings() {
   }, [refreshPermissions]);
 
   const update = useCallback(
-    async (patch: { accelerator?: string; pasteIntoFocusedApp?: boolean }) => {
+    async (patch: {
+      accelerator?: string;
+      pasteIntoFocusedApp?: boolean;
+      shortcutMode?: 'hold' | 'toggle';
+    }) => {
       const bridge = getDesktopBridge();
       if (typeof bridge?.updateDictationSettings !== 'function') return;
 
@@ -124,6 +128,7 @@ export function DictationSettings() {
 
   const pasteEnabled = settings?.pasteIntoFocusedApp ?? true;
   const usesFn = settings?.accelerator === FN_ACCELERATOR;
+  const shortcutMode = settings?.shortcutMode ?? 'hold';
 
   return (
     <div className="space-y-6 max-w-xl mb-8">
@@ -162,7 +167,9 @@ export function DictationSettings() {
         )}
         <p className="text-xs text-white/50 px-1">
           {usesFn
-            ? 'Press Fn once to start dictating and once more to stop. If macOS also reacts to Fn, set System Settings > Keyboard > "Press fn key to" to "Do Nothing".'
+            ? shortcutMode === 'hold'
+              ? 'Hold Fn while you talk and release it to transcribe and paste. A quick tap starts dictating, and another tap stops. If macOS also reacts to Fn, set System Settings > Keyboard > "Press fn key to" to "Do Nothing".'
+              : 'Press Fn once to start dictating and once more to stop. If macOS also reacts to Fn, set System Settings > Keyboard > "Press fn key to" to "Do Nothing".'
             : 'Works in any app. Press it to start dictating and again to stop.'}
         </p>
         {settings && !settings.shortcutActive && (
@@ -178,6 +185,32 @@ export function DictationSettings() {
           </p>
         )}
       </div>
+
+      {usesFn && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between p-3 bg-white/5 rounded-lg">
+            <span className="text-sm text-white">Fn behavior</span>
+            <div role="radiogroup" aria-label="Fn behavior" className="flex gap-2">
+              {(['hold', 'toggle'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  role="radio"
+                  aria-checked={shortcutMode === mode}
+                  onClick={() => void update({ shortcutMode: mode })}
+                  className={cn(
+                    'px-3 py-1.5 rounded-md text-xs transition-colors',
+                    shortcutMode === mode
+                      ? 'bg-white text-black'
+                      : 'bg-white/10 text-white hover:bg-white/20'
+                  )}
+                >
+                  {mode === 'hold' ? 'Hold to talk' : 'Press to toggle'}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="space-y-3">
         <div className="flex items-center justify-between p-3 bg-white/5 rounded-lg">

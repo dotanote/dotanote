@@ -28,7 +28,7 @@ _Screenshots use sample data._
 | ------------------------------------------------------- | -------------------------------------------- |
 | Web app with cloud transcription                        | Works                                        |
 | Desktop app on macOS Intel with on-device transcription | Works from the repository (no installer yet) |
-| Global shortcut (Fn) and paste into any app            | Built; manual macOS check pending            |
+| Menu bar app, hold-to-talk Fn, paste without touching the clipboard, dictation settings | Built; manual macOS check pending |
 | Windows, Apple Silicon, on-device engine on the web     | Planned                                      |
 
 Known issue: the first desktop start takes a few minutes, mostly to unpack the model (about 1–2 minutes after the download).
@@ -86,23 +86,46 @@ Built-in format instructions are in English, including **Key Points** (formerly 
 
 ![Independent language selectors on two sample transcript cards](docs/screenshots/card-language.png)
 
-### Dictate into any app (desktop)
+### Menu bar app and dictation into any app (desktop)
+
+dotanote lives in the macOS menu bar. The icon shows what it is doing (ready, recording, transcribing, loading the model). Closing the window keeps the app running and hides its Dock icon; open it again from the menu bar item (**Open dotanote**). Quit from the same menu or with `Cmd + Q`. Start it without the window with `pnpm desktop -- --hidden`.
+
+**Hold to talk (default):**
 
 1. Put the cursor where you want the text (TextEdit, a browser form, Slack).
-2. Tap **Fn** once and speak. Tap **Fn** again to stop.
-3. The text is transcribed on your Mac, saved to the history, copied to the clipboard and pasted at the cursor.
+2. Hold **Fn**, speak, release **Fn**.
+3. The text is transcribed on your Mac, saved to the history and pasted at the cursor. Your clipboard is put back as it was.
 
-| Situation                                 | What happens                                                                   |
-| ----------------------------------------- | ------------------------------------------------------------------------------ |
-| Fn used with another key (Fn+F1, Fn+Delete) | Ignored: only a lone Fn tap toggles dictation                                |
-| dotanote itself is focused                | Saved and copied, not pasted                                                   |
-| Accessibility not allowed                 | Fn falls back to `Cmd + Shift + Space`; the text is copied, not pasted         |
-| "Paste into the focused app" turned off   | Saved and copied only                                                          |
-| Window closed                             | The app keeps running and Fn still works; quit with `Cmd + Q`                  |
+A quick tap on **Fn** (under 300 ms) starts dictating and another tap stops it, for longer dictations. In **Settings > Shortcuts**, "Press to toggle" makes every Fn press a start/stop toggle instead.
+
+| Situation                                   | What happens                                                                              |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Fn used with another key (Fn+F1, Fn+Delete) | Ignored: the recording it started is discarded                                            |
+| dotanote itself is focused                  | Saved and copied, not pasted                                                              |
+| Accessibility not allowed                   | Fn falls back to `Cmd + Shift + Space` (toggle only); the text is copied, not pasted      |
+| "Paste into the focused app" turned off     | Saved and copied only                                                                     |
+| Nobody spoke and voice detection is on      | Nothing is transcribed or pasted                                                          |
+| Another app copies while the paste runs     | Your clipboard is left alone; the dictated text is not removed                            |
+
+**Clipboard:** to paste, dotanote saves every item and format of the clipboard, writes the text, sends `Cmd + V`, waits about 0.6 s and restores the saved content only if the clipboard still holds the dictated text. If it cannot paste (no Accessibility, paste turned off), the text stays in the clipboard instead. The native `pasteboard-helper` keeps every format (files, images, rich text); without it, only text, HTML, RTF and an image come back.
+
+**Menu bar menu:** status line, Open dotanote, Model, Language, voice detection, remove filler words, unload after 5 minutes, the last 5 transcriptions (click one to copy it) and Quit.
+
+**Settings** (menu bar or **Settings > Local Model**; they are saved on your Mac):
+
+| Setting                  | What it does                                                                                                                                                                |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model                    | Which local model transcribes. Others download on first use.                                                                                                                |
+| Language                 | Auto-detect, Spanish, English or Catalan. Whisper and Canary models use it (the model reloads when it changes); Parakeet detects the language itself.                       |
+| Voice detection (VAD)    | Trims silence with Silero VAD and skips the paste when nobody spoke. The 0.6 MB model downloads on first use, checked against a SHA-256; without it dictation works untrimmed. |
+| Remove filler words      | Drops "eh", "ehm", "mmm", "um", "uh", "ah", "hmm" and repeated stutters in Spanish and English. Real words ("este", "pues", "like") stay.                                    |
+| Custom words             | One per line. A plain word (`Kubernetes`) fixes its spelling and capitals; `dota note -> dotanote` replaces a phrase. Applied after transcription.                          |
+| Unload after 5 min idle  | On by default. Frees the model from memory; the next dictation shows "Loading model" and reloads it.                                                                        |
+| History                  | The full history stays in the window; the menu bar keeps the last 5 transcriptions in memory only.                                                                          |
 
 Change the shortcut, or go back to a key combination, in **Settings > Shortcuts**. If macOS also reacts to Fn (emoji picker, input source, its own dictation), set System Settings > Keyboard > "Press fn key to" to **Do Nothing**.
 
-The Fn key is read by a small Swift helper (`electron/native/fn-key-monitor.swift`). `pnpm desktop` compiles it with `swiftc` from the Xcode Command Line Tools; without them the app uses the key combination.
+The Fn key and the clipboard are read by two small Swift helpers (`electron/native/fn-key-monitor.swift`, `electron/native/pasteboard-helper.swift`). `pnpm desktop` compiles them with `swiftc` from the Xcode Command Line Tools; without them the app uses the key combination and a text-only clipboard restore. The menu bar icons are generated by `node electron/assets/generate-tray-icons.mjs`.
 
 ### Keyboard shortcuts
 

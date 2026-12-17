@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
@@ -13,22 +14,47 @@ const {
   clipboard,
   globalShortcut,
   ipcMain,
+  Menu,
+  nativeImage,
   session,
   shell,
   systemPreferences,
+  Tray,
 } = electron;
 
 const {
   FN_ACCELERATOR,
   createDictationController,
   createDictationShortcut,
+  createTranscriptionPipeline,
   insertText,
   parseSettingsPatch,
   readDictationSettings,
   writeDictationSettings,
 } = require('./dictation.cjs');
-const { createFnKeyMonitor, describeFnFailure } = require('./fn-key.cjs');
+const {
+  createFnKeyMonitor,
+  createFnShortcutMachine,
+  describeFnFailure,
+} = require('./fn-key.cjs');
+const { createAppSettingsStore } = require('./app-settings.cjs');
+const {
+  createElectronPasteboard,
+  createNativePasteboard,
+  pasteWithoutClobbering,
+} = require('./clipboard-paste.cjs');
+const { createIdleUnloader } = require('./idle-unload.cjs');
+const { downloadToFile } = require('./model-download.cjs');
+const { defaultHashFile } = require('./model-files.cjs');
 const { createModelService } = require('./model-service.cjs');
+const { buildTrayState, createTray } = require('./tray.cjs');
+const { createRecentHistory } = require('./tray-history.cjs');
+const {
+  VAD_MISSING_NOTE,
+  createVadService,
+  downloadVadModel,
+  isVadModelInstalled,
+} = require('./vad.cjs');
 const { getDefaultModel } = require('./model-catalog.cjs');
 const { sherpaVersion } = require('./recognizer.cjs');
 
@@ -53,7 +79,16 @@ const CHANNELS = {
   permissions: 'dotanote:permissions',
   openPermissionSettings: 'dotanote:open-permission-settings',
   dictationToggle: 'dotanote:dictation-toggle',
+  dictationStart: 'dotanote:dictation-start',
+  dictationStop: 'dotanote:dictation-stop',
+  dictationCancel: 'dotanote:dictation-cancel',
+  dictationState: 'dotanote:dictation-state',
+  appSettings: 'dotanote:app-settings',
+  updateAppSettings: 'dotanote:update-app-settings',
+  appSettingsChanged: 'dotanote:app-settings-changed',
 };
+
+const DICTATION_STATES = ['idle', 'recording', 'transcribing'];
 
 const MAX_INSERT_TEXT_LENGTH = 100000;
 
@@ -70,23 +105,43 @@ let lastNotice = null;
 let lastModelStatus = null;
 let isQuitting = false;
 let dictationSettings = null;
+let appSettings = null;
+let dictationState = 'idle';
+let tray = null;
+let idleUnloader = null;
+let vadDownloading = false;
+let vadError = null;
+
+const recentHistory = createRecentHistory();
 
 /** The window stays alive while hidden, so the hotkey works with it closed. */
 function isWindowAlive() {
   return mainWindow !== null && !mainWindow.isDestroyed();
 }
 
-function toggleDictation() {
+function sendToWindow(channel, payload) {
   if (isWindowAlive()) {
-    mainWindow.webContents.send(CHANNELS.dictationToggle);
+    mainWindow.webContents.send(channel, payload);
   }
 }
+
+function toggleDictation() {
+  sendToWindow(CHANNELS.dictationToggle);
+}
+
+/** What a Fn press means: hold to talk, a short tap to latch, or plain toggle. */
+const fnShortcutMachine = createFnShortcutMachine({
+  getMode: () => dictationSettings?.shortcutMode ?? 'hold',
+  onStart: () => sendToWindow(CHANNELS.dictationStart),
+  onStop: () => sendToWindow(CHANNELS.dictationStop),
+  onCancel: () => sendToWindow(CHANNELS.dictationCancel),
+});
 
 const fnKeyMonitor = createFnKeyMonitor({
   spawn,
   binaryPath: path.join(__dirname, 'native', 'bin', 'fn-key-monitor'),
   exists: fs.existsSync,
-  onTap: toggleDictation,
+  onEvent: (event) => fnShortcutMachine.feed(event),
   onExit: (reason) => dictationController.handleFnExit(reason),
 });
 
@@ -128,11 +183,11 @@ const modelService = createModelService({
         `MODEL_STATUS status=${status.status}` +
           (status.message ? ` message=${JSON.stringify(status.message)}` : '')
       );
+      // Download progress arrives many times a second; the menu only needs the steps.
+      refreshTray();
     }
 
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send(CHANNELS.modelStatusChanged, status);
-    }
+    sendToWindow(CHANNELS.modelStatusChanged, status);
   },
 });
 
@@ -151,10 +206,7 @@ function isDevMode() {
  */
 function sendNotice(notice) {
   lastNotice = notice;
-
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(CHANNELS.notice, notice);
-  }
+  sendToWindow(CHANNELS.notice, notice);
 }
 
 /**
@@ -198,6 +250,7 @@ function getDictationState() {
   return {
     accelerator: dictationSettings.accelerator,
     pasteIntoFocusedApp: dictationSettings.pasteIntoFocusedApp,
+    shortcutMode: dictationSettings.shortcutMode,
     shortcutActive: dictationController.isActive(dictationSettings.accelerator),
   };
 }
@@ -228,6 +281,39 @@ function sendPasteKeystroke() {
       (error) => (error ? reject(error) : resolve())
     );
   });
+}
+
+const PASTEBOARD_HELPER = path.join(__dirname, 'native', 'bin', 'pasteboard-helper');
+
+function runPasteboardHelper(args, input) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      PASTEBOARD_HELPER,
+      args,
+      { timeout: PASTE_TIMEOUT_MS },
+      (error, stdout) => (error ? reject(error) : resolve(stdout))
+    );
+    child.stdin.end(input ?? '');
+  });
+}
+
+/** NSPasteboard through the helper when it is built; Electron's clipboard otherwise. */
+function createPasteboard() {
+  if (process.platform === 'darwin' && fs.existsSync(PASTEBOARD_HELPER)) {
+    return createNativePasteboard({
+      run: runPasteboardHelper,
+      makeTempDirectory: () => fs.mkdtempSync(path.join(os.tmpdir(), 'dotanote-pasteboard-')),
+      removeDirectory: (directory) => fs.rmSync(directory, { recursive: true, force: true }),
+    });
+  }
+
+  return createElectronPasteboard({ clipboard, nativeImage });
+}
+
+const pasteboard = createPasteboard();
+
+function pasteText(text) {
+  return pasteWithoutClobbering(text, { pasteboard, sendPaste: sendPasteKeystroke });
 }
 
 async function openPermissionSettings(kind) {
@@ -287,6 +373,7 @@ function registerDictationHandlers() {
       isAppFocused: () => isWindowAlive() && mainWindow.isFocused(),
       isAccessibilityTrusted,
       sendPasteKeystroke,
+      pasteText,
     });
   });
 
@@ -333,10 +420,11 @@ async function startDictation() {
 
 function registerIpcHandlers() {
   registerDictationHandlers();
+  registerAppSettingsHandlers();
 
   ipcMain.handle(CHANNELS.transcribe, async (_event, buffer) => {
     try {
-      return await modelService.transcribe(buffer);
+      return await transcriptionPipeline.transcribe(buffer);
     } catch (error) {
       console.error('TRANSCRIPTION_FAILED', error);
       throw new Error(error?.message ?? 'Local transcription failed.', { cause: error });
@@ -402,6 +490,204 @@ function configurePermissions() {
   );
 }
 
+const startHidden = process.argv.includes('--hidden');
+
+let appSettingsStore = null;
+
+const vadService = createVadService({
+  getUserDataPath: () => app.getPath('userData'),
+  sherpa,
+});
+
+const transcriptionPipeline = createTranscriptionPipeline({
+  modelService,
+  getSettings: () => appSettings,
+  vad: vadService,
+  history: {
+    add: (text) => {
+      recentHistory.add(text);
+      refreshTray();
+    },
+  },
+  idle: {
+    markBusy: () => idleUnloader?.markBusy(),
+    markIdle: () => idleUnloader?.markIdle(),
+  },
+});
+
+function showWindow() {
+  if (!isWindowAlive()) {
+    createWindow();
+    void loadRenderer();
+    return;
+  }
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  void app.dock?.show();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+/** The text shown under the voice detection toggle when it cannot work. */
+function describeVad() {
+  if (vadDownloading) {
+    return 'Downloading the voice detection model...';
+  }
+  if (vadError) {
+    return `${vadError} Dictation continues without voice detection.`;
+  }
+  if (!isVadModelInstalled(app.getPath('userData'))) {
+    return VAD_MISSING_NOTE;
+  }
+  return null;
+}
+
+/** Downloads the voice detection model when it is on and missing. */
+async function ensureVadModel() {
+  if (!appSettings.vad || vadDownloading || isVadModelInstalled(app.getPath('userData'))) {
+    return;
+  }
+
+  vadDownloading = true;
+  vadError = null;
+  notifyAppSettingsChanged();
+
+  const result = await downloadVadModel({
+    userDataPath: app.getPath('userData'),
+    download: ({ url, destination }) => downloadToFile({ url, destination }),
+    hashFile: defaultHashFile,
+  });
+
+  vadDownloading = false;
+  vadError = result.ok ? null : result.error;
+  console.log(`VAD_MODEL ${result.ok ? 'installed' : `failed message=${JSON.stringify(result.error)}`}`);
+  notifyAppSettingsChanged();
+}
+
+function getAppSettingsState() {
+  const note = describeVad();
+  const effective = modelService.languageFor(appSettings.language);
+
+  return {
+    ...appSettings,
+    vadAvailable: vadService.isAvailable(),
+    vadNote: appSettings.vad ? note : null,
+    languageNote:
+      appSettings.language !== 'auto' && effective === 'auto'
+        ? 'The selected model detects the language itself.'
+        : null,
+  };
+}
+
+function notifyAppSettingsChanged() {
+  sendToWindow(CHANNELS.appSettingsChanged, getAppSettingsState());
+  refreshTray();
+}
+
+/** One entry point for the window and the tray, so both apply a change the same way. */
+async function applyAppSettings(patch) {
+  const result = appSettingsStore.update(patch);
+  if (!result.ok) {
+    return { settings: getAppSettingsState(), error: result.error };
+  }
+
+  const previous = appSettings;
+  appSettings = result.settings;
+  let warning = result.warning;
+
+  if (appSettings.unloadAfterIdle !== previous.unloadAfterIdle) {
+    idleUnloader.setEnabled(appSettings.unloadAfterIdle);
+  }
+  if (appSettings.vad && !previous.vad) {
+    void ensureVadModel();
+  }
+  if (appSettings.language !== previous.language) {
+    try {
+      await modelService.setLanguage(appSettings.language);
+    } catch (error) {
+      warning = `The language could not be applied: ${error?.message ?? 'unknown error'}.`;
+    }
+  }
+
+  notifyAppSettingsChanged();
+
+  return { settings: getAppSettingsState(), ...(warning ? { warning } : {}) };
+}
+
+function registerAppSettingsHandlers() {
+  ipcMain.handle(CHANNELS.appSettings, () => getAppSettingsState());
+  ipcMain.handle(CHANNELS.updateAppSettings, (_event, patch) => applyAppSettings(patch));
+
+  // The renderer owns the recorder; the main process only mirrors its state.
+  ipcMain.on(CHANNELS.dictationState, (_event, state) => {
+    if (!DICTATION_STATES.includes(state)) {
+      return;
+    }
+
+    dictationState = state;
+    fnShortcutMachine.sync(state === 'recording');
+    if (state === 'idle') {
+      idleUnloader?.markIdle();
+    } else {
+      idleUnloader?.markBusy();
+    }
+    refreshTray();
+  });
+}
+
+function getTrayState() {
+  const status = modelService.getStatus();
+
+  return buildTrayState({
+    dictation: dictationState,
+    modelStatus: status.status,
+    modelMessage: status.message,
+    catalog: modelService.getModelCatalog(),
+    settings: appSettings,
+    vadNote: describeVad(),
+    recent: recentHistory.list(),
+    accessibilityMissing: dictationSettings.pasteIntoFocusedApp && !isAccessibilityTrusted(),
+  });
+}
+
+function refreshTray() {
+  if (tray !== null && appSettings !== null && dictationSettings !== null) {
+    tray.refresh();
+  }
+}
+
+function createMenuBarItem() {
+  tray = createTray({
+    Tray,
+    Menu,
+    nativeImage,
+    assetsDir: path.join(__dirname, 'assets'),
+    getState: getTrayState,
+    actions: {
+      onOpen: showWindow,
+      onSelectModel: (modelId) => {
+        modelService
+          .selectModel(modelId)
+          .catch((error) => {
+            console.error('MODEL_SELECT_FAILED', error);
+            sendNotice({
+              type: 'error',
+              title: 'Model not changed',
+              description: error?.message ?? 'The model could not be selected.',
+            });
+          })
+          .finally(refreshTray);
+      },
+      onSelectLanguage: (language) => void applyAppSettings({ language }),
+      onToggle: (key, value) => void applyAppSettings({ [key]: value }),
+      onCopyRecent: (text) => clipboard.writeText(text),
+      onQuit: () => app.quit(),
+    },
+  });
+  tray.refresh();
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1180,
@@ -424,7 +710,11 @@ function createWindow() {
     },
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.once('ready-to-show', () => {
+    if (!startHidden) {
+      mainWindow?.show();
+    }
+  });
 
   mainWindow.webContents.on('did-finish-load', () => {
     if (lastNotice) {
@@ -452,6 +742,12 @@ function createWindow() {
       event.preventDefault();
       mainWindow.hide();
     }
+  });
+
+  // A menu bar app has no Dock icon while its window is away.
+  mainWindow.on('show', () => void app.dock?.show());
+  mainWindow.on('hide', () => {
+    if (!isQuitting) app.dock?.hide();
   });
 
   mainWindow.on('closed', () => {
@@ -570,29 +866,37 @@ function startApp() {
     return;
   }
 
-  app.on('second-instance', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) {
-      return;
-    }
-    if (mainWindow.isMinimized()) {
-      mainWindow.restore();
-    }
-    mainWindow.show();
-    mainWindow.focus();
-  });
+  app.on('second-instance', showWindow);
 
   app
     .whenReady()
     .then(async () => {
       configurePermissions();
       dictationSettings = readDictationSettings(app.getPath('userData'));
+      appSettingsStore = createAppSettingsStore({ userDataPath: app.getPath('userData') });
+      appSettings = appSettingsStore.get();
+      idleUnloader = createIdleUnloader({
+        enabled: appSettings.unloadAfterIdle,
+        onUnload: () => {
+          // A recording in progress will need the model within seconds.
+          if (dictationState === 'idle') {
+            void modelService.unload().then(refreshTray);
+          }
+        },
+      });
+      await modelService.setLanguage(appSettings.language);
       registerIpcHandlers();
+      createMenuBarItem();
+      if (startHidden) {
+        app.dock?.hide();
+      }
       createWindow();
       await loadRenderer();
 
       // The recognizer loads in the background, so the first dictation does
       // not wait for the cold load, nor for a slow shortcut helper.
-      void modelService.prepare();
+      void modelService.prepare().then(() => idleUnloader.markIdle());
+      void ensureVadModel();
       await startDictation();
       void requestMicrophoneAccess();
     })
@@ -631,14 +935,12 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('activate', () => {
-  if (isWindowAlive()) {
-    mainWindow.show();
-  }
-});
+app.on('activate', showWindow);
 
 app.on('will-quit', () => {
   dictationController.dispose();
+  idleUnloader?.dispose();
+  tray?.destroy();
 });
 
 app.on('before-quit', () => {

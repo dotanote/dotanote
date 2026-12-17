@@ -104,9 +104,36 @@ export interface DictationSettingsState {
   accelerator: string;
   /** Paste the transcript into the focused app after copying it. */
   pasteIntoFocusedApp: boolean;
+  /** `hold`: record while Fn is held. `toggle`: press once to start, once to stop. */
+  shortcutMode: 'hold' | 'toggle';
   /** The accelerator is registered right now. */
   shortcutActive: boolean;
 }
+
+export type DictationLanguage = 'auto' | 'es' | 'en' | 'ca';
+
+export type DictationState = 'idle' | 'recording' | 'transcribing';
+
+/** The dictation preferences the main process applies to every transcript. */
+export interface AppSettingsState {
+  language: DictationLanguage;
+  /** Trim silence and skip recordings without speech. */
+  vad: boolean;
+  removeFillers: boolean;
+  /** Plain words or `wrong -> right` replacements. */
+  customWords: string[];
+  unloadAfterIdle: boolean;
+  /** The voice detection model is installed. */
+  vadAvailable: boolean;
+  /** Why voice detection is not working, shown under its toggle. */
+  vadNote: string | null;
+  /** Why the chosen language has no effect on the loaded model. */
+  languageNote: string | null;
+}
+
+export type AppSettingsPatch = Partial<
+  Pick<AppSettingsState, 'language' | 'vad' | 'removeFillers' | 'customWords' | 'unloadAfterIdle'>
+>;
 
 /** What happened to a transcript the main process was asked to insert. */
 export interface InsertTextResult {
@@ -155,6 +182,7 @@ export interface DesktopBridge {
   updateDictationSettings?(patch: {
     accelerator?: string;
     pasteIntoFocusedApp?: boolean;
+    shortcutMode?: 'hold' | 'toggle';
   }): Promise<{ settings: DictationSettingsState; error?: string }>;
   /** Copies the transcript to the clipboard and pastes it into the focused app when allowed. */
   insertText?(text: string): Promise<InsertTextResult>;
@@ -164,6 +192,22 @@ export interface DesktopBridge {
   openPermissionSettings?(kind: 'microphone' | 'accessibility'): Promise<DesktopPermissions>;
   /** Subscribes to the global dictation shortcut; returns an unsubscribe function. */
   onDictationToggle?(listener: () => void): () => void;
+  /** Hold to talk: recording should start. */
+  onDictationStart?(listener: () => void): () => void;
+  /** Hold to talk: recording should stop and be transcribed. */
+  onDictationStop?(listener: () => void): () => void;
+  /** The key press was a chord: discard the recording. */
+  onDictationCancel?(listener: () => void): () => void;
+  /** Tells the menu bar item what the recorder is doing. */
+  reportDictationState?(state: DictationState): void;
+  /** The language, voice detection, filler, custom word and unload settings. */
+  getAppSettings?(): Promise<AppSettingsState>;
+  /** Changes those settings; `error` explains a rejected change, `warning` a partial one. */
+  updateAppSettings?(
+    patch: AppSettingsPatch
+  ): Promise<{ settings: AppSettingsState; error?: string; warning?: string }>;
+  /** Subscribes to settings changed from the menu bar. */
+  onAppSettingsChanged?(listener: (settings: AppSettingsState) => void): () => void;
 }
 
 /**
