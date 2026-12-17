@@ -30,11 +30,47 @@ const CC_BY_4_0 = {
   url: 'https://creativecommons.org/licenses/by/4.0/',
 };
 
+const MIT = {
+  id: 'MIT',
+  name: 'MIT License',
+  url: 'https://opensource.org/license/mit',
+};
+
 const OPENMDW_1_1 = {
   id: 'OpenMDW-1.1',
   name: 'Open Model, Data, and Software License 1.1',
   url: 'https://openmdw.ai/license/1-1/',
 };
+
+/**
+ * The sherpa-onnx int8 exports of Whisper and Canary, converted and published
+ * by the sherpa-onnx author. Each one is pinned to a revision.
+ */
+function huggingFaceSource(repository, revision) {
+  return {
+    type: 'files',
+    repository,
+    revision,
+    baseUrl: `https://huggingface.co/${repository}/resolve/${revision}`,
+  };
+}
+
+/** Language codes Whisper understands. */
+const WHISPER_LANGUAGES = [
+  'en', 'zh', 'de', 'es', 'ru', 'ko', 'fr', 'ja', 'pt', 'tr', 'pl', 'ca', 'nl', 'ar', 'sv', 'it',
+  'id', 'hi', 'fi', 'vi', 'he', 'uk', 'el', 'ms', 'cs', 'ro', 'da', 'hu', 'ta', 'no', 'th', 'ur',
+  'hr', 'bg', 'lt', 'la', 'mi', 'ml', 'cy', 'sk', 'te', 'fa', 'lv', 'bn', 'sr', 'az', 'sl', 'kn',
+  'et', 'mk', 'br', 'eu', 'is', 'hy', 'ne', 'mn', 'bs', 'kk', 'sq', 'sw', 'gl', 'mr', 'pa', 'si',
+  'km', 'sn', 'yo', 'so', 'af', 'oc', 'ka', 'be', 'tg', 'sd', 'gu', 'am', 'yi', 'lo', 'uz', 'fo',
+  'ht', 'ps', 'tk', 'nn', 'mt', 'sa', 'lb', 'my', 'bo', 'tl', 'mg', 'as', 'tt', 'haw', 'ln', 'ha',
+  'ba', 'jw', 'su',
+];
+
+/** The 25 European languages of Parakeet TDT 0.6B v3. Catalan is not one of them. */
+const PARAKEET_V3_LANGUAGES = [
+  'bg', 'hr', 'cs', 'da', 'nl', 'en', 'et', 'fi', 'fr', 'de', 'el', 'hu', 'it', 'lv', 'lt', 'mt',
+  'pl', 'pt', 'ro', 'sk', 'sl', 'es', 'sv', 'ru', 'uk',
+];
 
 /**
  * The files a transducer model needs, with the size and the digest that
@@ -153,12 +189,132 @@ const NEMOTRON_FILES = runtimeFiles([
   },
 ]);
 
+const WHISPER_REPOSITORY_PREFIX = 'csukuangfj/sherpa-onnx-';
+const WHISPER_SMALL_REVISION = '8f3c18b358db4d1f2fc1eae49d75cd20989e4309';
+const WHISPER_TURBO_REVISION = '2ca6ff69fc878651b770880507669577ac41c2ff';
+const WHISPER_MEDIUM_REVISION = '8c31d28503847560985df21f90e14f0c736e075e';
+const CANARY_REVISION = '9077164e0d3dd1d5353743e89ceaa1d3a770838c';
+
+const WHISPER_SMALL_SOURCE = huggingFaceSource(
+  `${WHISPER_REPOSITORY_PREFIX}whisper-small`,
+  WHISPER_SMALL_REVISION
+);
+const WHISPER_TURBO_SOURCE = huggingFaceSource(
+  `${WHISPER_REPOSITORY_PREFIX}whisper-turbo`,
+  WHISPER_TURBO_REVISION
+);
+const WHISPER_MEDIUM_SOURCE = huggingFaceSource(
+  `${WHISPER_REPOSITORY_PREFIX}whisper-medium`,
+  WHISPER_MEDIUM_REVISION
+);
+const CANARY_SOURCE = huggingFaceSource(
+  `${WHISPER_REPOSITORY_PREFIX}nemo-canary-180m-flash-en-es-de-fr-int8`,
+  CANARY_REVISION
+);
+
+const WHISPER_SMALL_FILES = runtimeFiles(
+  [
+    {
+      role: 'encoder',
+      name: 'small-encoder.int8.onnx',
+      bytes: 112442483,
+      sha256: '4cbe7b22fa9026b843b60a68640c747de05bafb1a11b57edc0e66c232d9f33a9',
+    },
+    {
+      role: 'decoder',
+      name: 'small-decoder.int8.onnx',
+      bytes: 262226114,
+      sha256: 'acad50b5c782696e91b55914cc5ab4f756f1532f76e22aa6fc615f39fb69a8ee',
+    },
+    {
+      role: 'tokens',
+      name: 'small-tokens.txt',
+      bytes: 816730,
+      sha256: 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126',
+    },
+  ],
+  WHISPER_SMALL_SOURCE.baseUrl
+);
+
+const WHISPER_TURBO_FILES = runtimeFiles(
+  [
+    {
+      role: 'encoder',
+      name: 'turbo-encoder.int8.onnx',
+      bytes: 674716297,
+      sha256: 'b02dcdf54f348741e93fe732b67d933c8dcb6735655f710640143081db38878b',
+    },
+    {
+      role: 'decoder',
+      name: 'turbo-decoder.int8.onnx',
+      bytes: 361080764,
+      sha256: '20accd02388482eb3a46bd615631adfdc85e1eb2c7db9ea3f02a40ffe6b81547',
+    },
+    {
+      role: 'tokens',
+      name: 'turbo-tokens.txt',
+      bytes: 816730,
+      sha256: 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126',
+    },
+  ],
+  WHISPER_TURBO_SOURCE.baseUrl
+);
+
+const WHISPER_MEDIUM_FILES = runtimeFiles(
+  [
+    {
+      role: 'encoder',
+      name: 'medium-encoder.int8.onnx',
+      bytes: 374196283,
+      sha256: '1c54582b4d829de0089f6cb63bbbdb3bf7555398bacaf855fbecf1a84dfd193e',
+    },
+    {
+      role: 'decoder',
+      name: 'medium-decoder.int8.onnx',
+      bytes: 571059257,
+      sha256: '595d00a338a365a7bfa0ca7f296cabc639583bef770ab6130df90f49a6412747',
+    },
+    {
+      role: 'tokens',
+      name: 'medium-tokens.txt',
+      bytes: 816730,
+      sha256: 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126',
+    },
+  ],
+  WHISPER_MEDIUM_SOURCE.baseUrl
+);
+
+const CANARY_FILES = runtimeFiles(
+  [
+    {
+      role: 'encoder',
+      name: 'encoder.int8.onnx',
+      bytes: 132678643,
+      sha256: '7a75b4e2a5857a6dcc0819503bbe3fad66943db4a3ccf21d3f27c633667d303f',
+    },
+    {
+      role: 'decoder',
+      name: 'decoder.int8.onnx',
+      bytes: 74437848,
+      sha256: 'e41a2ab9c0c2fe81a1e8ade5a45fb02a74bc4db7d1f91b89a54a25e2cf79cba2',
+    },
+    {
+      role: 'tokens',
+      name: 'tokens.txt',
+      bytes: 53555,
+      sha256: '2dae6fc7815f9640645e0c765522b278ee0cef49b482d91f6913e334628d3e77',
+    },
+  ],
+  CANARY_SOURCE.baseUrl
+);
+
 const MODELS = [
   {
     id: 'parakeet-tdt-0.6b-v3-int8',
     displayName: 'NVIDIA Parakeet TDT 0.6B v3 (int8)',
     modelName: V3_ARCHIVE_NAME,
     kind: 'offline',
+    languages: PARAKEET_V3_LANGUAGES,
     directoryName: V3_ARCHIVE_NAME,
     source: {
       type: 'archive',
@@ -190,6 +346,7 @@ const MODELS = [
     displayName: 'Moondream Parakeet Ultra (int8)',
     modelName: 'parakeet-ultra-int8',
     kind: 'offline',
+    languages: PARAKEET_V3_LANGUAGES,
     directoryName: `parakeet-ultra-int8-tpmaerk-${ULTRA_REVISION}`,
     source: {
       type: 'files',
@@ -220,6 +377,9 @@ const MODELS = [
     displayName: 'NVIDIA Nemotron 3.5 ASR Streaming 0.6B (int8)',
     modelName: NEMOTRON_ARCHIVE_NAME,
     kind: 'streaming',
+    // Only the languages checked on this model: the package README names
+    // "en", "ja" and "auto", and the FLEURS benchmark ran es, en and fr.
+    languages: ['es', 'en', 'fr', 'ja'],
     directoryName: NEMOTRON_ARCHIVE_NAME,
     source: {
       type: 'archive',
@@ -241,6 +401,103 @@ const MODELS = [
       decodingMethod: 'greedy_search',
       provider: 'cpu',
       streaming: streamingSettings({ chunkMs: 100, language: 'es', tailPaddingMs: 1120 }),
+    },
+  },
+  {
+    id: 'whisper-small-int8',
+    displayName: 'OpenAI Whisper Small (int8)',
+    modelName: 'whisper-small',
+    kind: 'offline',
+    languages: WHISPER_LANGUAGES,
+    directoryName: `whisper-small-int8-csukuangfj-${WHISPER_SMALL_REVISION}`,
+    source: WHISPER_SMALL_SOURCE,
+    files: WHISPER_SMALL_FILES,
+    totalBytes: totalBytesOf(WHISPER_SMALL_FILES),
+    license: {
+      ...MIT,
+      attribution: 'OpenAI Whisper (openai/whisper), ONNX int8 export by the sherpa-onnx project',
+    },
+    recognizer: {
+      type: 'offline',
+      modelType: 'whisper',
+      featureDim: 80,
+      sampleRate: 16000,
+      decodingMethod: 'greedy_search',
+      provider: 'cpu',
+      streaming: streamingSettings(),
+    },
+  },
+  {
+    id: 'whisper-large-v3-turbo-int8',
+    displayName: 'OpenAI Whisper Large v3 Turbo (int8)',
+    modelName: 'whisper-large-v3-turbo',
+    kind: 'offline',
+    languages: WHISPER_LANGUAGES,
+    directoryName: `whisper-large-v3-turbo-int8-csukuangfj-${WHISPER_TURBO_REVISION}`,
+    source: WHISPER_TURBO_SOURCE,
+    files: WHISPER_TURBO_FILES,
+    totalBytes: totalBytesOf(WHISPER_TURBO_FILES),
+    license: {
+      ...MIT,
+      attribution: 'OpenAI Whisper (openai/whisper), ONNX int8 export by the sherpa-onnx project',
+    },
+    recognizer: {
+      type: 'offline',
+      modelType: 'whisper',
+      featureDim: 128,
+      sampleRate: 16000,
+      decodingMethod: 'greedy_search',
+      provider: 'cpu',
+      streaming: streamingSettings(),
+    },
+  },
+  {
+    id: 'whisper-medium-int8',
+    displayName: 'OpenAI Whisper Medium (int8)',
+    modelName: 'whisper-medium',
+    kind: 'offline',
+    languages: WHISPER_LANGUAGES,
+    directoryName: `whisper-medium-int8-csukuangfj-${WHISPER_MEDIUM_REVISION}`,
+    source: WHISPER_MEDIUM_SOURCE,
+    files: WHISPER_MEDIUM_FILES,
+    totalBytes: totalBytesOf(WHISPER_MEDIUM_FILES),
+    license: {
+      ...MIT,
+      attribution: 'OpenAI Whisper (openai/whisper), ONNX int8 export by the sherpa-onnx project',
+    },
+    recognizer: {
+      type: 'offline',
+      modelType: 'whisper',
+      featureDim: 80,
+      sampleRate: 16000,
+      decodingMethod: 'greedy_search',
+      provider: 'cpu',
+      streaming: streamingSettings(),
+    },
+  },
+  {
+    id: 'canary-180m-flash-int8',
+    displayName: 'NVIDIA Canary 180M Flash (int8)',
+    modelName: 'canary-180m-flash',
+    kind: 'offline',
+    languages: ['en', 'es', 'de', 'fr'],
+    directoryName: `canary-180m-flash-int8-csukuangfj-${CANARY_REVISION}`,
+    source: CANARY_SOURCE,
+    files: CANARY_FILES,
+    totalBytes: totalBytesOf(CANARY_FILES),
+    license: {
+      ...CC_BY_4_0,
+      attribution: 'NVIDIA Canary 180M Flash (nvidia/canary-180m-flash), ONNX int8 export by the sherpa-onnx project',
+    },
+    recognizer: {
+      type: 'offline',
+      modelType: 'canary',
+      featureDim: 128,
+      defaultLanguage: 'en',
+      sampleRate: 16000,
+      decodingMethod: 'greedy_search',
+      provider: 'cpu',
+      streaming: streamingSettings(),
     },
   },
 ];

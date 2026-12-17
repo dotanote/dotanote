@@ -108,6 +108,81 @@ export interface DesktopNotice {
   description: string;
 }
 
+/** The settings of the global dictation shortcut, as the main process holds them. */
+export interface DictationSettingsState {
+  /** Electron accelerator, for example `CommandOrControl+Shift+Space`. */
+  accelerator: string;
+  /** Paste the transcript into the focused app after copying it. */
+  pasteIntoFocusedApp: boolean;
+  /** `hold`: record while Fn is held. `toggle`: press once to start, once to stop. */
+  shortcutMode: 'hold' | 'toggle';
+  /** The accelerator is registered right now. */
+  shortcutActive: boolean;
+}
+
+export type DictationLanguage = 'auto' | 'es' | 'en' | 'ca';
+
+export type DictationState = 'idle' | 'recording' | 'transcribing';
+
+/** Where on the screen the recording pill floats. */
+export type PillPosition =
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right'
+  | 'top-left'
+  | 'top-center'
+  | 'top-right';
+
+/** The dictation preferences the main process applies to every transcript. */
+export interface AppSettingsState {
+  language: DictationLanguage;
+  /** The languages the selected model handles, `auto` first. */
+  languages: DictationLanguage[];
+  /** Trim silence and skip recordings without speech. */
+  vad: boolean;
+  removeFillers: boolean;
+  /** Plain words or `wrong -> right` replacements. */
+  customWords: string[];
+  unloadAfterIdle: boolean;
+  /** A floating pill shows recording and transcribing while another app is in front. */
+  showRecordingPill: boolean;
+  pillPosition: PillPosition;
+  /** The voice detection model is installed. */
+  vadAvailable: boolean;
+  /** Why voice detection is not working, shown under its toggle. */
+  vadNote: string | null;
+  /** Why the chosen language has no effect on the loaded model. */
+  languageNote: string | null;
+}
+
+export type AppSettingsPatch = Partial<
+  Pick<
+    AppSettingsState,
+    | 'language'
+    | 'vad'
+    | 'removeFillers'
+    | 'customWords'
+    | 'unloadAfterIdle'
+    | 'showRecordingPill'
+    | 'pillPosition'
+  >
+>;
+
+/** What happened to a transcript the main process was asked to insert. */
+export interface InsertTextResult {
+  copied: boolean;
+  pasted: boolean;
+  /** Why the text was not pasted. */
+  reason?: 'empty' | 'disabled' | 'app-focused' | 'accessibility' | 'unsupported' | 'failed';
+}
+
+/** The operating system permissions dictation depends on. */
+export interface DesktopPermissions {
+  microphone: 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown' | 'not-applicable';
+  /** Allowed to send keystrokes to other apps (needed to paste). */
+  accessibility: boolean;
+}
+
 /**
  * The only surface the Electron preload exposes to the React app.
  *
@@ -131,6 +206,49 @@ export interface DesktopBridge {
   onModelStatus(listener: (status: DesktopModelStatus) => void): () => void;
   /** Subscribes to notices from the main process. */
   onNotice(listener: (notice: DesktopNotice) => void): () => void;
+  // The dictation methods are optional: an older preload does not have them,
+  // so the renderer checks before calling.
+
+  /** The dictation shortcut and paste settings. */
+  getDictationSettings?(): Promise<DictationSettingsState>;
+  /** Changes the shortcut or the paste setting; `error` explains a rejected change. */
+  updateDictationSettings?(patch: {
+    accelerator?: string;
+    pasteIntoFocusedApp?: boolean;
+    shortcutMode?: 'hold' | 'toggle';
+  }): Promise<{ settings: DictationSettingsState; error?: string }>;
+  /** Copies the transcript to the clipboard and pastes it into the focused app when allowed. */
+  insertText?(text: string): Promise<InsertTextResult>;
+  /** The state of the microphone and Accessibility permissions. */
+  getPermissions?(): Promise<DesktopPermissions>;
+  /** Opens the system settings (or the permission prompt) for one permission. */
+  openPermissionSettings?(kind: 'microphone' | 'accessibility'): Promise<DesktopPermissions>;
+  /** Subscribes to the global dictation shortcut; returns an unsubscribe function. */
+  onDictationToggle?(listener: () => void): () => void;
+  /** Hold to talk: recording should start. */
+  onDictationStart?(listener: () => void): () => void;
+  /** Hold to talk: recording should stop and be transcribed. */
+  onDictationStop?(listener: () => void): () => void;
+  /** The key press was a chord: discard the recording. */
+  onDictationCancel?(listener: () => void): () => void;
+  /** Tells the menu bar item what the recorder is doing. */
+  reportDictationState?(state: DictationState): void;
+  /** The language, voice detection, filler, custom word and unload settings. */
+  getAppSettings?(): Promise<AppSettingsState>;
+  /** Changes those settings; `error` explains a rejected change, `warning` a partial one. */
+  updateAppSettings?(
+    patch: AppSettingsPatch
+  ): Promise<{ settings: AppSettingsState; error?: string; warning?: string }>;
+  /** Subscribes to settings changed from the menu bar. */
+  onAppSettingsChanged?(listener: (settings: AppSettingsState) => void): () => void;
+  /** Shows sample pills on screen so the user can pick where the recording pill appears. */
+  openPillChooser?(): void;
+  /** Empties the menu bar list after the window confirmed; the window clears its own entries. */
+  clearHistory?(): Promise<void>;
+  /** Tells the menu bar how many transcriptions the window holds. */
+  reportHistoryCount?(count: number): void;
+  /** The menu bar cleared the history, so the window drops its entries too. */
+  onHistoryCleared?(listener: () => void): () => void;
   /** Writes a new transcript into the export folder (General → Auto-Export). */
   exportTranscript(request: DesktopExportRequest): Promise<{ path: string }>;
 }

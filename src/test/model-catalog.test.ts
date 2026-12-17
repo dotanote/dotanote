@@ -43,6 +43,7 @@ interface RecognizerConfig {
   sampleRate: number;
   decodingMethod: string;
   provider: string;
+  defaultLanguage?: string;
   streaming: { chunkMs: number; language: string } | null;
 }
 
@@ -51,6 +52,7 @@ interface CatalogModel {
   displayName: string;
   modelName: string;
   kind: ModelKind;
+  languages: string[];
   directoryName: string;
   source: ModelSource;
   files: RuntimeFile[];
@@ -84,6 +86,12 @@ const NEMOTRON_ID = 'nemotron-3.5-streaming-560ms-int8';
 
 const ULTRA_REVISION = 'b86784a3a5356cbd126f710b61cd90c5fe5898f1';
 
+const WHISPER_SMALL_ID = 'whisper-small-int8';
+const WHISPER_TURBO_ID = 'whisper-large-v3-turbo-int8';
+const WHISPER_MEDIUM_ID = 'whisper-medium-int8';
+const CANARY_ID = 'canary-180m-flash-int8';
+const HUGGING_FACE_REVISION = /^[0-9a-f]{40}$/;
+
 /** A model that the catalog is expected to have. */
 function model(id: string): CatalogModel {
   const found = catalog.getModelById(id);
@@ -103,12 +111,68 @@ function archiveUrl(entry: CatalogModel): string {
 }
 
 describe('model catalog', () => {
-  it('lists the three local models', () => {
+  it('lists the local models in the order they are offered', () => {
     expect(catalog.listModels().map((entry) => entry.id)).toEqual([
       V3_ID,
       ULTRA_ID,
       NEMOTRON_ID,
+      WHISPER_SMALL_ID,
+      WHISPER_TURBO_ID,
+      WHISPER_MEDIUM_ID,
+      CANARY_ID,
     ]);
+  });
+
+  it('pins every Whisper and Canary model to a full Hugging Face revision', () => {
+    for (const id of [WHISPER_SMALL_ID, WHISPER_TURBO_ID, WHISPER_MEDIUM_ID, CANARY_ID]) {
+      const entry = model(id);
+      const source = entry.source;
+
+      expect(source.type).toBe('files');
+      if (source.type !== 'files') throw new Error(`${id} must be downloaded file by file.`);
+
+      expect(source.repository.startsWith('csukuangfj/sherpa-onnx-')).toBe(true);
+      expect(source.revision).toMatch(HUGGING_FACE_REVISION);
+      expect(entry.directoryName).toContain(source.revision);
+      for (const file of entry.files) {
+        expect(file.url).toBe(`${source.baseUrl}/${file.name}`);
+        expect(file.url).toContain(source.revision);
+      }
+    }
+  });
+
+  it('gives Whisper and Canary an encoder, a decoder and the tokens', () => {
+    for (const id of [WHISPER_SMALL_ID, WHISPER_TURBO_ID, WHISPER_MEDIUM_ID, CANARY_ID]) {
+      expect(model(id).files.map((file) => file.role)).toEqual(['encoder', 'decoder', 'tokens']);
+      expect(model(id).kind).toBe('offline');
+    }
+  });
+
+  it('records the license of Whisper and Canary', () => {
+    expect(model(WHISPER_SMALL_ID).license.id).toBe('MIT');
+    expect(model(WHISPER_TURBO_ID).license.attribution).toContain('OpenAI');
+    expect(model(WHISPER_MEDIUM_ID).license.id).toBe('MIT');
+    expect(model(CANARY_ID).license.id).toBe('CC-BY-4.0');
+    expect(model(CANARY_ID).license.attribution).toContain('NVIDIA');
+  });
+
+  it('lists the languages of every model', () => {
+    for (const entry of catalog.listModels()) {
+      expect(entry.languages.length).toBeGreaterThan(0);
+      expect(new Set(entry.languages).size).toBe(entry.languages.length);
+      for (const code of entry.languages) expect(code).toMatch(/^[a-z]{2,3}$/);
+    }
+
+    for (const id of [V3_ID, ULTRA_ID]) {
+      expect(model(id).languages).toHaveLength(25);
+      expect(model(id).languages).toEqual(expect.arrayContaining(['es', 'en']));
+      expect(model(id).languages).not.toContain('ca');
+    }
+    for (const id of [WHISPER_SMALL_ID, WHISPER_TURBO_ID, WHISPER_MEDIUM_ID]) {
+      expect(model(id).languages).toEqual(expect.arrayContaining(['es', 'en', 'ca']));
+    }
+    expect(model(CANARY_ID).languages).toEqual(['en', 'es', 'de', 'fr']);
+    expect(model(NEMOTRON_ID).languages).toEqual(expect.arrayContaining(['es', 'en']));
   });
 
   it('gives every model its own id', () => {
@@ -223,6 +287,10 @@ describe('model catalog and the product code', () => {
     expect(model(ULTRA_ID).recognizer.type).toBe('offline');
     expect(model(ULTRA_ID).recognizer.modelType).toBe('nemo_transducer');
     expect(model(NEMOTRON_ID).recognizer.type).toBe('online');
+    expect(model(WHISPER_SMALL_ID).recognizer.modelType).toBe('whisper');
+    expect(model(WHISPER_TURBO_ID).recognizer.featureDim).toBe(128);
+    expect(model(CANARY_ID).recognizer.modelType).toBe('canary');
+    expect(model(CANARY_ID).recognizer.defaultLanguage).toBe('en');
   });
 
   it('tells the streaming model how it has to be fed', () => {

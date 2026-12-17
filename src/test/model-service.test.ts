@@ -22,6 +22,7 @@ interface ModelCatalogEntry {
   displayName: string;
   kind: string;
   status: string;
+  languages: string[];
   license: { id: string; name: string; url: string; attribution: string };
 }
 
@@ -45,10 +46,21 @@ interface ModelService {
   download(): Promise<ModelServiceStatus>;
   selectModel(modelId: string, options?: { persist?: boolean }): Promise<ModelCatalog>;
   transcribe(buffer: ArrayBuffer): Promise<TranscriptionResult>;
+  unload(): Promise<boolean>;
+  isLoaded(): boolean;
+  getLanguage(): string;
+  languageFor(language: string): string;
+  getLanguageChoices(): string[];
+  setLanguage(language: string): Promise<{ reloaded: boolean; effective: string }>;
 }
 
 interface ModelServiceModule {
   createModelService(options: Record<string, unknown>): ModelService;
+  languageChoices(model: { languages?: string[] }): string[];
+  reconcileLanguage(
+    model: { languages?: string[] },
+    language: string
+  ): { language: string; fellBack: boolean };
 }
 
 const modelServiceModule = require('../../electron/model-service.cjs') as ModelServiceModule;
@@ -91,8 +103,13 @@ interface RecognizerAdapter {
 
 interface ServiceOverrides {
   installModel?: (options: InstallOptions) => Promise<VerificationResult>;
-  createRecognizer?: (model: { id: string; modelName: string }) => RecognizerAdapter;
+  createRecognizer?: (
+    model: { id: string; modelName: string },
+    directory?: string,
+    options?: { language?: string }
+  ) => RecognizerAdapter;
   envOverride?: string;
+  initialLanguage?: string;
   readSelectedModelId?: (userDataPath: string) => string;
   writeSelectedModelId?: (userDataPath: string, modelId: string) => void;
   verifyModel?: (
@@ -146,6 +163,7 @@ function createService(overrides: ServiceOverrides = {}) {
   const service = modelServiceModule.createModelService({
     getUserDataPath: () => '/tmp/dotanote-test',
     envOverride: overrides.envOverride,
+    initialLanguage: overrides.initialLanguage,
     installModel,
     createRecognizer: overrides.createRecognizer ?? fakeAdapter,
     readSelectedModelId: overrides.readSelectedModelId ?? (() => MODEL_ID),
@@ -333,11 +351,12 @@ describe('model service status per model', () => {
     const catalog = service.getModelCatalog();
 
     expect(catalog.defaultModelId).toBe(MODEL_ID);
-    expect(catalog.models.map((entry) => entry.modelId)).toEqual([
+    expect(catalog.models.map((entry) => entry.modelId).slice(0, 3)).toEqual([
       'parakeet-tdt-0.6b-v3-int8',
       'parakeet-ultra-int8',
       'nemotron-3.5-streaming-560ms-int8',
     ]);
+    expect(catalog.models.length).toBeGreaterThanOrEqual(3);
   });
 
   it('reports the license and attribution of every model', () => {
@@ -345,7 +364,7 @@ describe('model service status per model', () => {
 
     const licenses = service.getModelCatalog().models.map((entry) => entry.license);
 
-    expect(licenses).toEqual([
+    expect(licenses.slice(0, 3)).toEqual([
       {
         id: 'CC-BY-4.0',
         name: 'Creative Commons Attribution 4.0 International',
@@ -368,6 +387,11 @@ describe('model service status per model', () => {
           'NVIDIA Nemotron 3.5 ASR Streaming 0.6B (nvidia/nemotron-3.5-asr-streaming-0.6b)',
       },
     ]);
+    for (const license of licenses) {
+      expect(license.id).not.toBe('');
+      expect(license.url).toMatch(/^https:\/\//);
+      expect(license.attribution).not.toBe('');
+    }
   });
 
   it('keeps the other models untouched while the default one is prepared', async () => {
@@ -869,5 +893,211 @@ describe('model service failures', () => {
     const loading = statuses.filter((status) => status.status === 'loading');
     expect(loading).toHaveLength(0);
     expect(service.getStatus().status).toBe('error');
+  });
+});
+
+const WHISPER_ID = 'whisper-small-int8';
+const SAMPLES = new Float32Array(1600).buffer;
+
+describe('the languages a model offers', () => {
+  const choicesOf = (modelId: string) =>
+    createService({ readSelectedModelId: () => modelId }).service.getLanguageChoices();
+
+  it('offers auto, Spanish and English for Parakeet and Canary', () => {
+    expect(choicesOf(MODEL_ID)).toEqual(['auto', 'es', 'en']);
+    expect(choicesOf(ULTRA_ID)).toEqual(['auto', 'es', 'en']);
+    expect(choicesOf('canary-180m-flash-int8')).toEqual(['auto', 'es', 'en']);
+  });
+
+  it('offers Catalan as well for Whisper', () => {
+    expect(choicesOf(WHISPER_ID)).toEqual(['auto', 'es', 'en', 'ca']);
+    expect(choicesOf('whisper-medium-int8')).toEqual(['auto', 'es', 'en', 'ca']);
+  });
+
+  it('never offers a language outside Spanish, English and Catalan', () => {
+    expect(modelServiceModule.languageChoices({ languages: ['fr', 'de', 'ca', 'es'] })).toEqual([
+      'auto',
+      'es',
+      'ca',
+    ]);
+    expect(modelServiceModule.languageChoices({ languages: ['fr'] })).toEqual(['auto']);
+  });
+
+  it('follows the model that is selected', async () => {
+    const { service } = createService({ readSelectedModelId: () => WHISPER_ID });
+    expect(service.getLanguageChoices()).toEqual(['auto', 'es', 'en', 'ca']);
+
+    await service.selectModel(MODEL_ID);
+
+    expect(service.getLanguageChoices()).toEqual(['auto', 'es', 'en']);
+  });
+
+  it('lists the choices of every model in the catalog', () => {
+    const { service } = createService();
+    const byId = Object.fromEntries(
+      service.getModelCatalog().models.map((entry) => [entry.modelId, entry.languages])
+    );
+
+    expect(byId[MODEL_ID]).toEqual(['auto', 'es', 'en']);
+    expect(byId[WHISPER_ID]).toEqual(['auto', 'es', 'en', 'ca']);
+  });
+
+  it('keeps a supported language and falls back to auto for an unsupported one', () => {
+    const parakeet = { languages: ['es', 'en', 'fr'] };
+    const whisper = { languages: ['es', 'en', 'ca'] };
+
+    expect(modelServiceModule.reconcileLanguage(parakeet, 'es')).toEqual({ language: 'es', fellBack: false });
+    expect(modelServiceModule.reconcileLanguage(parakeet, 'auto')).toEqual({ language: 'auto', fellBack: false });
+    expect(modelServiceModule.reconcileLanguage(parakeet, 'ca')).toEqual({ language: 'auto', fellBack: true });
+    expect(modelServiceModule.reconcileLanguage(whisper, 'ca')).toEqual({ language: 'ca', fellBack: false });
+  });
+});
+
+describe('model service language and idle unload', () => {
+  function selectedService(modelId: string, overrides: ServiceOverrides = {}) {
+    const created: { id: string; language?: string; released: boolean }[] = [];
+    const built = createService({
+      readSelectedModelId: () => modelId,
+      createRecognizer: (model, _directory, options) => {
+        const entry = { id: model.id, language: options?.language, released: false };
+        created.push(entry);
+        return { ...fakeAdapter(model), release: () => (entry.released = true) };
+      },
+      ...overrides,
+    });
+    return { ...built, created };
+  }
+
+  it('loads the recognizer with the chosen language', async () => {
+    const { service, created } = selectedService(WHISPER_ID, { initialLanguage: 'es' });
+
+    await service.prepare();
+
+    expect(created).toEqual([{ id: WHISPER_ID, language: 'es', released: false }]);
+  });
+
+  it('asks for detection when the language is auto, and when the model cannot do the language', async () => {
+    const auto = selectedService(WHISPER_ID);
+    await auto.service.prepare();
+    expect(auto.created[0].language).toBe('auto');
+
+    const transducer = selectedService(MODEL_ID, { initialLanguage: 'es' });
+    await transducer.service.prepare();
+    expect(transducer.created[0].language).toBe('auto');
+    expect(transducer.service.languageFor('es')).toBe('auto');
+
+    const canary = selectedService('canary-180m-flash-int8', { initialLanguage: 'ca' });
+    await canary.service.prepare();
+    expect(canary.created[0].language).toBe('auto');
+  });
+
+  it('reloads the recognizer when the language changes and the model takes a language', async () => {
+    const { service, created, statuses } = selectedService(WHISPER_ID);
+    await service.prepare();
+    statuses.length = 0;
+
+    const result = await service.setLanguage('en');
+
+    expect(result).toEqual({ reloaded: true, effective: 'en' });
+    expect(created.map((entry) => entry.language)).toEqual(['auto', 'en']);
+    expect(created[0].released).toBe(true);
+    expect(statuses.map((status) => status.status)).toEqual(['loading', 'ready']);
+    expect(service.getLanguage()).toBe('en');
+  });
+
+  it('does not reload a model that ignores the language', async () => {
+    const { service, created } = selectedService(MODEL_ID);
+    await service.prepare();
+
+    const result = await service.setLanguage('es');
+
+    expect(result).toEqual({ reloaded: false, effective: 'auto' });
+    expect(created).toHaveLength(1);
+    expect(created[0].released).toBe(false);
+    expect(service.getLanguage()).toBe('es');
+  });
+
+  it('does nothing when the language is the same', async () => {
+    const { service, created } = selectedService(WHISPER_ID, { initialLanguage: 'es' });
+    await service.prepare();
+
+    expect(await service.setLanguage('es')).toEqual({ reloaded: false, effective: 'es' });
+    expect(created).toHaveLength(1);
+  });
+
+  it('keeps the new language for the next load when nothing is loaded', async () => {
+    const { service, created } = selectedService(WHISPER_ID);
+    await service.prepare();
+    await service.unload();
+
+    expect(await service.setLanguage('en')).toEqual({ reloaded: false, effective: 'en' });
+    await service.transcribe(SAMPLES);
+
+    expect(created.map((entry) => entry.language)).toEqual(['auto', 'en']);
+  });
+
+  it('reports a recognizer that cannot be reloaded for the new language', async () => {
+    let calls = 0;
+    const { service, statuses } = selectedService(WHISPER_ID, {
+      createRecognizer: (model) => {
+        calls += 1;
+        if (calls > 1) throw new Error('the language failed');
+        return fakeAdapter(model);
+      },
+    });
+    await service.prepare();
+
+    await expect(service.setLanguage('en')).rejects.toThrow(/language failed/);
+    expect(statuses[statuses.length - 1].status).toBe('error');
+  });
+
+  it('unloads the recognizer, stays ready, and reloads with the loading status on the next use', async () => {
+    const { service, created, statuses } = selectedService(MODEL_ID);
+    await service.prepare();
+    expect(service.isLoaded()).toBe(true);
+
+    expect(await service.unload()).toBe(true);
+    expect(service.isLoaded()).toBe(false);
+    expect(created[0].released).toBe(true);
+    expect(service.getStatus().status).toBe('ready');
+
+    statuses.length = 0;
+    const result = await service.transcribe(SAMPLES);
+
+    expect(result.text).toBe(`text from ${MODEL_ID}`);
+    expect(statuses.map((status) => status.status)).toEqual(['loading', 'ready']);
+    expect(created).toHaveLength(2);
+    expect(service.isLoaded()).toBe(true);
+  });
+
+  it('answers false when there is nothing to unload', async () => {
+    const { service } = selectedService(MODEL_ID);
+    expect(await service.unload()).toBe(false);
+  });
+
+  it('does not touch the status when a loaded model transcribes', async () => {
+    const { service, statuses } = selectedService(MODEL_ID);
+    await service.prepare();
+    statuses.length = 0;
+
+    await service.transcribe(SAMPLES);
+
+    expect(statuses).toEqual([]);
+  });
+
+  it('ends in an error when the reload after an unload fails', async () => {
+    let calls = 0;
+    const { service, statuses } = selectedService(MODEL_ID, {
+      createRecognizer: (model) => {
+        calls += 1;
+        if (calls > 1) throw new Error('out of memory');
+        return fakeAdapter(model);
+      },
+    });
+    await service.prepare();
+    await service.unload();
+
+    await expect(service.transcribe(SAMPLES)).rejects.toThrow(/out of memory/);
+    expect(statuses[statuses.length - 1]).toMatchObject({ status: 'error', message: 'out of memory' });
   });
 });

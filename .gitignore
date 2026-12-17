@@ -14,7 +14,20 @@ memory.md
 implementation_plan*.md
 docs/research/
 
+# Compiled native helpers
+electron/native/bin/
+
 # Temp / tool-generated directories
 .uipro-temp/
 .gemini/
 .atl/
+
+# Benchmark dataset (downloaded, untrusted) and results
+bench/data/
+bench/results/
+
+# Models downloaded by the bench CLI
+models/
+
+# electron-builder output
+release/

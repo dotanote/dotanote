@@ -21,6 +21,74 @@ function modelPaths(model, modelDirectory) {
   return paths;
 }
 
+/** The language a caller asks for: a code, or nothing and `auto` for "detect it". */
+function requestedLanguage(options) {
+  const language = typeof options.language === 'string' ? options.language.trim().toLowerCase() : '';
+  return language === '' || language === 'auto' ? null : language;
+}
+
+/**
+ * Rejects a language the model cannot transcribe.
+ *
+ * Whisper would hallucinate a transcript in the wrong language and Canary
+ * would fail inside the native code, so the error is raised here with a
+ * message the user can act on.
+ */
+function assertLanguageSupported(model, language) {
+  if (language && !model.languages.includes(language)) {
+    throw new Error(`The model ${model.displayName} does not support the language "${language}".`);
+  }
+}
+
+/**
+ * The model-specific part of the configuration.
+ *
+ * Whisper detects the language when it is left empty. Canary has no
+ * detection, so it falls back to the default language of the catalog. The
+ * transducers take no language option and ignore it.
+ */
+function buildModelConfig(model, paths, options) {
+  const config = model.recognizer;
+
+  if (config.modelType === 'whisper') {
+    const language = requestedLanguage(options);
+    assertLanguageSupported(model, language);
+
+    return {
+      whisper: {
+        encoder: paths.encoder,
+        decoder: paths.decoder,
+        language: language ?? '',
+        task: 'transcribe',
+      },
+    };
+  }
+
+  if (config.modelType === 'canary') {
+    const language = requestedLanguage(options) ?? config.defaultLanguage;
+    assertLanguageSupported(model, language);
+
+    return {
+      canary: {
+        encoder: paths.encoder,
+        decoder: paths.decoder,
+        srcLang: language,
+        tgtLang: language,
+        usePnc: 1,
+      },
+    };
+  }
+
+  return {
+    transducer: {
+      encoder: paths.encoder,
+      decoder: paths.decoder,
+      joiner: paths.joiner,
+    },
+    modelType: config.modelType,
+  };
+}
+
 /**
  * The sherpa-onnx configuration of a model.
  *
@@ -37,15 +105,10 @@ function buildRecognizerConfig(model, modelDirectory, options = {}) {
       featureDim: config.featureDim,
     },
     modelConfig: {
-      transducer: {
-        encoder: paths.encoder,
-        decoder: paths.decoder,
-        joiner: paths.joiner,
-      },
+      ...buildModelConfig(model, paths, options),
       tokens: paths.tokens,
       numThreads: options.numThreads ?? NUM_THREADS,
       provider: config.provider,
-      modelType: config.modelType,
     },
     decodingMethod: config.decodingMethod,
   };
@@ -126,6 +189,9 @@ function createOfflineRecognizer(model, modelDirectory, options = {}) {
 function createStreamingRecognizer(model, modelDirectory, options = {}) {
   const sherpaModule = options.sherpa ?? sherpa;
   const settings = model.recognizer.streaming ?? {};
+  // Unlike the offline models, this one understands "auto" natively, so the
+  // word goes through instead of meaning "no option".
+  const language = (options.language && options.language.trim().toLowerCase()) || settings.language;
   const sampleRate = model.recognizer.sampleRate;
   const chunkSamples = Math.max(1, Math.round((sampleRate * (settings.chunkMs ?? 100)) / 1000));
   const paddingSamples = Math.round((sampleRate * (settings.tailPaddingMs ?? 0)) / 1000);
@@ -145,8 +211,8 @@ function createStreamingRecognizer(model, modelDirectory, options = {}) {
     const stream = recognizer.createStream();
 
     // The language belongs to the stream, not to the recognizer.
-    if (settings.language) {
-      stream.setOption('language', settings.language);
+    if (language) {
+      stream.setOption('language', language);
     }
 
     return {

@@ -258,6 +258,43 @@ export default function App() {
       unsubscribeNotice();
     };
   }, [isDesktop, showDesktopModelStatus]);
+
+  // The global shortcut fires while another app is focused, so the handler
+  // must always see the latest recording state.
+  const toggleRecordingRef = useRef<() => void>(() => undefined);
+
+  // Desktop only: the global dictation shortcut starts and stops recording.
+  useEffect(() => {
+    if (!isDesktop) return;
+    const bridge = getDesktopBridge();
+    if (typeof bridge?.onDictationToggle !== 'function') return;
+
+    return bridge.onDictationToggle(() => toggleRecordingRef.current());
+  }, [isDesktop]);
+
+  // Hold to talk. The recorder starts asynchronously, so a release that
+  // arrives while the microphone is still opening is remembered and applied
+  // as soon as the recording exists.
+  const recordingRef = useRef(false);
+  const startingRef = useRef(false);
+  const pendingStopRef = useRef<'stop' | 'cancel' | null>(null);
+  const shortcutRef = useRef({
+    start: () => undefined as void | Promise<void>,
+    stop: (_discard: boolean) => undefined as void,
+  });
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    const bridge = getDesktopBridge();
+    const unsubscribers = [
+      bridge?.onDictationStart?.(() => void shortcutRef.current.start()),
+      bridge?.onDictationStop?.(() => shortcutRef.current.stop(false)),
+      bridge?.onDictationCancel?.(() => shortcutRef.current.stop(true)),
+    ];
+
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe?.());
+  }, [isDesktop]);
+
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(loadAudioSettings);
 
   useEffect(() => {
@@ -281,6 +318,9 @@ export default function App() {
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  // The recorder reports its last data and its stop after stop() returns, so
+  // a discarded recording has to be recognised when those events arrive.
+  const discardRecordingRef = useRef(false);
   const localTranscriberRef = useRef<LocalTranscriber | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   // The loudest input level of the current recording, or null when the
@@ -373,6 +413,23 @@ export default function App() {
   useEffect(() => {
     saveHistory(history);
   }, [history]);
+
+  // The menu bar enables its "Clear all history" item from this count.
+  useEffect(() => {
+    getDesktopBridge()?.reportHistoryCount?.(history.length);
+  }, [history.length]);
+
+  const clearAllHistory = useCallback(() => setHistory([]), []);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    return getDesktopBridge()?.onHistoryCleared?.(clearAllHistory);
+  }, [isDesktop, clearAllHistory]);
+
+  const handleClearHistory = () => {
+    clearAllHistory();
+    void getDesktopBridge()?.clearHistory?.();
+  };
 
   useEffect(() => {
     saveShortcuts(shortcuts);
@@ -532,6 +589,7 @@ export default function App() {
         const mediaRecorder = new MediaRecorder(stream);
         mediaRecorderRef.current = mediaRecorder;
         audioChunksRef.current = [];
+        discardRecordingRef.current = false;
 
         mediaRecorder.ondataavailable = (event) => {
           if (event.data.size > 0) {
@@ -540,6 +598,12 @@ export default function App() {
         };
 
         mediaRecorder.onstop = async () => {
+          if (discardRecordingRef.current) {
+            discardRecordingRef.current = false;
+            audioChunksRef.current = [];
+            setIsProcessing(false);
+            return;
+          }
           const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
           // A recording that never reached the speech level is not sent.
           const peak = peakLevelRef.current;
@@ -591,6 +655,7 @@ export default function App() {
 
         mediaRecorder.start();
       }
+      recordingRef.current = true;
       setIsRecording(true);
     } catch (err: unknown) {
       console.error('Recording failed:', err);
@@ -601,6 +666,8 @@ export default function App() {
       setRecordingTime(0);
 
       stopVisualizer();
+      // The shortcut already believes a recording began; tell it otherwise.
+      getDesktopBridge()?.reportDictationState?.('idle');
 
       showError(
         'The microphone could not be accessed. Please grant the permissions.',
@@ -627,6 +694,7 @@ export default function App() {
       }
       setIsProcessing(false);
     } else {
+      discardRecordingRef.current = discard;
       mediaRecorderRef.current?.stop();
       if (discard) {
         audioChunksRef.current = [];
@@ -634,8 +702,37 @@ export default function App() {
       }
     }
     stopVisualizer();
+    recordingRef.current = false;
     setIsRecording(false);
     setCurrentText('');
+  }
+
+  async function startFromShortcut() {
+    if (recordingRef.current || startingRef.current) return;
+
+    startingRef.current = true;
+    pendingStopRef.current = null;
+    try {
+      await startRecording();
+    } finally {
+      startingRef.current = false;
+    }
+
+    const pending = pendingStopRef.current;
+    pendingStopRef.current = null;
+    if (pending !== null && recordingRef.current) {
+      stopRecording(pending === 'cancel');
+    }
+  }
+
+  function stopFromShortcut(discard: boolean) {
+    if (startingRef.current) {
+      pendingStopRef.current = discard ? 'cancel' : 'stop';
+      return;
+    }
+    if (recordingRef.current) {
+      stopRecording(discard);
+    }
   }
 
   function toggleRecording() {
@@ -645,6 +742,50 @@ export default function App() {
       void startRecording();
     }
   }
+
+  // A layout effect runs before any later event can arrive, so a second press
+  // never reaches the handler of the previous render and starts twice.
+  useLayoutEffect(() => {
+    toggleRecordingRef.current = toggleRecording;
+    shortcutRef.current = { start: startFromShortcut, stop: stopFromShortcut };
+  });
+
+  useEffect(() => {
+    recordingRef.current = isRecording;
+  }, [isRecording]);
+
+  // The menu bar icon follows the recorder, and the main process keeps its
+  // Fn state in step with it.
+  useEffect(() => {
+    if (!isDesktop) return;
+    const state = isRecording ? 'recording' : isProcessing ? 'transcribing' : 'idle';
+    getDesktopBridge()?.reportDictationState?.(state);
+  }, [isDesktop, isRecording, isProcessing]);
+
+  // The main process owns the clipboard on desktop: the window is usually not
+  // focused while dictating, and the browser clipboard fails then.
+  const insertIntoFocusedApp = async (text: string) => {
+    const bridge = getDesktopBridge();
+    if (typeof bridge?.insertText !== 'function') {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+
+    try {
+      const result = await bridge.insertText(text);
+      if (result.reason === 'accessibility') {
+        addToast(
+          'info',
+          'Copied, not pasted',
+          'Allow dotanote in System Settings > Privacy & Security > Accessibility to paste into other apps. While running from the repository, allow Electron.'
+        );
+      } else if (result.reason === 'failed') {
+        addToast('error', 'Paste failed', 'The text is in the clipboard. Paste it with Cmd+V.');
+      }
+    } catch {
+      await navigator.clipboard.writeText(text);
+    }
+  };
 
   const addResult = (text: string, metadata?: ModelMetadata) => {
     const newEntry = addHistoryEntry([], text, metadata)[0];
@@ -668,7 +809,11 @@ export default function App() {
     });
 
     if (autoCopy) {
-      void navigator.clipboard.writeText(text);
+      if (isDesktop) {
+        void insertIntoFocusedApp(text).catch(() => undefined);
+      } else {
+        void navigator.clipboard.writeText(text);
+      }
       setCopiedId(newEntry.id);
       setTimeout(() => setCopiedId(null), 2000);
     }
@@ -884,6 +1029,8 @@ export default function App() {
               setShortcuts={setShortcuts}
               isMac={isMac}
               isBusy={isRecording || isProcessing}
+              historyCount={history.length}
+              onClearHistory={handleClearHistory}
             />
           ) : activeView === 'dictionary' ? (
             <DictionaryView

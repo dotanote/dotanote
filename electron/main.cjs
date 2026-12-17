@@ -1,21 +1,93 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const electron = require('electron');
 const sherpa = require('sherpa-onnx-node');
 
-const { app, BrowserWindow, ipcMain, session, shell, systemPreferences } = electron;
+const {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  session,
+  shell,
+  systemPreferences,
+  Tray,
+} = electron;
 
+const {
+  FN_ACCELERATOR,
+  createDictationController,
+  createDictationShortcut,
+  createEscapeCancel,
+  createTranscriptionPipeline,
+  insertText,
+  parseSettingsPatch,
+  readDictationSettings,
+  writeDictationSettings,
+} = require('./dictation.cjs');
+const {
+  createFnKeyMonitor,
+  createFnShortcutMachine,
+  describeFnFailure,
+} = require('./fn-key.cjs');
+const { createAppSettingsStore } = require('./app-settings.cjs');
+const {
+  DEFAULT_PILL_POSITION,
+  PILL_LONG_PRESS_CHANNEL,
+  PILL_POINTER_CHANNEL,
+  createPillWindow,
+  createRecordingPill,
+} = require('./recording-pill.cjs');
+const {
+  CHOOSER_CANCEL_CHANNEL,
+  CHOOSER_CHOOSE_CHANNEL,
+  createChooserWindow,
+  createPillChooser,
+} = require('./pill-chooser.cjs');
+const {
+  createElectronPasteboard,
+  SNAPSHOT_PREFIX,
+  createNativePasteboard,
+  pasteWithoutClobbering,
+  sweepStaleSnapshots,
+} = require('./clipboard-paste.cjs');
+const { createIdleUnloader } = require('./idle-unload.cjs');
+const { downloadToFile } = require('./model-download.cjs');
+const { defaultHashFile } = require('./model-files.cjs');
 const { createModelService } = require('./model-service.cjs');
+const { buildTrayState, createTray } = require('./tray.cjs');
+const {
+  createClearConfirm,
+  createHistoryControl,
+  createRecentHistory,
+  dialogParent,
+} = require('./tray-history.cjs');
+const {
+  VAD_MISSING_NOTE,
+  createVadService,
+  downloadVadModel,
+  isVadModelInstalled,
+} = require('./vad.cjs');
 const { getDefaultModel } = require('./model-catalog.cjs');
 const { sherpaVersion } = require('./recognizer.cjs');
+const { createAppPaths } = require('./app-paths.cjs');
 const { exportTranscript } = require('./export-service.cjs');
 
-/** Root of the repository, used to find the Vite build and the dev server. */
-const PROJECT_ROOT = path.resolve(__dirname, '..');
+const appPaths = createAppPaths({
+  electronDir: __dirname,
+  isPackaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+});
+const PROJECT_ROOT = appPaths.projectRoot;
 
 /** Where the Vite dev server listens in development. */
 const DEV_SERVER_URL = process.env.DOTANOTE_DEV_SERVER_URL || 'http://127.0.0.1:3000';
@@ -29,7 +101,32 @@ const CHANNELS = {
   modelCatalog: 'dotanote:model-catalog',
   selectModel: 'dotanote:select-model',
   notice: 'dotanote:notice',
+  dictationSettings: 'dotanote:dictation-settings',
+  updateDictationSettings: 'dotanote:update-dictation-settings',
+  insertText: 'dotanote:insert-text',
+  permissions: 'dotanote:permissions',
+  openPermissionSettings: 'dotanote:open-permission-settings',
+  dictationToggle: 'dotanote:dictation-toggle',
+  dictationStart: 'dotanote:dictation-start',
+  dictationStop: 'dotanote:dictation-stop',
+  dictationCancel: 'dotanote:dictation-cancel',
+  dictationState: 'dotanote:dictation-state',
+  appSettings: 'dotanote:app-settings',
+  updateAppSettings: 'dotanote:update-app-settings',
+  appSettingsChanged: 'dotanote:app-settings-changed',
+  clearHistory: 'dotanote:clear-history',
+  historyCount: 'dotanote:history-count',
   exportTranscript: 'dotanote:export-transcript',
+  openPillChooser: 'dotanote:open-pill-chooser',
+};
+
+const DICTATION_STATES = ['idle', 'recording', 'transcribing'];
+
+const MAX_INSERT_TEXT_LENGTH = 100000;
+
+const PERMISSION_PANES = {
+  microphone: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
+  accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
 };
 
 app.setName('dotanote');
@@ -38,6 +135,182 @@ let mainWindow = null;
 let devServerProcess = null;
 let lastNotice = null;
 let lastModelStatus = null;
+let isQuitting = false;
+let dictationSettings = null;
+let appSettings = null;
+let dictationState = 'idle';
+let tray = null;
+let idleUnloader = null;
+let vadDownloading = false;
+let vadError = null;
+let languageFallbackNote = null;
+
+/** The overlay windows follow the display the pointer is on. */
+function getPointerWorkArea() {
+  // The screen module cannot be touched before the app is ready.
+  const { screen } = electron;
+  return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+}
+
+function getPillPosition() {
+  return appSettings?.pillPosition ?? DEFAULT_PILL_POSITION;
+}
+
+/**
+ * The floating pill. The window only exists after the first recording, and
+ * never while the setting is off.
+ *
+ * Holding the pill opens the chooser. That is allowed while recording because
+ * the pill only exists while recording or transcribing, and both windows are
+ * non-activating panels that cannot become the key window.
+ */
+const recordingPill = createRecordingPill({
+  createWindow: () =>
+    createPillWindow({
+      BrowserWindow,
+      platform: process.platform,
+      preload: appPaths.overlayPreload,
+      page: appPaths.overlayPage,
+    }),
+  getWorkArea: getPointerWorkArea,
+  getPosition: getPillPosition,
+  isEnabled: () => appSettings?.showRecordingPill === true,
+  onLongPress: () => openPillChooser(),
+});
+
+/** Escape closes the chooser only while it is open and nothing is recording. */
+function registerChooserEscape(onEscape) {
+  let registered = false;
+  try {
+    registered = globalShortcut.register('Escape', onEscape) === true;
+  } catch {
+    registered = false;
+  }
+
+  return () => {
+    if (!registered) return;
+    registered = false;
+    try {
+      globalShortcut.unregister('Escape');
+    } catch {
+      // Nothing is left to release.
+    }
+  };
+}
+
+/** Samples of the pill at every position; one is chosen and saved. */
+const pillChooser = createPillChooser({
+  createWindow: () =>
+    createChooserWindow({
+      BrowserWindow,
+      platform: process.platform,
+      preload: appPaths.chooserPreload,
+      page: appPaths.chooserPage,
+    }),
+  getWorkArea: getPointerWorkArea,
+  getPosition: getPillPosition,
+  getDictationState: () => dictationState,
+  onChoose: (pillPosition) => void applyAppSettings({ pillPosition }),
+  registerEscape: registerChooserEscape,
+});
+
+/** A broken chooser must never get in the way of dictation. */
+function openPillChooser() {
+  try {
+    pillChooser.open();
+  } catch (error) {
+    console.error('PILL_CHOOSER_FAILED', error);
+  }
+}
+
+/** A broken overlay must never get in the way of dictation. */
+function syncRecordingPill() {
+  try {
+    recordingPill.sync(dictationState);
+  } catch (error) {
+    console.error('RECORDING_PILL_FAILED', error);
+  }
+}
+
+const LANGUAGE_FALLBACK_NOTE = 'The selected model detects the language itself.';
+
+const recentHistory = createRecentHistory();
+
+const historyControl = createHistoryControl({
+  recent: recentHistory,
+  confirm: createClearConfirm({
+    dialog,
+    getWindow: () => dialogParent(mainWindow),
+  }),
+  // The window keeps the full history, so a clear from the menu bar reaches it.
+  notifyWindow: () => sendToWindow(CHANNELS.clearHistory),
+  onCleared: refreshTray,
+});
+
+/** The window stays alive while hidden, so the hotkey works with it closed. */
+function isWindowAlive() {
+  return mainWindow !== null && !mainWindow.isDestroyed();
+}
+
+function sendToWindow(channel, payload) {
+  if (isWindowAlive()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
+
+function toggleDictation() {
+  sendToWindow(CHANNELS.dictationToggle);
+}
+
+/** Esc is only taken from other apps while a recording can be cancelled. */
+const escapeCancel = createEscapeCancel({
+  globalShortcut,
+  onCancel: () => sendToWindow(CHANNELS.dictationCancel),
+});
+
+/** What a Fn press means: plain toggle, or hold to talk with a short tap to latch. */
+const fnShortcutMachine = createFnShortcutMachine({
+  getMode: () => dictationSettings?.shortcutMode ?? 'toggle',
+  onStart: () => sendToWindow(CHANNELS.dictationStart),
+  onStop: () => sendToWindow(CHANNELS.dictationStop),
+  onCancel: () => sendToWindow(CHANNELS.dictationCancel),
+});
+
+const fnKeyMonitor = createFnKeyMonitor({
+  spawn,
+  binaryPath: appPaths.helperPath('fn-key-monitor'),
+  exists: fs.existsSync,
+  onEvent: (event) => fnShortcutMachine.feed(event),
+  onExit: (reason) => {
+    // A key held when the helper died will never report its release.
+    fnShortcutMachine.reset();
+    dictationController.handleFnExit(reason);
+  },
+});
+
+const dictationController = createDictationController({
+  shortcut: createDictationShortcut({ globalShortcut, onTrigger: toggleDictation }),
+  fnMonitor: fnKeyMonitor,
+  onFnLost: ({ reason, fallback }) => sendFnUnavailableNotice(reason, fallback),
+});
+
+/** The name macOS lists under Accessibility: the repository runs as Electron. */
+function accessibilityAppName() {
+  return app.isPackaged ? 'dotanote' : 'Electron';
+}
+
+function sendFnUnavailableNotice(reason, fallback) {
+  console.warn(`DICTATION_FN_UNAVAILABLE ${reason}`);
+  sendNotice({
+    type: 'warning',
+    title: 'Fn shortcut unavailable',
+    description:
+      `The Fn key cannot be used: ${describeFnFailure(reason)}. ` +
+      (fallback ? 'Dictation uses Cmd + Shift + Space instead. ' : 'No shortcut is active. ') +
+      `Allow ${accessibilityAppName()} in System Settings > ` +
+      'Privacy & Security > Accessibility, then restart the app.',
+  });
+}
 
 /**
  * The local model: download, verification and the single recognizer.
@@ -58,11 +331,11 @@ const modelService = createModelService({
         `MODEL_STATUS status=${status.status}` +
           (status.message ? ` message=${JSON.stringify(status.message)}` : '')
       );
+      // Download progress arrives many times a second; the menu only needs the steps.
+      refreshTray();
     }
 
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send(CHANNELS.modelStatusChanged, status);
-    }
+    sendToWindow(CHANNELS.modelStatusChanged, status);
   },
 });
 
@@ -81,10 +354,7 @@ function isDevMode() {
  */
 function sendNotice(notice) {
   lastNotice = notice;
-
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(CHANNELS.notice, notice);
-  }
+  sendToWindow(CHANNELS.notice, notice);
 }
 
 /**
@@ -124,10 +394,185 @@ async function requestMicrophoneAccess() {
   return { granted, status: statusAfter };
 }
 
+function getDictationState() {
+  return {
+    accelerator: dictationSettings.accelerator,
+    pasteIntoFocusedApp: dictationSettings.pasteIntoFocusedApp,
+    shortcutMode: dictationSettings.shortcutMode,
+    shortcutActive: dictationController.isActive(dictationSettings.accelerator),
+  };
+}
+
+function isAccessibilityTrusted() {
+  return process.platform !== 'darwin' || systemPreferences.isTrustedAccessibilityClient(false);
+}
+
+function getPermissions() {
+  return {
+    microphone:
+      process.platform === 'darwin'
+        ? systemPreferences.getMediaAccessStatus('microphone')
+        : 'not-applicable',
+    accessibility: isAccessibilityTrusted(),
+  };
+}
+
+const PASTE_TIMEOUT_MS = 5000;
+
+function sendPasteKeystroke() {
+  return new Promise((resolve, reject) => {
+    execFile(
+      '/usr/bin/osascript',
+      ['-e', 'tell application "System Events" to keystroke "v" using command down'],
+      // The macOS Automation prompt can leave osascript waiting forever.
+      { timeout: PASTE_TIMEOUT_MS },
+      (error) => (error ? reject(error) : resolve())
+    );
+  });
+}
+
+const PASTEBOARD_HELPER = appPaths.helperPath('pasteboard-helper');
+
+function runPasteboardHelper(args, input) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      PASTEBOARD_HELPER,
+      args,
+      { timeout: PASTE_TIMEOUT_MS },
+      (error, stdout) => (error ? reject(error) : resolve(stdout))
+    );
+    child.stdin.end(input ?? '');
+  });
+}
+
+/** NSPasteboard through the helper when it is built; Electron's clipboard otherwise. */
+function createPasteboard() {
+  if (process.platform === 'darwin' && fs.existsSync(PASTEBOARD_HELPER)) {
+    return createNativePasteboard({
+      run: runPasteboardHelper,
+      makeTempDirectory: () => fs.mkdtempSync(path.join(os.tmpdir(), SNAPSHOT_PREFIX)),
+      removeDirectory: (directory) => fs.rmSync(directory, { recursive: true, force: true }),
+    });
+  }
+
+  return createElectronPasteboard({ clipboard, nativeImage });
+}
+
+const pasteboard = createPasteboard();
+
+function pasteText(text) {
+  return pasteWithoutClobbering(text, { pasteboard, sendPaste: sendPasteKeystroke });
+}
+
+async function openPermissionSettings(kind) {
+  if (process.platform !== 'darwin') {
+    return;
+  }
+
+  if (kind === 'accessibility') {
+    // Registers dotanote in the Accessibility list and shows the macOS prompt.
+    systemPreferences.isTrustedAccessibilityClient(true);
+  } else if (systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') {
+    await systemPreferences.askForMediaAccess('microphone');
+    return;
+  }
+
+  try {
+    await shell.openExternal(PERMISSION_PANES[kind]);
+  } catch (error) {
+    console.error('OPEN_PERMISSION_SETTINGS_FAILED', error);
+  }
+}
+
+function registerDictationHandlers() {
+  ipcMain.handle(CHANNELS.dictationSettings, () => getDictationState());
+
+  ipcMain.handle(CHANNELS.updateDictationSettings, async (_event, patch) => {
+    const parsed = parseSettingsPatch(patch);
+    if (!parsed.ok) {
+      return { settings: getDictationState(), error: parsed.error };
+    }
+
+    // The shortcut is applied first: a refused accelerator must leave the
+    // stored settings untouched.
+    if (parsed.patch.accelerator !== undefined) {
+      const applied = await dictationController.apply(parsed.patch.accelerator);
+      if (!applied.ok) {
+        return { settings: getDictationState(), error: applied.error };
+      }
+    }
+
+    dictationSettings = { ...dictationSettings, ...parsed.patch };
+    writeDictationSettings(app.getPath('userData'), dictationSettings);
+
+    return { settings: getDictationState() };
+  });
+
+  ipcMain.handle(CHANNELS.insertText, (_event, text) => {
+    if (typeof text === 'string' && text.length > MAX_INSERT_TEXT_LENGTH) {
+      // A rejection makes the renderer fall back to its own clipboard copy.
+      throw new Error('The text is too long to insert.');
+    }
+
+    return insertText(text, {
+      clipboard,
+      platform: process.platform,
+      pasteEnabled: dictationSettings.pasteIntoFocusedApp,
+      isAppFocused: () => isWindowAlive() && mainWindow.isFocused(),
+      isAccessibilityTrusted,
+      sendPasteKeystroke,
+      pasteText,
+    });
+  });
+
+  ipcMain.handle(CHANNELS.permissions, () => getPermissions());
+
+  ipcMain.handle(CHANNELS.openPermissionSettings, async (_event, kind) => {
+    if (kind === 'microphone' || kind === 'accessibility') {
+      await openPermissionSettings(kind);
+    }
+
+    return getPermissions();
+  });
+}
+
+/** Registers the saved shortcut and tells the user what needs their action. */
+async function startDictation() {
+  if (
+    process.platform === 'darwin' &&
+    dictationSettings.pasteIntoFocusedApp &&
+    !isAccessibilityTrusted()
+  ) {
+    sendNotice({
+      type: 'info',
+      title: 'Allow Accessibility to paste',
+      description:
+        'Dictated text is copied to the clipboard. To paste it straight into other apps, allow ' +
+        `${accessibilityAppName()} in System Settings > Privacy & Security > Accessibility.`,
+    });
+  }
+
+  const applied = await dictationController.start(dictationSettings.accelerator);
+  if (!applied.ok && dictationSettings.accelerator === FN_ACCELERATOR) {
+    sendFnUnavailableNotice(applied.reason, applied.fallback);
+  } else if (!applied.ok) {
+    console.warn(`DICTATION_SHORTCUT_FAILED ${applied.error}`);
+    sendNotice({
+      type: 'warning',
+      title: 'Dictation shortcut unavailable',
+      description: `${applied.error} Pick another one in Settings > Shortcuts.`,
+    });
+  }
+}
+
 function registerIpcHandlers() {
+  registerDictationHandlers();
+  registerAppSettingsHandlers();
+  registerOverlayHandlers();
+
   ipcMain.handle(CHANNELS.transcribe, async (_event, buffer) => {
     try {
-      return await modelService.transcribe(buffer);
+      return await transcriptionPipeline.transcribe(buffer);
     } catch (error) {
       console.error('TRANSCRIPTION_FAILED', error);
       throw new Error(error?.message ?? 'Local transcription failed.', { cause: error });
@@ -140,7 +585,7 @@ function registerIpcHandlers() {
 
   ipcMain.handle(CHANNELS.selectModel, async (_event, modelId) => {
     try {
-      return await modelService.selectModel(modelId);
+      return await selectModel(modelId);
     } catch (error) {
       console.error('MODEL_SELECT_FAILED', error);
       throw new Error(error?.message ?? 'The model could not be selected.', { cause: error });
@@ -192,7 +637,7 @@ async function renderPdf(html) {
 }
 
 /** The production page, loaded from disk. */
-const PRODUCTION_INDEX_URL = pathToFileURL(path.join(PROJECT_ROOT, 'dist', 'index.html')).href;
+const PRODUCTION_INDEX_URL = pathToFileURL(appPaths.rendererIndex).href;
 
 /**
  * Only the app's own page may navigate or ask for the microphone.
@@ -234,6 +679,275 @@ function configurePermissions() {
   );
 }
 
+const startHidden = process.argv.includes('--hidden');
+
+let appSettingsStore = null;
+
+const vadService = createVadService({
+  getUserDataPath: () => app.getPath('userData'),
+  sherpa,
+});
+
+const transcriptionPipeline = createTranscriptionPipeline({
+  modelService,
+  getSettings: () => appSettings,
+  vad: vadService,
+  history: {
+    add: (text) => {
+      recentHistory.add(text);
+      refreshTray();
+    },
+  },
+  idle: {
+    markBusy: () => idleUnloader?.markBusy(),
+    markIdle: () => idleUnloader?.markIdle(),
+  },
+});
+
+function showWindow() {
+  if (!isWindowAlive()) {
+    createWindow();
+    void loadRenderer();
+    return;
+  }
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  void app.dock?.show();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+/** The text shown under the voice detection toggle when it cannot work. */
+function describeVad() {
+  if (vadDownloading) {
+    return 'Downloading the voice detection model...';
+  }
+  if (vadError) {
+    return `${vadError} Dictation continues without voice detection.`;
+  }
+  if (!isVadModelInstalled(app.getPath('userData'))) {
+    return VAD_MISSING_NOTE;
+  }
+  return null;
+}
+
+/** Downloads the voice detection model when it is on and missing. */
+async function ensureVadModel() {
+  if (!appSettings.vad || vadDownloading || isVadModelInstalled(app.getPath('userData'))) {
+    return;
+  }
+
+  vadDownloading = true;
+  vadError = null;
+  notifyAppSettingsChanged();
+
+  const result = await downloadVadModel({
+    userDataPath: app.getPath('userData'),
+    download: ({ url, destination }) => downloadToFile({ url, destination }),
+    hashFile: defaultHashFile,
+  });
+
+  vadDownloading = false;
+  vadError = result.ok ? null : result.error;
+  console.log(`VAD_MODEL ${result.ok ? 'installed' : `failed message=${JSON.stringify(result.error)}`}`);
+  notifyAppSettingsChanged();
+}
+
+function getAppSettingsState() {
+  const note = describeVad();
+  const effective = modelService.languageFor(appSettings.language);
+
+  return {
+    ...appSettings,
+    languages: modelService.getLanguageChoices(),
+    vadAvailable: vadService.isAvailable(),
+    vadNote: appSettings.vad ? note : null,
+    languageNote:
+      languageFallbackNote ??
+      (appSettings.language !== 'auto' && effective === 'auto' ? LANGUAGE_FALLBACK_NOTE : null),
+  };
+}
+
+function notifyAppSettingsChanged() {
+  sendToWindow(CHANNELS.appSettingsChanged, getAppSettingsState());
+  refreshTray();
+}
+
+/** One entry point for the window and the tray, so both apply a change the same way. */
+async function applyAppSettings(patch, { fellBack = false } = {}) {
+  if (patch?.language !== undefined) {
+    languageFallbackNote = fellBack ? LANGUAGE_FALLBACK_NOTE : null;
+  }
+
+  const result = appSettingsStore.update(patch);
+  if (!result.ok) {
+    return { settings: getAppSettingsState(), error: result.error };
+  }
+
+  const previous = appSettings;
+  appSettings = result.settings;
+  let warning = result.warning;
+
+  if (appSettings.unloadAfterIdle !== previous.unloadAfterIdle) {
+    idleUnloader.setEnabled(appSettings.unloadAfterIdle);
+  }
+  if (appSettings.showRecordingPill !== previous.showRecordingPill) {
+    syncRecordingPill();
+  }
+  if (appSettings.pillPosition !== previous.pillPosition) {
+    recordingPill.reposition();
+  }
+  if (appSettings.vad && !previous.vad) {
+    void ensureVadModel();
+  }
+  if (appSettings.language !== previous.language) {
+    try {
+      await modelService.setLanguage(appSettings.language);
+    } catch (error) {
+      warning = `The language could not be applied: ${error?.message ?? 'unknown error'}.`;
+    }
+  }
+
+  notifyAppSettingsChanged();
+
+  return { settings: getAppSettingsState(), ...(warning ? { warning } : {}) };
+}
+
+/**
+ * A language the new model cannot transcribe is replaced by `auto` and saved,
+ * so the next start does not reopen the model with a language it refuses.
+ */
+async function reconcileLanguageWithModel() {
+  const { language, fellBack } = modelService.reconcileLanguage(appSettings.language);
+  if (fellBack) {
+    await applyAppSettings({ language }, { fellBack: true });
+    return;
+  }
+
+  languageFallbackNote = null;
+  notifyAppSettingsChanged();
+}
+
+/** One entry point for the window and the tray, so a model change always fixes the language. */
+async function selectModel(modelId) {
+  try {
+    return await modelService.selectModel(modelId);
+  } finally {
+    await reconcileLanguageWithModel();
+  }
+}
+
+/**
+ * Messages from the two overlay pages. They only act when they come from the
+ * page the main process created, and a payload that is not exactly what the
+ * page is supposed to send is ignored.
+ */
+function registerOverlayHandlers() {
+  ipcMain.on(PILL_POINTER_CHANNEL, (event, payload) => {
+    recordingPill.handlePointer(event.sender, payload);
+  });
+  ipcMain.on(PILL_LONG_PRESS_CHANNEL, (event, ...extra) => {
+    recordingPill.handleLongPress(event.sender, ...extra);
+  });
+  ipcMain.on(CHOOSER_CHOOSE_CHANNEL, (event, payload) => {
+    pillChooser.handleChoose(event.sender, payload);
+  });
+  ipcMain.on(CHOOSER_CANCEL_CHANNEL, (event, ...extra) => {
+    pillChooser.handleCancel(event.sender, ...extra);
+  });
+
+  ipcMain.on(CHANNELS.openPillChooser, (event) => {
+    if (isTrustedUrl(event.senderFrame?.url ?? '')) openPillChooser();
+  });
+}
+
+function registerAppSettingsHandlers() {
+  ipcMain.handle(CHANNELS.appSettings, () => getAppSettingsState());
+  ipcMain.handle(CHANNELS.updateAppSettings, (_event, patch) => applyAppSettings(patch));
+
+  // The window confirms by itself; the menu bar confirms through a dialog.
+  ipcMain.handle(CHANNELS.clearHistory, () => historyControl.clear({ fromWindow: true }));
+  ipcMain.on(CHANNELS.historyCount, (_event, count) => {
+    historyControl.setStoredCount(count);
+    refreshTray();
+  });
+
+  // The renderer owns the recorder; the main process only mirrors its state.
+  ipcMain.on(CHANNELS.dictationState, (_event, state) => {
+    if (!DICTATION_STATES.includes(state)) {
+      return;
+    }
+
+    dictationState = state;
+    fnShortcutMachine.sync(state === 'recording');
+    // Closes first, so the chooser lets go of Escape before a recording takes it.
+    pillChooser.syncDictation(state);
+    escapeCancel.sync(state);
+    syncRecordingPill();
+    if (state === 'idle') {
+      idleUnloader?.markIdle();
+    } else {
+      idleUnloader?.markBusy();
+    }
+    refreshTray();
+  });
+}
+
+function getTrayState() {
+  const status = modelService.getStatus();
+
+  return buildTrayState({
+    dictation: dictationState,
+    modelStatus: status.status,
+    modelMessage: status.message,
+    catalog: modelService.getModelCatalog(),
+    settings: appSettings,
+    vadNote: describeVad(),
+    recent: recentHistory.list(),
+    historyCount: historyControl.count(),
+    accessibilityMissing: dictationSettings.pasteIntoFocusedApp && !isAccessibilityTrusted(),
+  });
+}
+
+function refreshTray() {
+  if (tray !== null && appSettings !== null && dictationSettings !== null) {
+    tray.refresh();
+  }
+}
+
+function createMenuBarItem() {
+  tray = createTray({
+    Tray,
+    Menu,
+    nativeImage,
+    assetsDir: appPaths.assetsDir,
+    getState: getTrayState,
+    actions: {
+      onOpen: showWindow,
+      onSelectModel: (modelId) => {
+        selectModel(modelId)
+          .catch((error) => {
+            console.error('MODEL_SELECT_FAILED', error);
+            sendNotice({
+              type: 'error',
+              title: 'Model not changed',
+              description: error?.message ?? 'The model could not be selected.',
+            });
+          })
+          .finally(refreshTray);
+      },
+      onSelectLanguage: (language) => void applyAppSettings({ language }),
+      onToggle: (key, value) => void applyAppSettings({ [key]: value }),
+      onCopyRecent: (text) => clipboard.writeText(text),
+      onClearHistory: () => void historyControl.confirmAndClear(),
+      onMovePill: openPillChooser,
+      onQuit: () => app.quit(),
+    },
+  });
+  tray.refresh();
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1180,
@@ -244,17 +958,26 @@ function createWindow() {
     backgroundColor: '#0a0a0a',
     title: 'dotanote',
     webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
+      preload: appPaths.preload,
       contextIsolation: true,
       nodeIntegration: false,
       nodeIntegrationInWorker: false,
       sandbox: true,
       webSecurity: true,
       spellcheck: false,
+      // Recording must keep running while the window is hidden.
+      backgroundThrottling: false,
     },
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.once('ready-to-show', () => {
+    if (!startHidden) {
+      mainWindow?.show();
+    }
+  });
+
+  // A page that is loading has no listener yet; the menu bar holds its clear.
+  mainWindow.webContents.on('did-start-loading', () => historyControl.windowUnloaded());
 
   mainWindow.webContents.on('did-finish-load', () => {
     if (lastNotice) {
@@ -276,8 +999,23 @@ function createWindow() {
     }
   });
 
+  // Closing hides the window on macOS so the global shortcut keeps working.
+  mainWindow.on('close', (event) => {
+    if (process.platform === 'darwin' && !isQuitting) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
+
+  // A menu bar app has no Dock icon while its window is away.
+  mainWindow.on('show', () => void app.dock?.show());
+  mainWindow.on('hide', () => {
+    if (!isQuitting) app.dock?.hide();
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
+    historyControl.windowUnloaded();
   });
 }
 
@@ -311,7 +1049,7 @@ async function ensureDevServer() {
     return;
   }
 
-  const viteBin = path.join(PROJECT_ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+  const viteBin = appPaths.viteBin;
   if (!fs.existsSync(viteBin)) {
     throw new Error('Vite is not installed. Run `pnpm install` first.');
   }
@@ -358,7 +1096,7 @@ async function loadRenderer() {
     return;
   }
 
-  await mainWindow.loadFile(path.join(PROJECT_ROOT, 'dist', 'index.html'));
+  await mainWindow.loadFile(appPaths.rendererIndex);
   console.log('RENDERER_READY file=dist/index.html');
 }
 
@@ -392,27 +1130,45 @@ function startApp() {
     return;
   }
 
-  app.on('second-instance', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) {
-      return;
-    }
-    if (mainWindow.isMinimized()) {
-      mainWindow.restore();
-    }
-    mainWindow.focus();
-  });
+  app.on('second-instance', showWindow);
 
   app
     .whenReady()
     .then(async () => {
       configurePermissions();
+      sweepStaleSnapshots({ root: os.tmpdir() });
+      dictationSettings = readDictationSettings(app.getPath('userData'));
+      appSettingsStore = createAppSettingsStore({ userDataPath: app.getPath('userData') });
+      appSettings = appSettingsStore.get();
+      idleUnloader = createIdleUnloader({
+        enabled: appSettings.unloadAfterIdle,
+        onUnload: () => {
+          // A recording in progress will need the model within seconds.
+          if (dictationState === 'idle') {
+            void modelService.unload().then(refreshTray);
+          }
+        },
+      });
+      await reconcileLanguageWithModel();
+      await modelService.setLanguage(appSettings.language);
       registerIpcHandlers();
+      createMenuBarItem();
+      // A packaged app gets its icon from the bundle; Electron's own bundle has
+      // the default one.
+      if (!app.isPackaged) {
+        app.dock?.setIcon(nativeImage.createFromPath(appPaths.appIcon));
+      }
+      if (startHidden) {
+        app.dock?.hide();
+      }
       createWindow();
       await loadRenderer();
 
       // The recognizer loads in the background, so the first dictation does
-      // not wait for the cold load.
-      void modelService.prepare();
+      // not wait for the cold load, nor for a slow shortcut helper.
+      void modelService.prepare().then(() => idleUnloader.markIdle());
+      void ensureVadModel();
+      await startDictation();
       void requestMicrophoneAccess();
     })
     .catch((error) => {
@@ -445,10 +1201,25 @@ if (smokeIndex >= 0) {
 }
 
 app.on('window-all-closed', () => {
-  app.quit();
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+app.on('activate', showWindow);
+
+app.on('will-quit', () => {
+  pasteboard.disposeAll();
+  dictationController.dispose();
+  escapeCancel.dispose();
+  idleUnloader?.dispose();
+  pillChooser.destroy();
+  recordingPill.destroy();
+  tray?.destroy();
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
   if (devServerProcess) {
     devServerProcess.kill();
     devServerProcess = null;

@@ -1,0 +1,41 @@
+appId: com.dotanote.desktop
+productName: dotanote
+directories:
+  output: release
+publish: null
+npmRebuild: false
+
+files:
+  - package.json
+  - dist/**
+  - electron/**
+  - '!electron/native/**'
+  - '!electron/launch.mjs'
+  - '!electron/assets/generate-tray-icons.mjs'
+  - '!electron/assets/generate-app-icon.mjs'
+  - '!node_modules/**'
+  - node_modules/sherpa-onnx-node/**
+  - node_modules/sherpa-onnx-darwin-x64/**
+
+# The addon loads its dylibs by path, which only works from a real directory.
+asarUnpack:
+  - node_modules/sherpa-onnx-*/**
+
+# Executables cannot run from inside the asar archive.
+extraResources:
+  - from: electron/native/bin
+    to: native/bin
+
+mac:
+  icon: electron/assets/icon.icns
+  target:
+    - target: dir
+      arch: x64
+  category: public.app-category.productivity
+  hardenedRuntime: false
+  notarize: false
+  # electron-builder only accepts identities macOS lists as valid, and a
+  # self-signed one is not. tools/package/build.mjs signs the bundle itself.
+  identity: null
+  extendInfo:
+    NSMicrophoneUsageDescription: dotanote transcribes your voice on this Mac.

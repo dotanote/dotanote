@@ -1,6 +1,7 @@
 allowBuilds:
   '@google/genai': false
   electron: true
+  electron-winstaller: false
   esbuild: false
   protobufjs: false
 minimumReleaseAgeExclude:

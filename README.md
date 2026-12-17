@@ -27,8 +27,8 @@ _Screenshots use sample data._
 | Area                                                    | State                                        |
 | ------------------------------------------------------- | -------------------------------------------- |
 | Web app with cloud transcription                        | Works                                        |
-| Desktop app on macOS Intel with on-device transcription | Works from the repository (no installer yet) |
-| Global hotkey and paste into any app                    | Next (proven in `spikes/desktop-macos/`)     |
+| Desktop app on macOS Intel with on-device transcription | Works; `pnpm desktop:package` installs the app |
+| Menu bar app, tap-to-toggle Fn, paste without touching the clipboard, dictation settings | Built; manual macOS check pending |
 | Windows, Apple Silicon, on-device engine on the web     | Planned                                      |
 
 Known issue: the first desktop start takes a few minutes, mostly to unpack the model (about 1–2 minutes after the download).
@@ -54,7 +54,7 @@ pnpm install
 
 **API keys** go in **Settings → AI Providers** (turn the switch on and add your own). They are never read from environment variables, so no key ends up in a build. Cloud providers receive the audio or text you send them.
 
-**macOS permissions:** the desktop app asks for the Microphone on its first start. Without it, macOS records silence instead of failing, so the app warns you.
+**macOS permissions:** the desktop app needs two. **Microphone**: asked on the first start; without it macOS records silence instead of failing, so the app warns you. **Accessibility**: needed to read the Fn key and to paste into other apps. While you run from the repository, allow **Electron** (not dotanote) in System Settings > Privacy & Security > Accessibility, then restart the app. Settings > Shortcuts shows both and opens the right System Settings pane.
 
 ---
 
@@ -85,6 +85,65 @@ Each transcript card has an independent circular language button next to Magic F
 Built-in format instructions are in English, including **Key Points** (formerly **Puntual**). Existing unmodified built-in instructions update automatically; custom prompts and custom names are preserved.
 
 ![Independent language selectors on two sample transcript cards](docs/screenshots/card-language.png)
+
+### Menu bar app and dictation into any app (desktop)
+
+dotanote lives in the macOS menu bar. The icon shows what it is doing (ready, recording, transcribing, loading the model). Closing the window keeps the app running and hides its Dock icon; open it again from the menu bar item (**Open dotanote**). Quit from the same menu or with `Cmd + Q`. Start it without the window with `pnpm desktop -- --hidden`.
+
+**Tap to toggle (default):**
+
+1. Put the cursor where you want the text (TextEdit, a browser form, Slack).
+2. Tap **Fn** to start dictating, speak, tap **Fn** again to stop.
+3. The text is transcribed on your Mac, saved to the history and pasted at the cursor. Your clipboard is put back as it was.
+
+Press **Esc** while recording to cancel: the audio is discarded and nothing is pasted. Esc is only taken from other apps while a recording is in progress.
+
+**Hold to talk (optional):** in **Settings > Shortcuts**, "Hold to talk" records while **Fn** is held and stops on release. A quick tap (under 300 ms) latches the recording and another tap stops it.
+
+| Situation                                   | What happens                                                                              |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Fn used with another key (Fn+F1, Fn+Delete) | Ignored; in hold mode the recording it started is discarded                               |
+| Esc while recording                         | Recording discarded, nothing pasted                                                       |
+| dotanote itself is focused                  | Saved and copied, not pasted                                                              |
+| Accessibility not allowed                   | Fn falls back to `Cmd + Shift + Space` (toggle only); the text is copied, not pasted      |
+| "Paste into the focused app" turned off     | Saved and copied only                                                                     |
+| Nobody spoke and voice detection is on      | Nothing is transcribed or pasted                                                          |
+| Another app copies while the paste runs     | Your clipboard is left alone; the dictated text is not removed                            |
+
+**Clipboard:** to paste, dotanote saves every item and format of the clipboard, writes the text, sends `Cmd + V`, waits about 0.6 s and restores the saved content only if the clipboard still holds the dictated text. If it cannot paste (no Accessibility, paste turned off), the text stays in the clipboard instead. The native `pasteboard-helper` keeps every format (files, images, rich text); without it, only text, HTML, RTF and an image come back.
+
+**Menu bar menu:** status line, Open dotanote, Model, Language, voice detection, remove filler words, unload after 5 minutes, show recording pill, Move recording pill…, the last 5 transcriptions (click one to copy it) and Quit.
+
+**Settings** (menu bar or **Settings > Local Model**; they are saved on your Mac):
+
+| Setting                  | What it does                                                                                                                                                                |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model                    | Which local model transcribes. Others download on first use.                                                                                                                |
+| Language                 | Auto-detect, Spanish, English or Catalan. Whisper and Canary models use it (the model reloads when it changes); Parakeet detects the language itself.                       |
+| Voice detection (VAD)    | Trims silence with Silero VAD and skips the paste when nobody spoke. The 0.6 MB model downloads on first use, checked against a SHA-256; without it dictation works untrimmed. |
+| Remove filler words      | Drops "eh", "ehm", "mmm", "um", "uh", "ah", "hmm" and repeated stutters in Spanish and English. Real words ("este", "pues", "like") stay.                                    |
+| Custom words             | One per line. A plain word (`Kubernetes`) fixes its spelling and capitals; `dota note -> dotanote` replaces a phrase. Applied after transcription.                          |
+| Unload after 5 min idle  | On by default. Frees the model from memory; the next dictation shows "Loading model" and reloads it.                                                                        |
+| Show recording pill      | On by default. A small floating pill (bottom centre by default) shows Recording (with the time and an Esc hint) and Transcribing while you work in another app. It never takes focus. Also in the menu bar menu. |
+| Pill position            | Bottom, top, left, centre or right (six places). Hold the pill for half a second, use Move… here or "Move recording pill…" in the menu bar menu: sample pills appear at every position, click one to move the pill there (click anywhere else or press Esc to cancel). |
+| History                  | The full history stays in the window; the menu bar keeps the last 5 transcriptions in memory only. Audio is never stored.                                                    |
+| Clear all history        | Menu bar > **Clear all history…** or Settings > General > **Clear all history**. Asks first, then deletes every transcription (pinned ones too) from the window and the menu bar. It cannot be undone; settings, custom words, models and the clipboard stay as they are. |
+
+Change the shortcut, or go back to a key combination, in **Settings > Shortcuts**. If macOS also reacts to Fn (emoji picker, input source, its own dictation), set System Settings > Keyboard > "Press fn key to" to **Do Nothing**.
+
+The Fn key and the clipboard are read by two small Swift helpers (`electron/native/fn-key-monitor.swift`, `electron/native/pasteboard-helper.swift`). `pnpm desktop` compiles them with `swiftc` from the Xcode Command Line Tools; without them the app uses the key combination and a text-only clipboard restore. The menu bar icons are generated by `node electron/assets/generate-tray-icons.mjs`. The app icon (`icon.svg` is the readable source; `icon.icns` and `icon.png` are committed) is generated by `node electron/assets/generate-app-icon.mjs`, which needs macOS for `iconutil`.
+
+### Install the app on your Mac
+
+```bash
+pnpm desktop:package
+```
+
+This builds the app, signs it and installs it as `~/Applications/dotanote.app` (macOS Intel). Run the same command to rebuild; it quits a running dotanote and replaces only that bundle. The models and settings stay in `~/Library/Application Support/dotanote`, shared with `pnpm desktop`, so nothing is downloaded again.
+
+- **Signing:** the first run creates a self-signed certificate called "dotanote Local Signing" in your login keychain (`tools/package/create-signing-identity.sh`). Every build is signed with it, so macOS keeps your permissions across rebuilds. If it cannot be used, the app is signed ad hoc and macOS asks for the permissions again after each rebuild.
+- **First launch:** open dotanote from `~/Applications`. Allow **dotanote** (not Electron) for Microphone and for Accessibility in System Settings > Privacy & Security, then restart the app. Files in protected folders such as Documents may be unreadable to the app until you allow it there.
+- **One at a time:** do not run `pnpm desktop` and the installed app together; both use the same settings folder and only one instance may run.
 
 ### Keyboard shortcuts
 
@@ -165,6 +224,7 @@ Two contracts keep speech-to-text and rewriting apart (`src/types.ts`):
 | `pnpm desktop`                                  | Build, then open the desktop app                               |
 | `pnpm desktop:dev`                              | Desktop app with hot reload                                    |
 | `pnpm desktop:smoke <wav>`                      | Transcribe a WAV through the real main-process path, no window |
+| `pnpm desktop:package`                          | Build, sign and install `~/Applications/dotanote.app`          |
 | `pnpm test` / `pnpm test:watch`                 | Vitest suite (`src/test/`)                                     |
 | `pnpm type-check` / `pnpm lint` / `pnpm format` | TypeScript, ESLint, Prettier                                   |
 

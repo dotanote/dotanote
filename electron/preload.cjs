@@ -16,8 +16,30 @@ const CHANNELS = {
   modelCatalog: 'dotanote:model-catalog',
   selectModel: 'dotanote:select-model',
   notice: 'dotanote:notice',
+  dictationSettings: 'dotanote:dictation-settings',
+  updateDictationSettings: 'dotanote:update-dictation-settings',
+  insertText: 'dotanote:insert-text',
+  permissions: 'dotanote:permissions',
+  openPermissionSettings: 'dotanote:open-permission-settings',
+  dictationToggle: 'dotanote:dictation-toggle',
+  dictationStart: 'dotanote:dictation-start',
+  dictationStop: 'dotanote:dictation-stop',
+  dictationCancel: 'dotanote:dictation-cancel',
+  dictationState: 'dotanote:dictation-state',
+  appSettings: 'dotanote:app-settings',
+  updateAppSettings: 'dotanote:update-app-settings',
+  appSettingsChanged: 'dotanote:app-settings-changed',
+  clearHistory: 'dotanote:clear-history',
+  historyCount: 'dotanote:history-count',
   exportTranscript: 'dotanote:export-transcript',
+  openPillChooser: 'dotanote:open-pill-chooser',
 };
+
+function subscribe(channel, listener) {
+  const handler = () => listener();
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
 
 /**
  * The only API the React app can reach. Everything else stays in the main
@@ -63,6 +85,95 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
     const handler = (_event, status) => listener(status);
     ipcRenderer.on(CHANNELS.modelStatusChanged, handler);
     return () => ipcRenderer.removeListener(CHANNELS.modelStatusChanged, handler);
+  },
+
+  /** The dictation shortcut, the paste choice and whether the shortcut is registered. */
+  getDictationSettings() {
+    return ipcRenderer.invoke(CHANNELS.dictationSettings);
+  },
+
+  /** Changes the shortcut or the paste choice; a refused shortcut comes back as `error`. */
+  updateDictationSettings(patch) {
+    return ipcRenderer.invoke(CHANNELS.updateDictationSettings, patch);
+  },
+
+  /** Copies the text to the clipboard and pastes it into the focused app when allowed. */
+  insertText(text) {
+    return ipcRenderer.invoke(CHANNELS.insertText, text);
+  },
+
+  /** The Microphone and Accessibility permission state. */
+  getPermissions() {
+    return ipcRenderer.invoke(CHANNELS.permissions);
+  },
+
+  /** Opens the System Settings pane of a permission and returns the fresh state. */
+  openPermissionSettings(kind) {
+    return ipcRenderer.invoke(CHANNELS.openPermissionSettings, kind);
+  },
+
+  /** Subscribes to the global dictation shortcut. Returns an unsubscribe function. */
+  onDictationToggle(listener) {
+    const handler = () => listener();
+    ipcRenderer.on(CHANNELS.dictationToggle, handler);
+    return () => ipcRenderer.removeListener(CHANNELS.dictationToggle, handler);
+  },
+
+  /** Hold to talk: Fn went down, so recording should start. */
+  onDictationStart(listener) {
+    return subscribe(CHANNELS.dictationStart, listener);
+  },
+
+  /** Hold to talk: Fn was released (or tapped again), so recording should stop and transcribe. */
+  onDictationStop(listener) {
+    return subscribe(CHANNELS.dictationStop, listener);
+  },
+
+  /** The press turned out to be a chord such as Fn+F1: drop the recording. */
+  onDictationCancel(listener) {
+    return subscribe(CHANNELS.dictationCancel, listener);
+  },
+
+  /** Tells the menu bar item what the recorder is doing. */
+  reportDictationState(state) {
+    ipcRenderer.send(CHANNELS.dictationState, state);
+  },
+
+  /** Language, voice detection, filler words, custom words and unload settings. */
+  getAppSettings() {
+    return ipcRenderer.invoke(CHANNELS.appSettings);
+  },
+
+  /** Changes those settings; a rejected change comes back as `error`. */
+  updateAppSettings(patch) {
+    return ipcRenderer.invoke(CHANNELS.updateAppSettings, patch);
+  },
+
+  /** Subscribes to settings changed elsewhere, for example from the menu bar. */
+  onAppSettingsChanged(listener) {
+    const handler = (_event, settings) => listener(settings);
+    ipcRenderer.on(CHANNELS.appSettingsChanged, handler);
+    return () => ipcRenderer.removeListener(CHANNELS.appSettingsChanged, handler);
+  },
+
+  /** Shows sample pills on screen to pick where the recording pill appears. */
+  openPillChooser() {
+    ipcRenderer.send(CHANNELS.openPillChooser);
+  },
+
+  /** Empties the menu bar list; the window has already confirmed and clears its own copy. */
+  clearHistory() {
+    return ipcRenderer.invoke(CHANNELS.clearHistory);
+  },
+
+  /** Tells the menu bar how many transcriptions the window holds. */
+  reportHistoryCount(count) {
+    ipcRenderer.send(CHANNELS.historyCount, count);
+  },
+
+  /** The menu bar cleared the history: the window drops its entries too. */
+  onHistoryCleared(listener) {
+    return subscribe(CHANNELS.clearHistory, listener);
   },
 
   /** Writes a new transcript into the export folder; the main process picks the file. */
