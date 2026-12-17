@@ -50,8 +50,8 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [x] T9 Language menu and settings list only the languages of the selected model; a stored unsupported language falls back to auto | S15, S2 | worker | commit: 458bd78
 - [x] T10 Clear all history: tray item and settings button, with a confirmation; clears the tray recent list and the full stored history | S16 | worker | commit: 3b3eb56, b48e749 (review fixes)
 - [x] T11 Package `dotanote.app` (macOS x64): native helpers, sherpa-onnx addon and renderer inside the bundle, stable self-signed signature, `pnpm desktop:package` installs it into ~/Applications | S17 | worker | commit: c5524a0 + build.mjs hardening (next commit)
-- [ ] T12 App icon from the website logo (icns for the bundle, Dock icon in dev) | S18 | worker | commit: —
-- [ ] T13 Floating recording pill: bottom-centre, always on top, never takes focus, shows recording (with Esc hint) and transcribing, hides when idle; setting to turn it off | S19, S14 | worker | commit: —
+- [x] T12 App icon from the website logo (icns for the bundle, Dock icon in dev) | S18 | worker | commit: 24e6510
+- [x] T13 Floating recording pill: bottom-centre, always on top, never takes focus, shows recording (with Esc hint) and transcribing, hides when idle; setting to turn it off | S19, S14 | worker | commit: next commit (pill; manual macOS check open)
 - [x] T7 REPORT.md Phase 2, final check | S10, S12 | inline | commit: next commit (REPORT.md Phase 2)
 
 ## Log
@@ -70,3 +70,4 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L12** (user, 2026-12-17): "puedes hacer push a main?" — chose "Unir main, resolver y abrir un PR"; merge dd571ea; review disabled for this clone by the user; PR #17. Then: "HAzlo tu merge y luego actualiza la app".
 - **L13** (user): "Antes de esto podemos añadir un icono basados en el logo y en la web actua?" Logo: dotanote-website/site/favicon.svg (#fdfdfc tile, #7c3aed dot).
 - **L14** (user): "hay algo que vi que no funciona aun. el icono de grabando no sale de la app aun como pildora no?" Order chosen: icon, pill, then merge PR #17 and reinstall.
+- **L15** (evidence): app icon 24e6510 (1272 tests). Recording pill: separate non-focusable panel window (showInactive only, ignore mouse events, all Spaces), states recording/transcribing, setting showRecordingPill; 1315 tests, type-check 0, lint 0 errors / 98 warnings, smoke SMOKE_OK. Not seen on screen yet.

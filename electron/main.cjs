@@ -40,6 +40,7 @@ const {
   describeFnFailure,
 } = require('./fn-key.cjs');
 const { createAppSettingsStore } = require('./app-settings.cjs');
+const { createPillWindow, createRecordingPill } = require('./recording-pill.cjs');
 const {
   createElectronPasteboard,
   SNAPSHOT_PREFIX,
@@ -130,6 +131,35 @@ let idleUnloader = null;
 let vadDownloading = false;
 let vadError = null;
 let languageFallbackNote = null;
+
+/**
+ * The floating pill. The window only exists after the first recording, and
+ * never while the setting is off.
+ */
+const recordingPill = createRecordingPill({
+  createWindow: () =>
+    createPillWindow({
+      BrowserWindow,
+      platform: process.platform,
+      preload: appPaths.overlayPreload,
+      page: appPaths.overlayPage,
+    }),
+  getWorkArea: () => {
+    // The screen module cannot be touched before the app is ready.
+    const { screen } = electron;
+    return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  },
+  isEnabled: () => appSettings?.showRecordingPill === true,
+});
+
+/** A broken overlay must never get in the way of dictation. */
+function syncRecordingPill() {
+  try {
+    recordingPill.sync(dictationState);
+  } catch (error) {
+    console.error('RECORDING_PILL_FAILED', error);
+  }
+}
 
 const LANGUAGE_FALLBACK_NOTE = 'The selected model detects the language itself.';
 
@@ -690,6 +720,9 @@ async function applyAppSettings(patch, { fellBack = false } = {}) {
   if (appSettings.unloadAfterIdle !== previous.unloadAfterIdle) {
     idleUnloader.setEnabled(appSettings.unloadAfterIdle);
   }
+  if (appSettings.showRecordingPill !== previous.showRecordingPill) {
+    syncRecordingPill();
+  }
   if (appSettings.vad && !previous.vad) {
     void ensureVadModel();
   }
@@ -750,6 +783,7 @@ function registerAppSettingsHandlers() {
     dictationState = state;
     fnShortcutMachine.sync(state === 'recording');
     escapeCancel.sync(state);
+    syncRecordingPill();
     if (state === 'idle') {
       idleUnloader?.markIdle();
     } else {
@@ -1077,6 +1111,7 @@ app.on('will-quit', () => {
   dictationController.dispose();
   escapeCancel.dispose();
   idleUnloader?.dispose();
+  recordingPill.destroy();
   tray?.destroy();
 });
 

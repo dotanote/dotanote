@@ -8,6 +8,8 @@ interface AppPaths {
   assetsDir: string;
   appIcon: string;
   preload: string;
+  overlayPage: string;
+  overlayPreload: string;
   viteBin: string;
 }
 
@@ -40,6 +42,8 @@ describe('app paths', () => {
       expect(paths.assetsDir).toBe('/repo/electron/assets');
       expect(paths.appIcon).toBe('/repo/electron/assets/icon.png');
       expect(paths.preload).toBe('/repo/electron/preload.cjs');
+      expect(paths.overlayPage).toBe('/repo/electron/overlay/overlay.html');
+      expect(paths.overlayPreload).toBe('/repo/electron/overlay/overlay-preload.cjs');
       expect(paths.viteBin).toBe('/repo/node_modules/vite/bin/vite.js');
     });
   });
@@ -63,6 +67,10 @@ describe('app paths', () => {
       expect(paths.rendererIndex).toBe(`${resourcesPath}/app.asar/dist/index.html`);
       expect(paths.assetsDir).toBe(`${resourcesPath}/app.asar/electron/assets`);
       expect(paths.preload).toBe(`${resourcesPath}/app.asar/electron/preload.cjs`);
+      expect(paths.overlayPage).toBe(`${resourcesPath}/app.asar/electron/overlay/overlay.html`);
+      expect(paths.overlayPreload).toBe(
+        `${resourcesPath}/app.asar/electron/overlay/overlay-preload.cjs`
+      );
     });
   });
 });

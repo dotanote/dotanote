@@ -15,9 +15,10 @@ const DEFAULT_APP_SETTINGS = Object.freeze({
   removeFillers: true,
   customWords: [],
   unloadAfterIdle: true,
+  showRecordingPill: true,
 });
 
-const BOOLEAN_FIELDS = ['vad', 'removeFillers', 'unloadAfterIdle'];
+const BOOLEAN_FIELDS = ['vad', 'removeFillers', 'unloadAfterIdle', 'showRecordingPill'];
 
 function resolveSettingsPath(userDataPath) {
   return path.join(userDataPath, ...SETTINGS_FILE_PATH);
@@ -93,11 +94,15 @@ function readAppSettings(userDataPath) {
 
 function writeAppSettings(userDataPath, settings) {
   const filePath = resolveSettingsPath(userDataPath);
-  const { language, vad, removeFillers, customWords, unloadAfterIdle } = settings;
+  const { language, vad, removeFillers, customWords, unloadAfterIdle, showRecordingPill } = settings;
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(
     filePath,
-    `${JSON.stringify({ language, vad, removeFillers, customWords, unloadAfterIdle }, null, 2)}\n`
+    `${JSON.stringify(
+      { language, vad, removeFillers, customWords, unloadAfterIdle, showRecordingPill },
+      null,
+      2
+    )}\n`
   );
 
   return filePath;

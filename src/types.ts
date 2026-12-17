@@ -135,6 +135,8 @@ export interface AppSettingsState {
   /** Plain words or `wrong -> right` replacements. */
   customWords: string[];
   unloadAfterIdle: boolean;
+  /** A floating pill shows recording and transcribing while another app is in front. */
+  showRecordingPill: boolean;
   /** The voice detection model is installed. */
   vadAvailable: boolean;
   /** Why voice detection is not working, shown under its toggle. */
@@ -144,7 +146,10 @@ export interface AppSettingsState {
 }
 
 export type AppSettingsPatch = Partial<
-  Pick<AppSettingsState, 'language' | 'vad' | 'removeFillers' | 'customWords' | 'unloadAfterIdle'>
+  Pick<
+    AppSettingsState,
+    'language' | 'vad' | 'removeFillers' | 'customWords' | 'unloadAfterIdle' | 'showRecordingPill'
+  >
 >;
 
 /** What happened to a transcript the main process was asked to insert. */

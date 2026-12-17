@@ -11,6 +11,7 @@ const DEFAULTS: AppSettingsState = {
   removeFillers: true,
   customWords: ['Kubernetes'],
   unloadAfterIdle: true,
+  showRecordingPill: true,
   vadAvailable: true,
   vadNote: null,
   languageNote: null,
@@ -122,6 +123,7 @@ describe('the dictation preferences', () => {
     ['Voice detection (VAD)', { vad: false }],
     ['Remove filler words', { removeFillers: false }],
     [/Unload the model after 5 minutes idle/, { unloadAfterIdle: false }],
+    ['Show recording pill', { showRecordingPill: false }],
   ])('flips the %s switch', async (name, patch) => {
     const stubs = installBridge();
     render(<DesktopPreferences />);

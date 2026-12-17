@@ -19,7 +19,10 @@ interface TrayState {
   note?: string | null;
   vadNote?: string | null;
   models: { id: string; label: string; installed: boolean; active: boolean; selectable: boolean }[];
-  settings: { language: string; vad: boolean; removeFillers: boolean; unloadAfterIdle: boolean };
+  settings: { language: string; vad: boolean; removeFillers: boolean;
+    unloadAfterIdle: boolean;
+    showRecordingPill: boolean;
+  };
   languages: string[];
   recent: { text: string }[];
   historyCount?: number;
@@ -89,7 +92,10 @@ function baseState(overrides: Partial<TrayState> = {}): TrayState {
       { id: 'whisper', label: 'Whisper Small', installed: false, active: false, selectable: true },
       { id: 'nemotron', label: 'Nemotron', installed: true, active: false, selectable: false },
     ],
-    settings: { language: 'auto', vad: true, removeFillers: false, unloadAfterIdle: true },
+    settings: { language: 'auto', vad: true, removeFillers: false,
+      unloadAfterIdle: true,
+      showRecordingPill: true,
+    },
     languages: ['auto', 'es', 'en', 'ca'],
     recent: [],
     ...overrides,
@@ -283,23 +289,31 @@ describe('the tray menu', () => {
     expect(handlers.onSelectLanguage).toHaveBeenCalledWith('ca');
   });
 
-  it('shows the three toggles with their state and reports the new value', () => {
+  it('shows the four toggles with their state and reports the new value', () => {
     const handlers = actions();
     const menu = tray.buildTrayMenu(baseState(), handlers);
 
     const vad = find(menu, 'Voice detection (VAD)');
     const fillers = find(menu, 'Remove filler words');
     const unload = find(menu, 'Unload model after 5 min idle');
+    const pill = find(menu, 'Show recording pill');
 
-    expect([vad.checked, fillers.checked, unload.checked]).toEqual([true, false, true]);
+    expect([vad.checked, fillers.checked, unload.checked, pill.checked]).toEqual([
+      true,
+      false,
+      true,
+      true,
+    ]);
 
     vad.click?.({ checked: false });
     fillers.click?.({ checked: true });
     unload.click?.({ checked: false });
+    pill.click?.({ checked: false });
 
     expect(handlers.onToggle).toHaveBeenNthCalledWith(1, 'vad', false);
     expect(handlers.onToggle).toHaveBeenNthCalledWith(2, 'removeFillers', true);
     expect(handlers.onToggle).toHaveBeenNthCalledWith(3, 'unloadAfterIdle', false);
+    expect(handlers.onToggle).toHaveBeenNthCalledWith(4, 'showRecordingPill', false);
   });
 
   it('shows the voice detection note only while voice detection is on', () => {

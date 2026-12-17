@@ -183,6 +183,14 @@ export function DesktopPreferences() {
         onChange={(value) => void update({ unloadAfterIdle: value })}
       />
 
+      <ToggleRow
+        label="Show recording pill"
+        help="A small floating pill shows recording and transcribing while you work in another app."
+        checked={settings.showRecordingPill}
+        disabled={false}
+        onChange={(value) => void update({ showRecordingPill: value })}
+      />
+
       {message && (
         <p
           role="alert"

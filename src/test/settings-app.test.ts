@@ -12,6 +12,7 @@ interface AppSettings {
   removeFillers: boolean;
   customWords: string[];
   unloadAfterIdle: boolean;
+  showRecordingPill: boolean;
 }
 
 interface Store {
@@ -68,6 +69,7 @@ describe('the app settings defaults', () => {
       removeFillers: true,
       customWords: [],
       unloadAfterIdle: true,
+      showRecordingPill: true,
     });
   });
 
@@ -91,6 +93,7 @@ describe('the app settings file', () => {
       removeFillers: false,
       customWords: ['Parakeet', 'dota note -> dotanote'],
       unloadAfterIdle: false,
+      showRecordingPill: false,
     };
 
     const file = settings.writeAppSettings(directory, chosen);
@@ -108,7 +111,7 @@ describe('the app settings file', () => {
 
     const stored = JSON.parse(readFileSync(settings.resolveSettingsPath(directory), 'utf8')) as object;
     expect(Object.keys(stored).sort()).toEqual(
-      ['customWords', 'language', 'removeFillers', 'unloadAfterIdle', 'vad'].sort()
+      ['customWords', 'language', 'removeFillers', 'showRecordingPill', 'unloadAfterIdle', 'vad'].sort()
     );
   });
 
@@ -136,6 +139,7 @@ describe('the app settings file', () => {
         removeFillers: 'yes',
         customWords: ['Kubernetes', 5, ''],
         unloadAfterIdle: false,
+        showRecordingPill: 'no',
       })
     );
 
@@ -145,6 +149,7 @@ describe('the app settings file', () => {
       removeFillers: true,
       customWords: ['Kubernetes'],
       unloadAfterIdle: false,
+      showRecordingPill: true,
     });
   });
 });
@@ -161,6 +166,7 @@ describe('an app settings patch', () => {
     [{ vad: 'yes' }, /vad setting must be true or false/],
     [{ removeFillers: 1 }, /removeFillers/],
     [{ unloadAfterIdle: null }, /unloadAfterIdle/],
+    [{ showRecordingPill: 'yes' }, /showRecordingPill setting must be true or false/],
     [{ customWords: 'Kubernetes' }, /custom words must be a list/],
     [{ customWords: ['ok', 3] }, /custom words must be a list/],
     [null, /not valid/],

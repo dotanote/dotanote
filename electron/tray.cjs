@@ -157,6 +157,12 @@ function buildTrayMenu(state, actions) {
       checked: state.settings.unloadAfterIdle,
       click: (item) => actions.onToggle('unloadAfterIdle', item.checked),
     },
+    {
+      label: 'Show recording pill',
+      type: 'checkbox',
+      checked: state.settings.showRecordingPill,
+      click: (item) => actions.onToggle('showRecordingPill', item.checked),
+    },
     { type: 'separator' },
     { label: 'Recent transcriptions', submenu: recent },
     {

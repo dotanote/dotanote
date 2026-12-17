@@ -22,6 +22,8 @@ function createAppPaths({ electronDir, isPackaged, resourcesPath }) {
     assetsDir: path.join(electronDir, 'assets'),
     appIcon: path.join(electronDir, 'assets', 'icon.png'),
     preload: path.join(electronDir, 'preload.cjs'),
+    overlayPage: path.join(electronDir, 'overlay', 'overlay.html'),
+    overlayPreload: path.join(electronDir, 'overlay', 'overlay-preload.cjs'),
     viteBin: path.join(projectRoot, 'node_modules', 'vite', 'bin', 'vite.js'),
   };
 }

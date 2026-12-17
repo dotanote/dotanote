@@ -112,7 +112,7 @@ Press **Esc** while recording to cancel: the audio is discarded and nothing is p
 
 **Clipboard:** to paste, dotanote saves every item and format of the clipboard, writes the text, sends `Cmd + V`, waits about 0.6 s and restores the saved content only if the clipboard still holds the dictated text. If it cannot paste (no Accessibility, paste turned off), the text stays in the clipboard instead. The native `pasteboard-helper` keeps every format (files, images, rich text); without it, only text, HTML, RTF and an image come back.
 
-**Menu bar menu:** status line, Open dotanote, Model, Language, voice detection, remove filler words, unload after 5 minutes, the last 5 transcriptions (click one to copy it) and Quit.
+**Menu bar menu:** status line, Open dotanote, Model, Language, voice detection, remove filler words, unload after 5 minutes, show recording pill, the last 5 transcriptions (click one to copy it) and Quit.
 
 **Settings** (menu bar or **Settings > Local Model**; they are saved on your Mac):
 
@@ -124,6 +124,7 @@ Press **Esc** while recording to cancel: the audio is discarded and nothing is p
 | Remove filler words      | Drops "eh", "ehm", "mmm", "um", "uh", "ah", "hmm" and repeated stutters in Spanish and English. Real words ("este", "pues", "like") stay.                                    |
 | Custom words             | One per line. A plain word (`Kubernetes`) fixes its spelling and capitals; `dota note -> dotanote` replaces a phrase. Applied after transcription.                          |
 | Unload after 5 min idle  | On by default. Frees the model from memory; the next dictation shows "Loading model" and reloads it.                                                                        |
+| Show recording pill      | On by default. A small floating pill at the bottom centre of the screen shows Recording (with the time and an Esc hint) and Transcribing while you work in another app. It never takes focus. Also in the menu bar menu. |
 | History                  | The full history stays in the window; the menu bar keeps the last 5 transcriptions in memory only. Audio is never stored.                                                    |
 | Clear all history        | Menu bar > **Clear all history…** or Settings > General > **Clear all history**. Asks first, then deletes every transcription (pinned ones too) from the window and the menu bar. It cannot be undone; settings, custom words, models and the clipboard stay as they are. |
 
