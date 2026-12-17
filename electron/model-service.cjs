@@ -31,6 +31,30 @@ const {
  */
 const MODEL_DOWNLOAD_BYTES = 487 * 1024 * 1024;
 
+/** The code that asks the model to detect the language. */
+const AUTO_LANGUAGE = 'auto';
+
+/** Only the Whisper and Canary families take a language; the transducers ignore it. */
+function modelTakesLanguage(model) {
+  return model.recognizer?.modelType === 'whisper' || model.recognizer?.modelType === 'canary';
+}
+
+/**
+ * The language a model is loaded with.
+ *
+ * A language the model cannot transcribe would make it fail to load, so it
+ * falls back to detection and the caller reports that.
+ */
+function languageFor(model, language) {
+  if (!modelTakesLanguage(model) || language === AUTO_LANGUAGE) {
+    return AUTO_LANGUAGE;
+  }
+
+  return Array.isArray(model.languages) && !model.languages.includes(language)
+    ? AUTO_LANGUAGE
+    : language;
+}
+
 /**
  * Owns the local models.
  *
@@ -51,6 +75,7 @@ function createModelService({
   verifyModel = verifyAndMarkModelDirectory,
   readSelectedModelId = readSelectedModelFromDisk,
   writeSelectedModelId = writeSelectedModelToDisk,
+  initialLanguage = AUTO_LANGUAGE,
   onStatusChange,
 }) {
   const catalogDefault = getDefaultModel();
@@ -62,6 +87,7 @@ function createModelService({
   // The model the renderer follows: the one being prepared or the active one.
   let focusModelId = activeModelId;
   let queue = Promise.resolve();
+  let language = initialLanguage;
 
   for (const model of models) {
     statuses.set(model.id, {
@@ -219,7 +245,9 @@ function createModelService({
    */
   function loadRecognizer(model, modelDirectory) {
     const startedAt = Date.now();
-    const adapter = createRecognizer(model, modelDirectory);
+    const adapter = createRecognizer(model, modelDirectory, {
+      language: languageFor(model, language),
+    });
     console.log(
       `MODEL_LOADED model=${model.id} threads=${NUM_THREADS} elapsed_ms=${Date.now() - startedAt}`
     );
@@ -404,7 +432,7 @@ function createModelService({
   function transcribe(buffer) {
     return runExclusive(async () => {
       const samples = copySamplesToLocalBuffer(buffer);
-      const adapter = await ensureRecognizer();
+      const adapter = await loadForUse();
       const startedAt = Date.now();
       const text = adapter.transcribe(samples);
 
@@ -418,6 +446,96 @@ function createModelService({
         elapsedMs: Date.now() - startedAt,
       };
     });
+  }
+
+  /**
+   * The recognizer, loaded again when it was unloaded for being idle.
+   *
+   * The model stays `ready` while it is out of memory, so the renderer keeps
+   * accepting recordings; the reload is shown as `loading`.
+   */
+  async function loadForUse() {
+    if (recognizer) {
+      return recognizer;
+    }
+
+    const model = getModelById(activeModelId) ?? catalogDefault;
+    setStatus(model, { status: 'loading' });
+    try {
+      const adapter = await ensureRecognizer();
+      setStatus(model, { status: 'ready', progress: 1 });
+      return adapter;
+    } catch (error) {
+      setStatus(model, {
+        status: 'error',
+        message: error?.message ?? 'The model could not be loaded.',
+      });
+      throw error;
+    }
+  }
+
+  /** Releases the recognizer to free its memory; the next dictation loads it again. */
+  function unload() {
+    return runExclusive(() => {
+      if (!recognizer) {
+        return false;
+      }
+
+      recognizer.release();
+      recognizer = null;
+      console.log(`MODEL_UNLOADED model=${activeModelId}`);
+      return true;
+    });
+  }
+
+  /**
+   * Changes the language the model transcribes.
+   *
+   * The recognizer is reloaded only when the loaded model takes a language;
+   * the others keep their memory and ignore the choice.
+   */
+  function setLanguage(next) {
+    return runExclusive(async () => {
+      if (next === language) {
+        return { reloaded: false, effective: languageFor(getActiveModel(), language) };
+      }
+
+      language = next;
+      const model = getActiveModel();
+      const effective = languageFor(model, language);
+
+      if (!recognizer || !modelTakesLanguage(model)) {
+        return { reloaded: false, effective };
+      }
+
+      const previous = recognizer;
+      focusModelId = model.id;
+      setStatus(model, { status: 'loading' });
+      try {
+        // The old one is released first: two Whisper models would double the memory.
+        previous.release();
+        recognizer = null;
+        recognizer = loadRecognizer(model, directoryFor(model));
+        setStatus(model, { status: 'ready', progress: 1 });
+      } catch (error) {
+        setStatus(model, {
+          status: 'error',
+          message: error?.message ?? 'The model could not be loaded.',
+        });
+        throw error;
+      }
+
+      return { reloaded: true, effective };
+    });
+  }
+
+  function getActiveMetadata() {
+    const model = getActiveModel();
+    return { modelId: model.id, modelName: model.modelName, providerName: PROVIDER_NAME };
+  }
+
+  function getActiveModel() {
+    return getModelById(activeModelId) ?? catalogDefault;
   }
 
   function getStatus() {
@@ -461,12 +579,19 @@ function createModelService({
     directoryFor,
     download,
     ensureRecognizer,
+    getActiveMetadata,
+    getActiveModel,
+    getLanguage: () => language,
     getModelCatalog,
     getStatus,
+    isLoaded: () => recognizer !== null,
+    languageFor: (value) => languageFor(getActiveModel(), value),
     prepare,
     selectModel,
+    setLanguage,
     transcribe,
+    unload,
   };
 }
 
-module.exports = { createModelService, MODEL_DOWNLOAD_BYTES };
+module.exports = { AUTO_LANGUAGE, createModelService, MODEL_DOWNLOAD_BYTES, languageFor, modelTakesLanguage };
