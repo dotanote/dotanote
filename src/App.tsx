@@ -20,6 +20,8 @@ import {
   hasTranscriptionKeys,
   loadAIConfig,
   loadGeneralSettings,
+  loadAudioSettings,
+  saveAudioSettings,
   loadMagicFormats,
 } from './lib/settings';
 import {
@@ -30,6 +32,18 @@ import {
   saveHistory,
 } from './lib/history';
 import { getFormatPrompt } from './lib/magic-format';
+import { HintsContext } from './lib/hints';
+import { autoExport } from './lib/export';
+import { rmsLevel, speechThreshold } from './lib/voice-detection';
+import {
+  Shortcut,
+  ShortcutId,
+  keysOf,
+  loadShortcuts,
+  matchesShortcut,
+  releasesShortcut,
+  saveShortcuts,
+} from './lib/shortcuts';
 import { OutputLanguage, withOutputLanguage } from './lib/output-language';
 import {
   loadDictionary,
@@ -70,6 +84,12 @@ const LANGUAGES = [
   { id: 'auto', label: 'AUTO', localCode: '', geminiPrompt: 'auto' },
 ];
 
+/** The capsule position of a language id; Spanish when the id is unknown. */
+function languageIndex(id: string): number {
+  const index = LANGUAGES.findIndex((language) => language.id === id);
+  return index >= 0 ? index : 1;
+}
+
 export default function App() {
   const isDesktop = isDesktopApp();
   const { catalog: modelCatalog } = useDesktopModelCatalog();
@@ -84,19 +104,31 @@ export default function App() {
   }, [modelCatalog]);
   const [activeView, setActiveView] = useState<'home' | 'settings' | 'dictionary'>('home');
   const [isRecording, setIsRecording] = useState(false);
-  const [isMac, setIsMac] = useState(false);
+  const [isMac] = useState(() => navigator.platform.toUpperCase().includes('MAC'));
+  const [shortcuts, setShortcuts] = useState<Shortcut[]>(loadShortcuts);
+  // Push to talk stops only a recording it started itself. A release that
+  // comes while the microphone is still opening stops the recording as soon
+  // as it starts.
+  const pushToTalkRef = useRef(false);
+  const pushToTalkReleasedRef = useRef(false);
   const [currentText, setCurrentText] = useState('');
   const [history, setHistory] = useState<TranscriptionResult[]>(loadHistory);
   const [model] = useState<TranscriptionModel>('gemini');
   const [autoCopy] = useState(true);
-  const [langIndex, setLangIndex] = useState(1); // Default ES
+  const [generalSettings, setGeneralSettings] = useState<GeneralSettings>(loadGeneralSettings);
+  // The recording capsule starts with the default dictation language; a change
+  // in the capsule lasts for this session, a new default applies right away.
+  const [langIndex, setLangIndex] = useState(() => languageIndex(generalSettings.language));
+  const [defaultLanguage, setDefaultLanguage] = useState(generalSettings.language);
+  if (generalSettings.language !== defaultLanguage) {
+    setDefaultLanguage(generalSettings.language);
+    setLangIndex(languageIndex(generalSettings.language));
+  }
   const [settingsCategory, setSettingsCategory] = useState('General');
-  const [sidebarOpen, setSidebarOpen] = useState(
-    () => localStorage.getItem('sidebarOpen') !== 'false'
-  );
-  const [dashboardOpen, setDashboardOpen] = useState(
-    () => localStorage.getItem('dashboardOpen') !== 'false'
-  );
+  // The panels open as the General defaults say; toggling them during a
+  // session does not change the next start.
+  const [sidebarOpen, setSidebarOpen] = useState(generalSettings.defaultSidebarVisible);
+  const [dashboardOpen, setDashboardOpen] = useState(generalSettings.defaultDashboardVisible);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [orchestrator, setOrchestrator] = useState<AIOrchestrator | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -263,14 +295,16 @@ export default function App() {
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe?.());
   }, [isDesktop]);
 
-  const [audioSettings, setAudioSettings] = useState<AudioSettings>({
-    noiseSuppression: true,
-    autoGainControl: true,
-    vadSensitivity: 50,
-    monitoring: false,
-  });
+  const [audioSettings, setAudioSettings] = useState<AudioSettings>(loadAudioSettings);
 
-  const [generalSettings, setGeneralSettings] = useState<GeneralSettings>(loadGeneralSettings);
+  useEffect(() => {
+    saveAudioSettings(audioSettings);
+  }, [audioSettings]);
+
+  const generalSettingsRef = useRef(generalSettings);
+  useLayoutEffect(() => {
+    generalSettingsRef.current = generalSettings;
+  }, [generalSettings]);
 
   useEffect(() => {
     localStorage.setItem('vnote_general_settings', JSON.stringify(generalSettings));
@@ -282,14 +316,6 @@ export default function App() {
     saveDictionary(dictionary);
   }, [dictionary]);
 
-  useEffect(() => {
-    localStorage.setItem('sidebarOpen', String(sidebarOpen));
-  }, [sidebarOpen]);
-
-  useEffect(() => {
-    localStorage.setItem('dashboardOpen', String(dashboardOpen));
-  }, [dashboardOpen]);
-
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   // The recorder reports its last data and its stop after stop() returns, so
@@ -297,6 +323,9 @@ export default function App() {
   const discardRecordingRef = useRef(false);
   const localTranscriberRef = useRef<LocalTranscriber | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
+  // The loudest input level of the current recording, or null when the
+  // level cannot be measured (no Web Audio): then nothing is discarded.
+  const peakLevelRef = useRef<number | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animationFrameRef = useRef<number | null>(null);
   const barsRef = useRef<(HTMLDivElement | null)[]>([]);
@@ -341,11 +370,18 @@ export default function App() {
     analyserRef.current = analyser;
 
     const dataArray = new Uint8Array(analyser.frequencyBinCount);
+    const levelData = new Float32Array(analyser.fftSize);
 
     const draw = () => {
       if (!analyserRef.current) return;
 
       analyserRef.current.getByteFrequencyData(dataArray);
+      // A suspended context reads silence; only a running one is measured, so
+      // an unmeasured recording is never mistaken for a silent one.
+      if (audioContext.state === undefined || audioContext.state === 'running') {
+        analyserRef.current.getFloatTimeDomainData(levelData);
+        peakLevelRef.current = Math.max(peakLevelRef.current ?? 0, rmsLevel(levelData));
+      }
 
       if (barsRef.current[0]) {
         const val = dataArray[10] / 255;
@@ -396,74 +432,97 @@ export default function App() {
   };
 
   useEffect(() => {
-    setIsMac(navigator.platform.toUpperCase().indexOf('MAC') >= 0);
-  }, []);
+    saveShortcuts(shortcuts);
+  }, [shortcuts]);
+
+  // The listeners are registered once and always call the handlers of the
+  // latest render, so a shortcut never records with stale state (orchestrator,
+  // language, audio settings, dictionary).
+  const keyHandlersRef = useRef<{
+    down: (e: KeyboardEvent) => void;
+    up: (e: KeyboardEvent) => void;
+  } | null>(null);
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // PTT: Alt/Option + Z
-      if ((isMac ? e.metaKey : e.altKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (!isRecording) void startRecording();
-      }
-      // Toggle: Ctrl + Space
-      if (e.ctrlKey && e.key === ' ') {
-        e.preventDefault();
-        void toggleRecording();
-      }
-      // Sidebar: Cmd/Ctrl + J
-      if ((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'j') {
-        e.preventDefault();
-        setSidebarOpen((prev) => !prev);
-      }
-      // Dashboard: Cmd/Ctrl + L
-      if ((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'l') {
-        e.preventDefault();
-        setDashboardOpen((prev) => !prev);
-      }
-      // Focus Mode: Cmd/Ctrl + K
-      if ((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        const isAnyOpen = sidebarOpen || dashboardOpen;
-        setSidebarOpen(!isAnyOpen);
-        setDashboardOpen(!isAnyOpen);
-      }
-      // Settings: Cmd/Ctrl + P or Cmd/Ctrl + ,
-      if ((isMac ? e.metaKey : e.ctrlKey) && (e.key.toLowerCase() === 'p' || e.key === ',')) {
-        e.preventDefault();
-        if (activeView === 'settings' && settingsCategory === 'General') {
-          setActiveView('home');
-        } else {
-          setSettingsCategory('General');
-          setActiveView('settings');
-        }
-      }
-      // Magic Formats: Cmd/Ctrl + N
-      if ((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'n') {
-        e.preventDefault();
-        if (activeView === 'settings' && settingsCategory === 'Magic Formats') {
-          setActiveView('home');
-        } else {
-          setSettingsCategory('Magic Formats');
-          setActiveView('settings');
-        }
-      }
-    };
-
-    const handleKeyUp = (e: KeyboardEvent) => {
-      if ((isMac ? e.metaKey : e.altKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (isRecording) void stopRecording();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
+    const onKeyDown = (e: KeyboardEvent) => keyHandlersRef.current?.down(e);
+    const onKeyUp = (e: KeyboardEvent) => keyHandlersRef.current?.up(e);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
     };
-  }, [isRecording, isMac, sidebarOpen, dashboardOpen, activeView, settingsCategory]);
+  }, []);
+
+  const pressed = (e: KeyboardEvent, id: ShortcutId) =>
+    matchesShortcut(e, keysOf(shortcuts, id), isMac);
+
+  const toggleSettingsCategory = (category: string) => {
+    if (activeView === 'settings' && settingsCategory === category) {
+      setActiveView('home');
+    } else {
+      setSettingsCategory(category);
+      setActiveView('settings');
+    }
+  };
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (pressed(e, 'ptt')) {
+      e.preventDefault();
+      // Holding the keys repeats the event; only the first press records.
+      if (!e.repeat && !isRecording && !isProcessing) {
+        pushToTalkRef.current = true;
+        pushToTalkReleasedRef.current = false;
+        void startRecording();
+      }
+    } else if (pressed(e, 'rec')) {
+      e.preventDefault();
+      pushToTalkRef.current = false;
+      toggleRecording();
+    } else if (pressed(e, 'side')) {
+      e.preventDefault();
+      setSidebarOpen((prev) => !prev);
+    } else if (pressed(e, 'dash')) {
+      e.preventDefault();
+      setDashboardOpen((prev) => !prev);
+    } else if (pressed(e, 'focus')) {
+      e.preventDefault();
+      const isAnyOpen = sidebarOpen || dashboardOpen;
+      setSidebarOpen(!isAnyOpen);
+      setDashboardOpen(!isAnyOpen);
+    } else if (pressed(e, 'settings')) {
+      e.preventDefault();
+      toggleSettingsCategory('General');
+    } else if (pressed(e, 'magic')) {
+      e.preventDefault();
+      toggleSettingsCategory('Magic Formats');
+    }
+  };
+
+  const handleKeyUp = (e: KeyboardEvent) => {
+    if (pushToTalkRef.current && releasesShortcut(e, keysOf(shortcuts, 'ptt'))) {
+      e.preventDefault();
+      pushToTalkRef.current = false;
+      if (isRecording) {
+        void stopRecording();
+      } else {
+        pushToTalkReleasedRef.current = true;
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (isRecording && pushToTalkReleasedRef.current) {
+      pushToTalkReleasedRef.current = false;
+      void stopRecording();
+    }
+    // stopRecording is a hoisted declaration of this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRecording]);
+
+  useLayoutEffect(() => {
+    keyHandlersRef.current = { down: handleKeyDown, up: handleKeyUp };
+  });
 
   // The keyboard shortcuts are wired above, so these handlers are hoisted
   // declarations and not constants.
@@ -487,11 +546,26 @@ export default function App() {
 
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
       streamRef.current = stream;
+      peakLevelRef.current = null;
       setupVisualizer(stream);
+      const speechLevel = speechThreshold(audioSettings.vadSensitivity);
 
       if (audioSettings.monitoring && audioContextRef.current) {
-        const monitorSource = audioContextRef.current.createMediaStreamSource(stream);
-        monitorSource.connect(audioContextRef.current.destination);
+        const context = audioContextRef.current as AudioContext & {
+          setSinkId?: (sinkId: string) => Promise<void>;
+        };
+        if (audioSettings.outputId && context.setSinkId) {
+          context.setSinkId(audioSettings.outputId).catch((err: unknown) => {
+            console.error('Output device unavailable:', err);
+            addToast(
+              'warning',
+              'Speaker Unavailable',
+              'The selected speaker is not available, so the default one is used.'
+            );
+          });
+        }
+        const monitorSource = context.createMediaStreamSource(stream);
+        monitorSource.connect(context.destination);
       }
 
       setRecordingTime(0);
@@ -531,6 +605,13 @@ export default function App() {
             return;
           }
           const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+          // A recording that never reached the speech level is not sent.
+          const peak = peakLevelRef.current;
+          if (peak !== null && peak < speechLevel) {
+            showError('No clear speech was detected.', 'Recording Failed');
+            setIsProcessing(false);
+            return;
+          }
           try {
             if (!orchestrator) throw new Error('The orchestrator is not ready.');
             const dictPrompt = formatDictionaryPrompt(dictionary);
@@ -711,6 +792,22 @@ export default function App() {
     setHistory((prev) => [newEntry, ...prev]);
     setCurrentText('');
 
+    // The recorder's stop handler was created when the recording started, so
+    // the export format is read from the latest settings, not this closure.
+    autoExport(
+      newEntry.text,
+      newEntry.timestamp,
+      generalSettingsRef.current.autoExportFormat,
+      getDesktopBridge()
+    ).catch((err: unknown) => {
+      console.error('Auto-export failed:', err);
+      addToast(
+        'error',
+        'Auto-Export Failed',
+        errorMessage(err) || 'The transcript could not be exported.'
+      );
+    });
+
     if (autoCopy) {
       if (isDesktop) {
         void insertIntoFocusedApp(text).catch(() => undefined);
@@ -745,11 +842,13 @@ export default function App() {
   };
 
   const handleOutputLanguageChange = (id: string, language: OutputLanguage) => {
-    setHistory((previous) => previous.map((entry) =>
-      entry.id === id && !entry.isEnhancing && !entry.enhancedText
-        ? { ...entry, outputLanguage: language }
-        : entry
-    ));
+    setHistory((previous) =>
+      previous.map((entry) =>
+        entry.id === id && !entry.isEnhancing && !entry.enhancedText
+          ? { ...entry, outputLanguage: language }
+          : entry
+      )
+    );
   };
 
   const handleEnhance = async (id: string, formatId?: string) => {
@@ -759,7 +858,10 @@ export default function App() {
     setHistory((prev) => prev.map((h) => (h.id === id ? { ...h, isEnhancing: true } : h)));
 
     try {
-      const customPrompt = withOutputLanguage(getFormatPrompt(magicFormats, formatId), item.outputLanguage);
+      const customPrompt = withOutputLanguage(
+        getFormatPrompt(magicFormats, formatId),
+        item.outputLanguage
+      );
 
       const { text, metadata } = await orchestrator.enhance(item.text, customPrompt);
       setHistory((prev) =>
@@ -884,302 +986,309 @@ export default function App() {
   };
 
   return (
-    <div
-      className="h-screen overflow-hidden bg-[#0a0a0a] text-white font-sans flex"
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
-    >
-      <input
-        type="file"
-        ref={fileInputRef}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void handleFileUpload(file);
-        }}
-        accept="audio/*,.ogg,.opus,.m4a,.aac,.mp3,.wav,.webm"
-        className="hidden"
-      />
-      <Sidebar
-        isOpen={sidebarOpen}
-        setIsOpen={setSidebarOpen}
-        onNavigate={setActiveView}
-        aiConfig={aiConfig}
-        localModelReady={localModelReady}
-      />
+    <HintsContext.Provider value={generalSettings.showHints}>
+      <div
+        className="h-screen overflow-hidden bg-[#0a0a0a] text-white font-sans flex"
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        <input
+          type="file"
+          ref={fileInputRef}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void handleFileUpload(file);
+          }}
+          accept="audio/*,.ogg,.opus,.m4a,.aac,.mp3,.wav,.webm"
+          className="hidden"
+        />
+        <Sidebar
+          isOpen={sidebarOpen}
+          setIsOpen={setSidebarOpen}
+          onNavigate={setActiveView}
+          aiConfig={aiConfig}
+          localModelReady={localModelReady}
+        />
 
-      <main className="flex-1 flex overflow-hidden relative">
-        {activeView === 'settings' ? (
-          <SettingsWindow
-            onClose={() => setActiveView('home')}
-            audioSettings={audioSettings}
-            setAudioSettings={setAudioSettings}
-            generalSettings={generalSettings}
-            setGeneralSettings={setGeneralSettings}
-            magicFormats={magicFormats}
-            setMagicFormats={setMagicFormats}
-            aiConfig={aiConfig}
-            setAiConfig={setAiConfig}
-            initialCategory={settingsCategory}
-            isBusy={isRecording || isProcessing}
-            historyCount={history.length}
-            onClearHistory={handleClearHistory}
-          />
-        ) : activeView === 'dictionary' ? (
-          <DictionaryView
-            words={dictionary}
-            onAdd={handleAddDictionaryWord}
-            onRemove={handleRemoveDictionaryWord}
-            onClose={() => setActiveView('home')}
-          />
-        ) : (
-          <>
-            <TranscriptFeed
-              history={history}
-              isRecording={isRecording}
-              toggleRecording={toggleRecording}
-              onPin={handleTogglePin}
-              onDelete={deleteResult}
-              onCopy={copyToClipboard}
-              onEnhance={(id, formatId) => void handleEnhance(id, formatId)}
-              onOutputLanguageChange={handleOutputLanguageChange}
-              copiedId={copiedId}
-              onUploadClick={() => fileInputRef.current?.click()}
-              isProcessingFile={isProcessingFile}
+        <main className="flex-1 flex overflow-hidden relative">
+          {activeView === 'settings' ? (
+            <SettingsWindow
+              onClose={() => setActiveView('home')}
+              audioSettings={audioSettings}
+              setAudioSettings={setAudioSettings}
+              generalSettings={generalSettings}
+              setGeneralSettings={setGeneralSettings}
               magicFormats={magicFormats}
-              modelNames={modelNames}
+              setMagicFormats={setMagicFormats}
+              aiConfig={aiConfig}
+              setAiConfig={setAiConfig}
+              initialCategory={settingsCategory}
+              onCategoryChange={setSettingsCategory}
+              shortcuts={shortcuts}
+              setShortcuts={setShortcuts}
+              isMac={isMac}
+              isBusy={isRecording || isProcessing}
+              historyCount={history.length}
+              onClearHistory={handleClearHistory}
             />
+          ) : activeView === 'dictionary' ? (
+            <DictionaryView
+              words={dictionary}
+              onAdd={handleAddDictionaryWord}
+              onRemove={handleRemoveDictionaryWord}
+              onClose={() => setActiveView('home')}
+            />
+          ) : (
+            <>
+              <TranscriptFeed
+                history={history}
+                isRecording={isRecording}
+                toggleRecording={toggleRecording}
+                onPin={handleTogglePin}
+                onDelete={deleteResult}
+                onCopy={copyToClipboard}
+                onEnhance={(id, formatId) => void handleEnhance(id, formatId)}
+                onOutputLanguageChange={handleOutputLanguageChange}
+                copiedId={copiedId}
+                onUploadClick={() => fileInputRef.current?.click()}
+                isProcessingFile={isProcessingFile}
+                magicFormats={magicFormats}
+                modelNames={modelNames}
+              />
+              <AnimatePresence mode="wait">
+                {dashboardOpen ? (
+                  <motion.div
+                    initial={{ width: 0, opacity: 0 }}
+                    animate={{ width: 320, opacity: 1 }}
+                    exit={{ width: 0, opacity: 0 }}
+                    transition={{ duration: 0.3, ease: 'easeInOut' }}
+                    className="h-full"
+                  >
+                    <StatsDashboard setIsOpen={setDashboardOpen} history={history} />
+                  </motion.div>
+                ) : (
+                  <motion.button
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    onClick={() => setDashboardOpen(true)}
+                    className="absolute right-0 top-1/2 -translate-y-1/2 p-2 bg-[#151619] border border-white/5 rounded-l-full text-white/50 hover:text-white z-10 shadow-lg"
+                  >
+                    <ChevronLeft size={16} />
+                  </motion.button>
+                )}
+              </AnimatePresence>
+            </>
+          )}
+        </main>
+
+        <AnimatePresence>
+          {isDragging && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[100] bg-purple-500/10 backdrop-blur-sm border-2 border-dashed border-purple-500 rounded-xl flex items-center justify-center m-4 pointer-events-none"
+            >
+              <div className="bg-[#141414] p-8 rounded-2xl shadow-2xl flex flex-col items-center gap-4 border border-white/10">
+                <div className="w-20 h-20 bg-purple-500/20 rounded-full flex items-center justify-center">
+                  <Upload size={40} className="text-purple-400" />
+                </div>
+                <h2 className="text-2xl font-bold text-white">Drop your audio here</h2>
+                <p className="text-white/50 text-sm text-center max-w-xs">
+                  Supports MP3, WAV, M4A, OGG, OPUS (WhatsApp)
+                  <br />
+                  Maximum 10MB
+                </p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Local model status (desktop only): spinner while it works, a
+          static dot when it is ready, nothing when it failed. */}
+        <AnimatePresence>
+          {isDesktop && modelStatusMessage && (
+            <motion.div
+              key="model-status"
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="fixed inset-x-0 bottom-16 z-50 flex justify-center"
+            >
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-full border border-white/10 bg-[#151619] px-3 py-1.5 text-xs text-white/70 shadow-[0_8px_32px_rgba(0,0,0,0.8)]"
+              >
+                {modelStatusMessage.indicator === 'spinner' && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/20 border-t-white/80 motion-reduce:hidden"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="hidden h-2 w-2 animate-pulse rounded-full bg-white/70 motion-reduce:block"
+                    />
+                  </>
+                )}
+                {modelStatusMessage.indicator === 'dot' && (
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-green-400" />
+                )}
+                <span>{modelStatusMessage.message}</span>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 flex items-center justify-center">
+          <motion.div
+            layout
+            transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+            className={cn(
+              'flex items-center justify-center overflow-hidden transition-colors cursor-pointer',
+              isRecording || isProcessing
+                ? 'bg-[#0a0a0a] rounded-full border border-white/10 h-8 px-1 w-56 shadow-[0_8px_32px_rgba(0,0,0,0.8)]'
+                : 'bg-transparent h-8 w-16'
+            )}
+            onClick={() => {
+              if (!isRecording && !isProcessing) toggleRecording();
+            }}
+          >
             <AnimatePresence mode="wait">
-              {dashboardOpen ? (
+              {isRecording || isProcessing ? (
                 <motion.div
-                  initial={{ width: 0, opacity: 0 }}
-                  animate={{ width: 320, opacity: 1 }}
-                  exit={{ width: 0, opacity: 0 }}
-                  transition={{ duration: 0.3, ease: 'easeInOut' }}
-                  className="h-full"
-                >
-                  <StatsDashboard setIsOpen={setDashboardOpen} history={history} />
-                </motion.div>
-              ) : (
-                <motion.button
+                  key="recording"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  onClick={() => setDashboardOpen(true)}
-                  className="absolute right-0 top-1/2 -translate-y-1/2 p-2 bg-[#151619] border border-white/5 rounded-l-full text-white/50 hover:text-white z-10 shadow-lg"
+                  transition={{ duration: 0.1 }}
+                  className="flex gap-3 items-center px-1 w-full justify-between"
                 >
-                  <ChevronLeft size={16} />
-                </motion.button>
+                  <div className="relative group shrink-0">
+                    <button
+                      aria-label="Change language"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!isProcessing) setLangIndex((prev) => (prev + 1) % LANGUAGES.length);
+                      }}
+                      disabled={isProcessing}
+                      className={cn(
+                        'w-6 h-6 rounded-full bg-[#1a1a1a] flex items-center justify-center text-white/80 transition-colors border border-white/5',
+                        isProcessing ? 'opacity-50 cursor-not-allowed' : 'hover:bg-white/10'
+                      )}
+                    >
+                      {LANGUAGES[langIndex].id === 'auto' ? (
+                        <Globe size={12} />
+                      ) : (
+                        <span className="text-[8px] font-mono font-bold">
+                          {LANGUAGES[langIndex].label}
+                        </span>
+                      )}
+                    </button>
+                    {!isProcessing && generalSettings.showHints && (
+                      <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 bg-[#1a1a1a] border border-white/10 rounded text-[10px] text-white/70 whitespace-nowrap opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-75">
+                        Change language
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <motion.div
+                      animate={isProcessing ? { opacity: 0.3 } : { opacity: [1, 0.3, 1] }}
+                      transition={isProcessing ? {} : { repeat: Infinity, duration: 1.5 }}
+                      className={cn(
+                        'w-1.5 h-1.5 rounded-full shadow-[0_0_8px_rgba(239,68,68,0.8)]',
+                        isProcessing ? 'bg-red-500/50 shadow-none' : 'bg-red-500'
+                      )}
+                    />
+                    <span
+                      className={cn(
+                        'font-mono text-xs tracking-wider transition-colors',
+                        isProcessing ? 'text-white/50' : 'text-white'
+                      )}
+                    >
+                      {formatTime(recordingTime)}
+                    </span>
+                  </div>
+
+                  <div className="flex gap-[2px] items-center h-4 shrink-0">
+                    {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                      <div
+                        key={i}
+                        ref={(el) => {
+                          capsuleDotsRef.current[i] = el;
+                        }}
+                        className={cn(
+                          'w-[2px] rounded-full transition-all duration-75 ease-out',
+                          isProcessing ? 'bg-red-500/30' : 'bg-red-500'
+                        )}
+                        style={{ height: '3px' }}
+                      />
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-1 border-l border-white/10 pl-2 shrink-0">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!isProcessing) stopRecording(true);
+                      }}
+                      disabled={isProcessing}
+                      className={cn(
+                        'w-6 h-6 flex items-center justify-center rounded-full transition-colors',
+                        isProcessing ? 'opacity-50 cursor-not-allowed' : 'hover:bg-white/10'
+                      )}
+                    >
+                      <Trash2
+                        size={12}
+                        className={cn(
+                          isProcessing ? 'text-white/30' : 'text-white/50 hover:text-red-400'
+                        )}
+                      />
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!isProcessing) stopRecording(false);
+                      }}
+                      disabled={isProcessing}
+                      className="w-6 h-6 flex items-center justify-center transition-colors"
+                    >
+                      {isProcessing ? (
+                        <div className="relative flex items-center justify-center">
+                          <div className="w-1.5 h-1.5 bg-green-400 rounded-full shadow-[0_0_5px_rgba(74,222,128,0.5)]" />
+                          <div className="absolute w-2 h-2 bg-green-400 rounded-full animate-ping opacity-75" />
+                        </div>
+                      ) : (
+                        <Check
+                          size={14}
+                          className="text-green-400 hover:text-green-300 transition-colors"
+                        />
+                      )}
+                    </button>
+                  </div>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="idle"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="flex items-center gap-1.5 opacity-80 hover:opacity-100 transition-opacity"
+                >
+                  <div className="w-1.5 h-1.5 bg-white/40 rounded-full shrink-0" />
+                  <div className="h-1 w-6 bg-white/20 rounded-full" />
+                </motion.div>
               )}
             </AnimatePresence>
-          </>
-        )}
-      </main>
-
-      <AnimatePresence>
-        {isDragging && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-purple-500/10 backdrop-blur-sm border-2 border-dashed border-purple-500 rounded-xl flex items-center justify-center m-4 pointer-events-none"
-          >
-            <div className="bg-[#141414] p-8 rounded-2xl shadow-2xl flex flex-col items-center gap-4 border border-white/10">
-              <div className="w-20 h-20 bg-purple-500/20 rounded-full flex items-center justify-center">
-                <Upload size={40} className="text-purple-400" />
-              </div>
-              <h2 className="text-2xl font-bold text-white">Drop your audio here</h2>
-              <p className="text-white/50 text-sm text-center max-w-xs">
-                Supports MP3, WAV, M4A, OGG, OPUS (WhatsApp)
-                <br />
-                Maximum 10MB
-              </p>
-            </div>
           </motion.div>
-        )}
-      </AnimatePresence>
+        </div>
 
-      {/* Local model status (desktop only): spinner while it works, a
-          static dot when it is ready, nothing when it failed. */}
-      <AnimatePresence>
-        {isDesktop && modelStatusMessage && (
-          <motion.div
-            key="model-status"
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-x-0 bottom-16 z-50 flex justify-center"
-          >
-            <div
-              role="status"
-              className="flex items-center gap-2 rounded-full border border-white/10 bg-[#151619] px-3 py-1.5 text-xs text-white/70 shadow-[0_8px_32px_rgba(0,0,0,0.8)]"
-            >
-              {modelStatusMessage.indicator === 'spinner' && (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/20 border-t-white/80 motion-reduce:hidden"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="hidden h-2 w-2 animate-pulse rounded-full bg-white/70 motion-reduce:block"
-                  />
-                </>
-              )}
-              {modelStatusMessage.indicator === 'dot' && (
-                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-green-400" />
-              )}
-              <span>{modelStatusMessage.message}</span>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 flex items-center justify-center">
-        <motion.div
-          layout
-          transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-          className={cn(
-            'flex items-center justify-center overflow-hidden transition-colors cursor-pointer',
-            isRecording || isProcessing
-              ? 'bg-[#0a0a0a] rounded-full border border-white/10 h-8 px-1 w-56 shadow-[0_8px_32px_rgba(0,0,0,0.8)]'
-              : 'bg-transparent h-8 w-16'
-          )}
-          onClick={() => {
-            if (!isRecording && !isProcessing) toggleRecording();
-          }}
-        >
-          <AnimatePresence mode="wait">
-            {isRecording || isProcessing ? (
-              <motion.div
-                key="recording"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.1 }}
-                className="flex gap-3 items-center px-1 w-full justify-between"
-              >
-                <div className="relative group shrink-0">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!isProcessing) setLangIndex((prev) => (prev + 1) % LANGUAGES.length);
-                    }}
-                    disabled={isProcessing}
-                    className={cn(
-                      'w-6 h-6 rounded-full bg-[#1a1a1a] flex items-center justify-center text-white/80 transition-colors border border-white/5',
-                      isProcessing ? 'opacity-50 cursor-not-allowed' : 'hover:bg-white/10'
-                    )}
-                  >
-                    {LANGUAGES[langIndex].id === 'auto' ? (
-                      <Globe size={12} />
-                    ) : (
-                      <span className="text-[8px] font-mono font-bold">
-                        {LANGUAGES[langIndex].label}
-                      </span>
-                    )}
-                  </button>
-                  {!isProcessing && (
-                    <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 bg-[#1a1a1a] border border-white/10 rounded text-[10px] text-white/70 whitespace-nowrap opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-75">
-                      Change language
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <motion.div
-                    animate={isProcessing ? { opacity: 0.3 } : { opacity: [1, 0.3, 1] }}
-                    transition={isProcessing ? {} : { repeat: Infinity, duration: 1.5 }}
-                    className={cn(
-                      'w-1.5 h-1.5 rounded-full shadow-[0_0_8px_rgba(239,68,68,0.8)]',
-                      isProcessing ? 'bg-red-500/50 shadow-none' : 'bg-red-500'
-                    )}
-                  />
-                  <span
-                    className={cn(
-                      'font-mono text-xs tracking-wider transition-colors',
-                      isProcessing ? 'text-white/50' : 'text-white'
-                    )}
-                  >
-                    {formatTime(recordingTime)}
-                  </span>
-                </div>
-
-                <div className="flex gap-[2px] items-center h-4 shrink-0">
-                  {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-                    <div
-                      key={i}
-                      ref={(el) => {
-                        capsuleDotsRef.current[i] = el;
-                      }}
-                      className={cn(
-                        'w-[2px] rounded-full transition-all duration-75 ease-out',
-                        isProcessing ? 'bg-red-500/30' : 'bg-red-500'
-                      )}
-                      style={{ height: '3px' }}
-                    />
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-1 border-l border-white/10 pl-2 shrink-0">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!isProcessing) stopRecording(true);
-                    }}
-                    disabled={isProcessing}
-                    className={cn(
-                      'w-6 h-6 flex items-center justify-center rounded-full transition-colors',
-                      isProcessing ? 'opacity-50 cursor-not-allowed' : 'hover:bg-white/10'
-                    )}
-                  >
-                    <Trash2
-                      size={12}
-                      className={cn(
-                        isProcessing ? 'text-white/30' : 'text-white/50 hover:text-red-400'
-                      )}
-                    />
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (!isProcessing) stopRecording(false);
-                    }}
-                    disabled={isProcessing}
-                    className="w-6 h-6 flex items-center justify-center transition-colors"
-                  >
-                    {isProcessing ? (
-                      <div className="relative flex items-center justify-center">
-                        <div className="w-1.5 h-1.5 bg-green-400 rounded-full shadow-[0_0_5px_rgba(74,222,128,0.5)]" />
-                        <div className="absolute w-2 h-2 bg-green-400 rounded-full animate-ping opacity-75" />
-                      </div>
-                    ) : (
-                      <Check
-                        size={14}
-                        className="text-green-400 hover:text-green-300 transition-colors"
-                      />
-                    )}
-                  </button>
-                </div>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="idle"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="flex items-center gap-1.5 opacity-80 hover:opacity-100 transition-opacity"
-              >
-                <div className="w-1.5 h-1.5 bg-white/40 rounded-full shrink-0" />
-                <div className="h-1 w-6 bg-white/20 rounded-full" />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.div>
+        <ToastContainer messages={toasts} onRemove={removeToast} />
       </div>
-
-      <ToastContainer messages={toasts} onRemove={removeToast} />
-    </div>
+    </HintsContext.Provider>
   );
 }

@@ -31,6 +31,7 @@ const CHANNELS = {
   appSettingsChanged: 'dotanote:app-settings-changed',
   clearHistory: 'dotanote:clear-history',
   historyCount: 'dotanote:history-count',
+  exportTranscript: 'dotanote:export-transcript',
 };
 
 function subscribe(channel, listener) {
@@ -167,6 +168,15 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
   /** The menu bar cleared the history: the window drops its entries too. */
   onHistoryCleared(listener) {
     return subscribe(CHANNELS.clearHistory, listener);
+  },
+
+  /** Writes a new transcript into the export folder; the main process picks the file. */
+  exportTranscript(request) {
+    return ipcRenderer.invoke(CHANNELS.exportTranscript, {
+      format: request?.format,
+      text: request?.text,
+      timestamp: request?.timestamp,
+    });
   },
 
   /** Subscribes to notices from the main process. */

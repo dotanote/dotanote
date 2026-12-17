@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import App from '../App';
 import { ClearHistory } from '../components/ClearHistory';
 import { SettingsWindow } from '../components/Settings';
+import { DEFAULT_SHORTCUTS } from '../lib/shortcuts';
 import { loadHistory } from '../lib/history';
 import { createDefaultAIConfig, createDefaultGeneralSettings } from '../lib/settings';
 import { AIConfig, AudioSettings, GeneralSettings, MagicFormat } from '../types';
@@ -42,6 +43,9 @@ const SETTINGS_PROPS = {
   aiConfig: { useCustomKeys: false } as AIConfig,
   setAiConfig: vi.fn(),
   initialCategory: 'General',
+  shortcuts: DEFAULT_SHORTCUTS,
+  setShortcuts: vi.fn(),
+  isMac: true,
 };
 
 function setBridge(bridge: unknown) {
@@ -152,7 +156,11 @@ const KEPT_VALUES: Record<string, string> = {
     language: 'en',
     showHints: false,
   }),
-  vnote_shortcuts: JSON.stringify([{ id: 'rec', label: 'Start/Stop Recording', keys: 'Ctrl + R' }]),
+  vnote_shortcuts: JSON.stringify(
+    DEFAULT_SHORTCUTS.map((shortcut) =>
+      shortcut.id === 'rec' ? { ...shortcut, keys: 'Ctrl + R' } : shortcut
+    )
+  ),
 };
 const KEPT_KEYS = Object.keys(KEPT_VALUES);
 
@@ -184,7 +192,7 @@ describe('clearing the history in the app', () => {
   }
 
   async function openGeneralSettings() {
-    fireEvent.keyDown(window, { key: ',', metaKey: true, ctrlKey: true });
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true });
     return screen.findByRole('button', { name: 'Clear all history' }, WAIT);
   }
 

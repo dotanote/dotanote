@@ -13,7 +13,7 @@ interface ModelSelectorProps {
 }
 
 /** Why the streaming model cannot be chosen yet. */
-const STREAMING_REASON = 'Requires live capture (10.5)';
+const STREAMING_REASON = 'Live dictation is coming soon';
 
 /** How often the catalog is asked again while a model is being installed. */
 const POLL_INTERVAL_MS = 1000;
@@ -142,6 +142,21 @@ function ModelRow({
           <span>{copy.message}</span>
         </div>
         {streaming && <div className="text-xs text-white/30">{STREAMING_REASON}</div>}
+        {entry.license && (
+          <div className="text-[11px] text-white/30">
+            <span>{entry.license.attribution}</span>
+            {' · '}
+            <a
+              href={entry.license.url}
+              target="_blank"
+              rel="noreferrer"
+              title={entry.license.name}
+              className="underline decoration-white/20 hover:text-white/60"
+            >
+              {entry.license.id}
+            </a>
+          </div>
+        )}
       </div>
       <button
         onClick={onChoose}

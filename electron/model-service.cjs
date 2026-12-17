@@ -588,6 +588,7 @@ function createModelService({
           sizeBytes: model.totalBytes,
           progress: status.progress,
           message: status.message,
+          license: { ...model.license },
         };
       }),
     };

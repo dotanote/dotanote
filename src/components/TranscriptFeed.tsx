@@ -13,6 +13,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { useState } from 'react';
 import { cn } from '../lib/utils';
+import { hintTitle, useHints } from '../lib/hints';
 import { TranscriptionResult } from '../services/transcription';
 import { MagicFormat } from '../types';
 import { OutputLanguage, outputLanguage, nextOutputLanguage } from '../lib/output-language';
@@ -57,6 +58,7 @@ export function TranscriptFeed({
   magicFormats = [],
   modelNames = {},
 }: TranscriptFeedProps) {
+  const showHints = useHints();
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
 
   const sortedHistory = [...history].sort((a, b) => {
@@ -82,7 +84,8 @@ export function TranscriptFeed({
               onClick={onUploadClick}
               disabled={isProcessingFile || isRecording}
               className="flex items-center justify-center gap-2 w-10 h-10 @[500px]:w-auto @[500px]:h-auto @[500px]:px-4 @[500px]:py-2 rounded-full transition-colors bg-[#1a1a1a] text-white hover:bg-[#2a2a2a] border border-white/10 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-              title="Upload an audio file (max 10MB)"
+              aria-label="Upload Audio"
+              title={hintTitle(showHints, 'Upload an audio file (max 10MB)')}
             >
               {isProcessingFile ? (
                 <Loader2 size={18} className="animate-spin shrink-0" />
@@ -103,7 +106,8 @@ export function TranscriptFeed({
                 ? 'bg-red-600 text-white hover:bg-red-700'
                 : 'bg-white text-black hover:bg-white/90'
             )}
-            title={isRecording ? 'Stop Recording' : 'Start Recording'}
+            aria-label={isRecording ? 'Stop Recording' : 'Start Recording'}
+            title={hintTitle(showHints, isRecording ? 'Stop Recording' : 'Start Recording')}
           >
             <Mic size={18} className="shrink-0" />
             <span className="hidden @[500px]:inline whitespace-nowrap">
@@ -156,11 +160,12 @@ export function TranscriptFeed({
                     <button
                       type="button"
                       aria-label={`Magic Format output language: ${outputLanguage(item.outputLanguage).label}`}
-                      title={
+                      title={hintTitle(
+                        showHints,
                         item.enhancedText
                           ? `Magic Format output language: ${outputLanguage(item.outputLanguage).label}`
                           : `Magic Format output language: ${outputLanguage(item.outputLanguage).label}. Click to change before formatting.`
-                      }
+                      )}
                       disabled={item.isEnhancing || !!item.enhancedText}
                       onClick={() =>
                         onOutputLanguageChange(item.id, nextOutputLanguage(item.outputLanguage))
@@ -188,7 +193,8 @@ export function TranscriptFeed({
                         item.isEnhancing && 'cursor-not-allowed',
                         pinnedFormats.length > 0 ? 'pr-1' : ''
                       )}
-                      title="Magic Format (Default)"
+                      aria-label="Magic Format (Default)"
+                      title={hintTitle(showHints, 'Magic Format (Default)')}
                     >
                       {item.isEnhancing ? (
                         <Loader2 size={16} className="animate-spin" />

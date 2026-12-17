@@ -61,6 +61,15 @@ export interface DesktopModelStatus {
   message?: string;
 }
 
+/** The license a model is distributed under and the credit it requires. */
+export interface DesktopModelLicense {
+  /** SPDX-style identifier, e.g. `CC-BY-4.0`. */
+  id: string;
+  name: string;
+  url: string;
+  attribution: string;
+}
+
 /** The state of one model of the catalog. */
 export interface DesktopModelCatalogEntry {
   modelId: string;
@@ -71,6 +80,7 @@ export interface DesktopModelCatalogEntry {
   sizeBytes?: number;
   progress?: number;
   message?: string;
+  license?: DesktopModelLicense;
 }
 
 /** Every model of the catalog with its state, as the settings show them. */
@@ -216,6 +226,15 @@ export interface DesktopBridge {
   reportHistoryCount?(count: number): void;
   /** The menu bar cleared the history, so the window drops its entries too. */
   onHistoryCleared?(listener: () => void): () => void;
+  /** Writes a new transcript into the export folder (General → Auto-Export). */
+  exportTranscript(request: DesktopExportRequest): Promise<{ path: string }>;
+}
+
+/** What the renderer sends to export a transcript; the main process picks the file. */
+export interface DesktopExportRequest {
+  format: 'markdown' | 'txt' | 'pdf';
+  text: string;
+  timestamp: number;
 }
 
 /**

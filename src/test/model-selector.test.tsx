@@ -19,6 +19,12 @@ const CATALOG: DesktopModelCatalog = {
       kind: 'offline',
       status: 'ready',
       sizeBytes: 670478772,
+      license: {
+        id: 'CC-BY-4.0',
+        name: 'Creative Commons Attribution 4.0 International',
+        url: 'https://creativecommons.org/licenses/by/4.0/',
+        attribution: 'NVIDIA Parakeet TDT 0.6B v3 (nvidia/parakeet-tdt-0.6b-v3)',
+      },
     },
     {
       modelId: ULTRA_ID,
@@ -26,6 +32,12 @@ const CATALOG: DesktopModelCatalog = {
       kind: 'offline',
       status: 'installed',
       sizeBytes: 670576838,
+      license: {
+        id: 'CC-BY-4.0',
+        name: 'Creative Commons Attribution 4.0 International',
+        url: 'https://creativecommons.org/licenses/by/4.0/',
+        attribution: 'Moondream Parakeet Ultra attribution',
+      },
     },
     {
       modelId: NEMOTRON_ID,
@@ -33,6 +45,13 @@ const CATALOG: DesktopModelCatalog = {
       kind: 'streaming',
       status: 'not-installed',
       sizeBytes: 682215356,
+      license: {
+        id: 'OpenMDW-1.1',
+        name: 'Open Model, Data, and Software License 1.1',
+        url: 'https://openmdw.ai/license/1-1/',
+        attribution:
+          'NVIDIA Nemotron 3.5 ASR Streaming 0.6B (nvidia/nemotron-3.5-asr-streaming-0.6b)',
+      },
     },
   ],
 };
@@ -67,13 +86,9 @@ describe('model selector', () => {
     installBridge();
     render(<ModelSelector />);
 
-    expect(
-      await screen.findByText('NVIDIA Parakeet TDT 0.6B v3 (int8)')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('NVIDIA Parakeet TDT 0.6B v3 (int8)')).toBeInTheDocument();
     expect(screen.getByText('Moondream Parakeet Ultra (int8)')).toBeInTheDocument();
-    expect(
-      screen.getByText('NVIDIA Nemotron 3.5 ASR Streaming 0.6B (int8)')
-    ).toBeInTheDocument();
+    expect(screen.getByText('NVIDIA Nemotron 3.5 ASR Streaming 0.6B (int8)')).toBeInTheDocument();
 
     expect(screen.getByText('Model ready')).toBeInTheDocument();
     expect(screen.getByText('Installed')).toBeInTheDocument();
@@ -96,6 +111,46 @@ describe('model selector', () => {
     expect(screen.getByText('651 MiB')).toBeInTheDocument();
   });
 
+  it('credits every model and links to its license', async () => {
+    installBridge();
+    render(<ModelSelector />);
+
+    expect(
+      await screen.findByText('NVIDIA Parakeet TDT 0.6B v3 (nvidia/parakeet-tdt-0.6b-v3)')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Moondream Parakeet Ultra attribution')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'NVIDIA Nemotron 3.5 ASR Streaming 0.6B (nvidia/nemotron-3.5-asr-streaming-0.6b)'
+      )
+    ).toBeInTheDocument();
+
+    const ccLinks = screen.getAllByRole('link', { name: 'CC-BY-4.0' });
+    expect(ccLinks).toHaveLength(2);
+    for (const link of ccLinks) {
+      expect(link).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/4.0/');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('title', 'Creative Commons Attribution 4.0 International');
+    }
+    expect(screen.getByRole('link', { name: 'OpenMDW-1.1' })).toHaveAttribute(
+      'href',
+      'https://openmdw.ai/license/1-1/'
+    );
+  });
+
+  it('shows a model without license data without a credit line', async () => {
+    installBridge({
+      getModelCatalog: vi.fn().mockResolvedValue({
+        ...CATALOG,
+        models: CATALOG.models.map(({ license: _license, ...entry }) => entry),
+      }),
+    });
+    render(<ModelSelector />);
+
+    expect(await screen.findByText('Moondream Parakeet Ultra (int8)')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('marks the model that is active', async () => {
     installBridge();
     render(<ModelSelector />);
@@ -103,14 +158,12 @@ describe('model selector', () => {
     expect(await screen.findByText('Active')).toBeInTheDocument();
   });
 
-  it('disables the streaming model and says why', async () => {
+  it('disables the streaming model and says why without plan IDs', async () => {
     installBridge();
     render(<ModelSelector />);
 
-    expect(await screen.findByText('Requires live capture (10.5)')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /Nemotron 3.5 ASR Streaming/ })
-    ).toBeDisabled();
+    expect(await screen.findByText('Live dictation is coming soon')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Nemotron 3.5 ASR Streaming/ })).toBeDisabled();
   });
 
   it('switches to the model the user chose', async () => {
@@ -164,6 +217,8 @@ describe('model selector', () => {
   it('does nothing without the desktop bridge', async () => {
     render(<ModelSelector />);
 
-    expect(await screen.findByText('The local models are only available in the desktop app.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('The local models are only available in the desktop app.')
+    ).toBeInTheDocument();
   });
 });

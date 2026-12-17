@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react';
 import { TranscriptFeed } from '../components/TranscriptFeed';
 import { SettingsWindow } from '../components/Settings';
 import { AIConfig, AudioSettings, GeneralSettings, MagicFormat } from '../types';
+import { DEFAULT_SHORTCUTS } from '../lib/shortcuts';
 
 const MAGIC_FORMATS: MagicFormat[] = [
   {
@@ -37,6 +38,9 @@ const SETTINGS_PROPS = {
   setMagicFormats: vi.fn(),
   aiConfig: { useCustomKeys: false } as AIConfig,
   setAiConfig: vi.fn(),
+  shortcuts: DEFAULT_SHORTCUTS,
+  setShortcuts: vi.fn(),
+  isMac: true,
   initialCategory: 'Magic Formats',
 };
 
@@ -111,9 +115,7 @@ describe('the English UI', () => {
 
     expect(screen.getByText('Processing...')).toBeInTheDocument();
     expect(screen.getByText('Processing audio file...')).toBeInTheDocument();
-    expect(
-      screen.getByText('Extracting text and applying the magic format.')
-    ).toBeInTheDocument();
+    expect(screen.getByText('Extracting text and applying the magic format.')).toBeInTheDocument();
   });
 
   it('explains the Magic Format in English', () => {
@@ -128,9 +130,9 @@ describe('the English UI', () => {
     expect(screen.getAllByText('Prompt (Instructions for the AI)')).toHaveLength(
       MAGIC_FORMATS.length
     );
-    expect(
-      screen.getAllByPlaceholderText('Write the instructions here...')
-    ).toHaveLength(MAGIC_FORMATS.length);
+    expect(screen.getAllByPlaceholderText('Write the instructions here...')).toHaveLength(
+      MAGIC_FORMATS.length
+    );
   });
 
   it('names the general language choices in English', () => {

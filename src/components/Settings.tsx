@@ -15,6 +15,9 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { hasApiKeys } from '../lib/settings';
+import { Shortcut, displayKeys, keysFromEvent } from '../lib/shortcuts';
+import { hintTitle, useHints } from '../lib/hints';
+import { ExportFormat, availableExportFormats } from '../lib/export';
 import {
   AudioSettings as AudioSettingsType,
   MagicFormat,
@@ -39,11 +42,16 @@ interface SettingsProps {
   aiConfig: AIConfig;
   setAiConfig: React.Dispatch<React.SetStateAction<AIConfig>>;
   initialCategory?: string;
+  /** Reports the category the user opened, so shortcuts can toggle it. */
+  onCategoryChange?: (category: string) => void;
   /** The user is recording or dictating, so the model cannot change. */
   isBusy?: boolean;
   historyCount?: number;
   /** Deletes the whole history; the section is hidden when the app does not provide it. */
   onClearHistory?: () => void;
+  shortcuts: Shortcut[];
+  setShortcuts: React.Dispatch<React.SetStateAction<Shortcut[]>>;
+  isMac: boolean;
 }
 
 export function SettingsWindow({
@@ -57,11 +65,27 @@ export function SettingsWindow({
   aiConfig,
   setAiConfig,
   initialCategory = 'Audio',
+  onCategoryChange,
   isBusy = false,
   historyCount = 0,
   onClearHistory,
+  shortcuts,
+  setShortcuts,
+  isMac,
 }: SettingsProps) {
   const [activeCategory, setActiveCategory] = React.useState(initialCategory);
+
+  // A shortcut can ask for another category while Settings is open.
+  const [requestedCategory, setRequestedCategory] = React.useState(initialCategory);
+  if (initialCategory !== requestedCategory) {
+    setRequestedCategory(initialCategory);
+    setActiveCategory(initialCategory);
+  }
+
+  const openCategory = (category: string) => {
+    setActiveCategory(category);
+    onCategoryChange?.(category);
+  };
   const isDesktop = isDesktopApp();
 
   const categories = [
@@ -79,6 +103,7 @@ export function SettingsWindow({
       <header className="p-8 border-b border-white/5 flex items-center gap-4">
         <button
           onClick={onClose}
+          aria-label="Back"
           className="p-2 hover:bg-white/5 rounded-full text-white/70 hover:text-white"
         >
           <ChevronLeft size={24} />
@@ -91,7 +116,7 @@ export function SettingsWindow({
           {categories.map((cat) => (
             <button
               key={cat.name}
-              onClick={() => setActiveCategory(cat.name)}
+              onClick={() => openCategory(cat.name)}
               className={cn(
                 'w-full flex items-center gap-3 p-3 rounded-xl transition-colors',
                 activeCategory === cat.name
@@ -109,7 +134,11 @@ export function SettingsWindow({
           <h2 className="text-xl font-bold text-white mb-6">{activeCategory}</h2>
           {activeCategory === 'General' ? (
             <>
-              <GeneralSettings settings={generalSettings} onUpdate={setGeneralSettings} />
+              <GeneralSettings
+                settings={generalSettings}
+                onUpdate={setGeneralSettings}
+                isDesktop={isDesktop}
+              />
               {onClearHistory && (
                 <div className="max-w-xl mt-8">
                   <ClearHistory count={historyCount} onClear={onClearHistory} />
@@ -130,7 +159,7 @@ export function SettingsWindow({
           ) : activeCategory === 'Shortcuts' ? (
             <>
               {isDesktop && <DictationSettings />}
-              <ShortcutSettings />
+              <ShortcutSettings shortcuts={shortcuts} setShortcuts={setShortcuts} isMac={isMac} />
             </>
           ) : (
             <div className="text-white/50">{activeCategory} settings content will go here.</div>
@@ -141,86 +170,35 @@ export function SettingsWindow({
   );
 }
 
-interface Shortcut {
-  id: string;
-  label: string;
-  keys: string;
-}
-
-const DEFAULT_SHORTCUTS: Shortcut[] = [
-  { id: 'rec', label: 'Start/Stop Recording', keys: 'Ctrl + Space' },
-  { id: 'side', label: 'Toggle Sidebar', keys: 'Cmd + J' },
-  { id: 'dash', label: 'Toggle Dashboard', keys: 'Cmd + L' },
-  { id: 'focus', label: 'Focus Mode (Toggle Panels)', keys: 'Cmd + K' },
-  { id: 'settings', label: 'Open Settings', keys: 'Cmd + P / Cmd + ,' },
-  { id: 'magic', label: 'Open Magic Formats', keys: 'Cmd + N' },
-];
-
-function isShortcut(value: unknown): value is Shortcut {
-  if (typeof value !== 'object' || value === null) return false;
-
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.id === 'string' &&
-    typeof candidate.label === 'string' &&
-    typeof candidate.keys === 'string'
-  );
-}
-
-function loadShortcuts(): Shortcut[] {
-  const saved = localStorage.getItem('vnote_shortcuts');
-  if (!saved) return DEFAULT_SHORTCUTS;
-
-  try {
-    const parsed = JSON.parse(saved) as unknown;
-    if (!Array.isArray(parsed)) return DEFAULT_SHORTCUTS;
-
-    return parsed.filter(isShortcut);
-  } catch {
-    // A stored value that cannot be read must not break the settings.
-    return DEFAULT_SHORTCUTS;
-  }
-}
-
-function ShortcutSettings() {
-  const [shortcuts, setShortcuts] = useState<Shortcut[]>(loadShortcuts);
+function ShortcutSettings({
+  shortcuts,
+  setShortcuts,
+  isMac,
+}: {
+  shortcuts: Shortcut[];
+  setShortcuts: React.Dispatch<React.SetStateAction<Shortcut[]>>;
+  isMac: boolean;
+}) {
   const [capturingId, setCapturingId] = useState<string | null>(null);
-
-  useEffect(() => {
-    localStorage.setItem('vnote_shortcuts', JSON.stringify(shortcuts));
-  }, [shortcuts]);
 
   useEffect(() => {
     if (!capturingId) return;
 
+    // Capture phase: the new keys must not also trigger the app's shortcuts.
     const handleCapture = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
 
-      const parts: string[] = [];
-      if (e.metaKey) parts.push('Cmd');
-      if (e.ctrlKey) parts.push('Ctrl');
-      if (e.altKey) parts.push('Alt');
-      if (e.shiftKey) parts.push('Shift');
+      const keys = keysFromEvent(e);
+      if (!keys) return;
 
-      if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
-
-      const key = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
-      parts.push(key);
-
-      setShortcuts((prev) =>
-        prev.map((s) => (s.id === capturingId ? { ...s, keys: parts.join(' + ') } : s))
-      );
+      setShortcuts((prev) => prev.map((s) => (s.id === capturingId ? { ...s, keys } : s)));
       setCapturingId(null);
     };
 
     window.addEventListener('keydown', handleCapture, true);
     return () => window.removeEventListener('keydown', handleCapture, true);
-  }, [capturingId]);
-
-  const startCapture = (id: string) => {
-    setCapturingId(id);
-  };
+  }, [capturingId, setShortcuts]);
 
   return (
     <div className="space-y-6 max-w-xl">
@@ -229,7 +207,7 @@ function ShortcutSettings() {
           <div key={s.id} className="flex items-center justify-between p-3 bg-white/5 rounded-lg">
             <span className="text-sm text-white">{s.label}</span>
             <button
-              onClick={() => startCapture(s.id)}
+              onClick={() => setCapturingId(s.id)}
               className={cn(
                 'flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-mono transition-colors',
                 capturingId === s.id
@@ -237,7 +215,7 @@ function ShortcutSettings() {
                   : 'bg-white/10 text-white hover:bg-white/20'
               )}
             >
-              {capturingId === s.id ? 'Press new keys...' : s.keys}
+              {capturingId === s.id ? 'Press new keys...' : displayKeys(s.keys, isMac)}
               <Edit2 size={16} />
             </button>
           </div>
@@ -282,6 +260,7 @@ function AudioSettings({
         <div className="space-y-3">
           <Select
             label="Input Device (Microphone)"
+            placeholder="Default Device"
             value={settings.deviceId || ''}
             onChange={(val) => updateSetting('deviceId', val)}
             options={devices.input.map((d) => ({
@@ -291,6 +270,7 @@ function AudioSettings({
           />
           <Select
             label="Output Device (Speaker)"
+            placeholder="Default Device"
             value={settings.outputId || ''}
             onChange={(val) => updateSetting('outputId', val)}
             options={devices.output.map((d) => ({
@@ -340,27 +320,38 @@ function Select({
   options,
   value,
   onChange,
+  placeholder,
+  description,
 }: {
   label: string;
   options: { value: string; label: string }[];
   value: string;
   onChange: (val: string) => void;
+  /** An empty first choice, e.g. the system's default device. */
+  placeholder?: string;
+  description?: string;
 }) {
+  const id = React.useId();
+
   return (
     <div className="space-y-1">
-      <label className="text-xs text-white/50">{label}</label>
+      <label htmlFor={id} className="text-xs text-white/50">
+        {label}
+      </label>
       <select
+        id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="w-full bg-[#151619] border border-white/10 rounded-lg p-2 text-sm text-white focus:outline-none focus:border-white/30"
       >
-        <option value="">Default Device</option>
+        {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
           </option>
         ))}
       </select>
+      {description && <p className="text-xs text-white/40">{description}</p>}
     </div>
   );
 }
@@ -383,6 +374,9 @@ function Toggle({
         {description && <div className="text-xs text-white/40">{description}</div>}
       </div>
       <button
+        role="switch"
+        aria-checked={enabled}
+        aria-label={label}
         onClick={onToggle}
         className={cn(
           'w-10 h-5 rounded-full relative transition-colors',
@@ -432,6 +426,7 @@ function MagicFormatsSettings({
   formats: MagicFormat[];
   setFormats: React.Dispatch<React.SetStateAction<MagicFormat[]>>;
 }) {
+  const showHints = useHints();
   const updateFormat = (id: string, updates: Partial<MagicFormat>) => {
     setFormats((prev) => prev.map((f) => (f.id === id ? { ...f, ...updates } : f)));
   };
@@ -492,11 +487,13 @@ function MagicFormatsSettings({
                       ? 'text-yellow-500 hover:bg-white/5'
                       : 'text-white/30 hover:text-white hover:bg-white/5'
                 )}
-                title={
-                  format.isDefault
-                    ? 'The default format is always active'
-                    : 'Pin to the quick menu'
+                aria-label={
+                  format.isDefault ? 'The default format is always active' : 'Pin to the quick menu'
                 }
+                title={hintTitle(
+                  showHints,
+                  format.isDefault ? 'The default format is always active' : 'Pin to the quick menu'
+                )}
               >
                 <Pin size={16} className={format.isPinned ? 'fill-current' : ''} />
               </button>
@@ -597,11 +594,9 @@ function AIProvidersSettings({
                 <ProviderInput
                   label="Google Gemini"
                   icon={
-                    <img
-                      src="https://www.gstatic.com/lamda/images/favicon_v1_150160d1396b2aa7b663.ico"
-                      className="w-4 h-4"
-                      alt="Gemini"
-                    />
+                    <div className="w-4 h-4 bg-[#4285F4] rounded-sm flex items-center justify-center text-[10px] font-bold text-white">
+                      G
+                    </div>
                   }
                   placeholder="AIza..."
                   value={config.geminiKey}
@@ -757,12 +752,20 @@ function ProviderInput({
   return <div className="p-4 bg-white/5 rounded-2xl border border-white/5">{content}</div>;
 }
 
+const EXPORT_FORMAT_LABELS: Record<ExportFormat, string> = {
+  markdown: 'Markdown (.md)',
+  txt: 'Plain Text (.txt)',
+  pdf: 'PDF Document (.pdf)',
+};
+
 function GeneralSettings({
   settings,
   onUpdate,
+  isDesktop,
 }: {
   settings: GeneralSettingsType;
   onUpdate: React.Dispatch<React.SetStateAction<GeneralSettingsType>>;
+  isDesktop: boolean;
 }) {
   const updateSetting = <K extends keyof GeneralSettingsType>(
     key: K,
@@ -777,7 +780,7 @@ function GeneralSettings({
         <h3 className="text-sm font-medium text-white/70">Preferences</h3>
         <div className="space-y-4">
           <Select
-            label="Language / Region"
+            label="Default Dictation Language"
             value={settings.language}
             onChange={(val) => updateSetting('language', val)}
             options={[
@@ -790,15 +793,21 @@ function GeneralSettings({
           />
           <Select
             label="Auto-Export Format"
+            description={
+              isDesktop
+                ? 'New transcripts are saved in Documents/dotanote.'
+                : 'New transcripts are downloaded by your browser.'
+            }
             value={settings.autoExportFormat}
             onChange={(val) =>
               updateSetting('autoExportFormat', val as GeneralSettingsType['autoExportFormat'])
             }
             options={[
               { value: 'none', label: 'Disabled' },
-              { value: 'markdown', label: 'Markdown (.md)' },
-              { value: 'txt', label: 'Plain Text (.txt)' },
-              { value: 'pdf', label: 'PDF Document (.pdf)' },
+              ...availableExportFormats(isDesktop).map((format) => ({
+                value: format,
+                label: EXPORT_FORMAT_LABELS[format],
+              })),
             ]}
           />
         </div>

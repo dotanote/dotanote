@@ -1,5 +1,6 @@
 import { ChevronRight, Info } from 'lucide-react';
 import { TranscriptionResult } from '../services/transcription';
+import { useHints } from '../lib/hints';
 
 interface StatsDashboardProps {
   setIsOpen: (open: boolean) => void;
@@ -7,6 +8,7 @@ interface StatsDashboardProps {
 }
 
 export function StatsDashboard({ setIsOpen, history }: StatsDashboardProps) {
+  const showHints = useHints();
   const totalWords = history.reduce((acc, item) => {
     return acc + item.text.split(/\s+/).filter((w) => w.length > 0).length;
   }, 0);
@@ -45,17 +47,19 @@ export function StatsDashboard({ setIsOpen, history }: StatsDashboardProps) {
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <span className="text-white/50 text-sm">Total words</span>
-            <div className="relative group flex items-center">
-              <Info
-                size={14}
-                className="text-white/30 hover:text-white/70 cursor-help transition-colors"
-              />
-              <div className="absolute top-full mt-2 -left-2 w-48 p-2 bg-[#1a1a1a] border border-white/10 rounded shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50 pointer-events-none">
-                <p className="text-xs text-white/70 leading-relaxed">
-                  Total number of words transcribed across all your notes.
-                </p>
+            {showHints && (
+              <div className="relative group flex items-center">
+                <Info
+                  size={14}
+                  className="text-white/30 hover:text-white/70 cursor-help transition-colors"
+                />
+                <div className="absolute top-full mt-2 -left-2 w-48 p-2 bg-[#1a1a1a] border border-white/10 rounded shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50 pointer-events-none">
+                  <p className="text-xs text-white/70 leading-relaxed">
+                    Total number of words transcribed across all your notes.
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
           </div>
           <span className="text-white font-mono font-medium text-lg">
             {formatNumber(totalWords)}
@@ -65,17 +69,19 @@ export function StatsDashboard({ setIsOpen, history }: StatsDashboardProps) {
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <span className="text-white/50 text-sm">Magic Formats</span>
-            <div className="relative group flex items-center">
-              <Info
-                size={14}
-                className="text-white/30 hover:text-white/70 cursor-help transition-colors"
-              />
-              <div className="absolute top-full mt-2 -left-2 w-48 p-2 bg-[#1a1a1a] border border-white/10 rounded shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50 pointer-events-none">
-                <p className="text-xs text-white/70 leading-relaxed">
-                  Number of times you’ve used AI to enhance and format your notes.
-                </p>
+            {showHints && (
+              <div className="relative group flex items-center">
+                <Info
+                  size={14}
+                  className="text-white/30 hover:text-white/70 cursor-help transition-colors"
+                />
+                <div className="absolute top-full mt-2 -left-2 w-48 p-2 bg-[#1a1a1a] border border-white/10 rounded shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50 pointer-events-none">
+                  <p className="text-xs text-white/70 leading-relaxed">
+                    Number of times you’ve used AI to enhance and format your notes.
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
           </div>
           <span className="text-white font-mono font-medium text-lg">{magicFormatsApplied}</span>
         </div>
@@ -83,21 +89,23 @@ export function StatsDashboard({ setIsOpen, history }: StatsDashboardProps) {
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <span className="text-white/50 text-sm">Time saved</span>
-            <div className="relative group flex items-center">
-              <Info
-                size={14}
-                className="text-white/30 hover:text-white/70 cursor-help transition-colors"
-              />
-              <div className="absolute top-full mt-2 -left-2 w-64 p-3 bg-[#1a1a1a] border border-white/10 rounded-lg shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50 pointer-events-none">
-                <p className="text-xs text-white/70 leading-relaxed">
-                  <strong className="text-white">How is this calculated?</strong>
-                  <br />
-                  Mathematically, the average person writes at 40 words per minute, but speaks at
-                  150 words per minute. This metric shows the exact time you’ve saved by dictating
-                  instead of typing.
-                </p>
+            {showHints && (
+              <div className="relative group flex items-center">
+                <Info
+                  size={14}
+                  className="text-white/30 hover:text-white/70 cursor-help transition-colors"
+                />
+                <div className="absolute top-full mt-2 -left-2 w-64 p-3 bg-[#1a1a1a] border border-white/10 rounded-lg shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50 pointer-events-none">
+                  <p className="text-xs text-white/70 leading-relaxed">
+                    <strong className="text-white">How is this calculated?</strong>
+                    <br />
+                    Mathematically, the average person writes at 40 words per minute, but speaks at
+                    150 words per minute. This metric shows the exact time you’ve saved by dictating
+                    instead of typing.
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
           </div>
           <span className="text-white font-mono font-medium text-lg text-green-400">
             {formatTime(timeSavedMinutes)}

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { SettingsWindow } from '../components/Settings';
+import { DEFAULT_SHORTCUTS } from '../lib/shortcuts';
 import {
   AIConfig,
   AudioSettings,
@@ -33,6 +34,9 @@ const PROPS = {
   aiConfig: { useCustomKeys: false } as AIConfig,
   setAiConfig: vi.fn(),
   initialCategory: 'Shortcuts',
+  shortcuts: DEFAULT_SHORTCUTS,
+  setShortcuts: vi.fn(),
+  isMac: true,
 };
 
 const DEFAULT_SETTINGS: DictationSettingsState = {

@@ -5,6 +5,7 @@ import { SettingsWindow } from '../components/Settings';
 import { Sidebar } from '../components/Sidebar';
 import { StatsDashboard } from '../components/StatsDashboard';
 import { AIConfig, AudioSettings, GeneralSettings, MagicFormat } from '../types';
+import { DEFAULT_SHORTCUTS } from '../lib/shortcuts';
 
 const README_URL = 'https://github.com/dotanote/dotanote#readme';
 
@@ -29,6 +30,9 @@ const SETTINGS_PROPS = {
   setMagicFormats: vi.fn(),
   aiConfig: { useCustomKeys: false } as AIConfig,
   setAiConfig: vi.fn(),
+  shortcuts: DEFAULT_SHORTCUTS,
+  setShortcuts: vi.fn(),
+  isMac: true,
 };
 
 function renderSidebar(options: { aiConfig?: AIConfig; localModelReady?: boolean } = {}) {
