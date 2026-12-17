@@ -29,19 +29,21 @@ interface CatalogModel {
     sampleRate: number;
     decodingMethod: string;
     provider: string;
+    defaultLanguage?: string;
   };
+  languages: string[];
 }
 
 interface RecognizerModule {
   buildRecognizerConfig(
     model: CatalogModel,
     modelDirectory: string,
-    options?: { numThreads?: number }
+    options?: { numThreads?: number; language?: string }
   ): RecognizerConfig;
   createRecognizer(
     model: CatalogModel,
     modelDirectory: string,
-    options?: { numThreads?: number; sherpa?: unknown }
+    options?: { numThreads?: number; sherpa?: unknown; language?: string }
   ): {
     modelId: string;
     modelName: string;
@@ -123,6 +125,35 @@ const catalog = require('../../electron/model-catalog.cjs') as {
 const V3_ID = 'parakeet-tdt-0.6b-v3-int8';
 const ULTRA_ID = 'parakeet-ultra-int8';
 const NEMOTRON_ID = 'nemotron-3.5-streaming-560ms-int8';
+const WHISPER_SMALL_ID = 'whisper-small-int8';
+const WHISPER_TURBO_ID = 'whisper-large-v3-turbo-int8';
+const WHISPER_MEDIUM_ID = 'whisper-medium-int8';
+const CANARY_ID = 'canary-180m-flash-int8';
+
+interface OfflineLanguageConfig {
+  featConfig: { sampleRate: number; featureDim: number };
+  modelConfig: {
+    whisper?: { encoder: string; decoder: string; language: string; task: string };
+    canary?: {
+      encoder: string;
+      decoder: string;
+      srcLang: string;
+      tgtLang: string;
+      usePnc: number;
+    };
+    transducer?: unknown;
+    modelType?: string;
+    tokens: string;
+    numThreads: number;
+    provider: string;
+  };
+  decodingMethod: string;
+}
+
+function languageConfig(id: string, language?: string): OfflineLanguageConfig {
+  const config: unknown = recognizer.buildRecognizerConfig(model(id), '/models/x', { language });
+  return config as OfflineLanguageConfig;
+}
 
 function model(id: string): CatalogModel {
   const found = catalog.getModelById(id);
@@ -277,5 +308,114 @@ describe('sample buffer', () => {
     expect(copy).toBeInstanceOf(Float32Array);
     expect(Array.from(copy)).toEqual(Array.from(new Float32Array([0.1, 0.2, 0.3])));
     expect(copy.buffer).not.toBe(source.buffer);
+  });
+});
+
+describe('Whisper configuration', () => {
+  it('points Whisper at its encoder, decoder and tokens', () => {
+    const config = languageConfig(WHISPER_SMALL_ID, 'es');
+    const dir = '/models/x';
+
+    expect(config.modelConfig.whisper).toEqual({
+      encoder: `${dir}/small-encoder.int8.onnx`,
+      decoder: `${dir}/small-decoder.int8.onnx`,
+      language: 'es',
+      task: 'transcribe',
+    });
+    expect(config.modelConfig.tokens).toBe(`${dir}/small-tokens.txt`);
+    expect(config.modelConfig.transducer).toBeUndefined();
+    expect(config.modelConfig.modelType).toBeUndefined();
+    expect(config.modelConfig.numThreads).toBe(4);
+    expect(config.featConfig).toEqual({ sampleRate: 16000, featureDim: 80 });
+  });
+
+  it('uses the 128 mel bins of Large v3 Turbo', () => {
+    expect(languageConfig(WHISPER_TURBO_ID).featConfig.featureDim).toBe(128);
+  });
+
+  it.each([['en'], ['ca'], ['ES']])('passes the language %s to Whisper', (language) => {
+    expect(languageConfig(WHISPER_MEDIUM_ID, language).modelConfig.whisper?.language).toBe(
+      language.toLowerCase()
+    );
+  });
+
+  it.each([[undefined], ['auto'], ['']])('lets Whisper detect the language for %j', (language) => {
+    expect(languageConfig(WHISPER_SMALL_ID, language).modelConfig.whisper?.language).toBe('');
+  });
+
+  it('refuses a language Whisper does not know', () => {
+    expect(() => languageConfig(WHISPER_SMALL_ID, 'xx')).toThrow(/does not support the language "xx"/);
+  });
+});
+
+describe('Canary configuration', () => {
+  it('points Canary at its encoder, decoder and tokens', () => {
+    const config = languageConfig(CANARY_ID, 'es');
+
+    expect(config.modelConfig.canary).toEqual({
+      encoder: '/models/x/encoder.int8.onnx',
+      decoder: '/models/x/decoder.int8.onnx',
+      srcLang: 'es',
+      tgtLang: 'es',
+      usePnc: 1,
+    });
+    expect(config.modelConfig.tokens).toBe('/models/x/tokens.txt');
+    expect(config.modelConfig.whisper).toBeUndefined();
+    expect(config.featConfig.featureDim).toBe(128);
+  });
+
+  it.each([[undefined], ['auto']])('falls back to the default language for %j', (language) => {
+    const canary = languageConfig(CANARY_ID, language).modelConfig.canary;
+
+    expect(canary?.srcLang).toBe('en');
+    expect(canary?.tgtLang).toBe('en');
+  });
+
+  it('refuses Catalan, which Canary cannot transcribe', () => {
+    expect(() => languageConfig(CANARY_ID, 'ca')).toThrow(/does not support the language "ca"/);
+  });
+});
+
+describe('language option on the other models', () => {
+  it('ignores the language on the transducers', () => {
+    for (const id of [V3_ID, ULTRA_ID]) {
+      const without = recognizer.buildRecognizerConfig(model(id), '/models/x');
+      const withLanguage = recognizer.buildRecognizerConfig(model(id), '/models/x', {
+        language: 'ca',
+      });
+
+      expect(withLanguage).toEqual(without);
+    }
+  });
+
+  it('runs Whisper and Canary through the offline adapter', () => {
+    for (const id of [WHISPER_SMALL_ID, WHISPER_TURBO_ID, WHISPER_MEDIUM_ID, CANARY_ID]) {
+      expect(recognizer.supportsModel(model(id))).toBe(true);
+      expect(recognizer.canSelectModel(model(id))).toBe(true);
+    }
+  });
+
+  it('hands the language to the streaming model instead of the catalog default', () => {
+    const fake = createFakeSherpa();
+    const adapter = recognizer.createRecognizer(model(NEMOTRON_ID), '/models/nemotron', {
+      sherpa: fake.module,
+      language: 'en',
+    });
+
+    adapter.transcribe(new Float32Array(1600));
+
+    expect(fake.streams[0].options.language).toBe('en');
+  });
+
+  it('passes auto through to the streaming model', () => {
+    const fake = createFakeSherpa();
+    const adapter = recognizer.createRecognizer(model(NEMOTRON_ID), '/models/nemotron', {
+      sherpa: fake.module,
+      language: 'auto',
+    });
+
+    adapter.transcribe(new Float32Array(1600));
+
+    expect(fake.streams[0].options.language).toBe('auto');
   });
 });
