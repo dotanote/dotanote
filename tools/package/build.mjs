@@ -7,7 +7,7 @@
 
 import { spawnSync } from 'node:child_process';
 import console from 'node:console';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
@@ -18,6 +18,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const builtApp = join(root, 'release', 'mac', 'dotanote.app');
 const installDir = join(homedir(), 'Applications');
 const installedApp = join(installDir, 'dotanote.app');
+const stagedApp = join(installDir, '.dotanote.app.new');
+const previousApp = join(installDir, '.dotanote.app.old');
+const QUIT_WAIT_MS = 10000;
 
 function run(command, args, { optional = false } = {}) {
   const result = spawnSync(command, args, { stdio: 'inherit', cwd: root });
@@ -45,6 +48,11 @@ function sign(identity) {
   // same identity as the app to be trusted for Accessibility.
   const helperDir = join(builtApp, 'Contents', 'Resources', 'native', 'bin');
   const helpers = existsSync(helperDir) ? readdirSync(helperDir) : [];
+  if (helpers.length === 0) {
+    // Without the helpers the app loses Fn and the full clipboard restore.
+    console.error(`No native helpers in ${helperDir}; run node electron/native/build-fn-monitor.mjs first.`);
+    process.exit(1);
+  }
   const signedHelpers = helpers.every((name) =>
     run('codesign', ['--force', '-s', identity, join(helperDir, name)], { optional: true })
   );
@@ -61,12 +69,33 @@ if (!(hasIdentity() && sign(IDENTITY))) {
   }
 }
 
-// Quitting first avoids replacing a bundle that is running.
-run('osascript', ['-e', 'quit app "dotanote"'], { optional: true });
+function isRunning() {
+  return spawnSync('pgrep', ['-f', `${installedApp}/Contents/MacOS/`], { stdio: 'ignore' }).status === 0;
+}
 
+// Quitting first avoids replacing a bundle that is running; osascript returns
+// before the process is gone, so wait for it.
+run('osascript', ['-e', 'quit app "dotanote"'], { optional: true });
+const quitDeadline = Date.now() + QUIT_WAIT_MS;
+while (isRunning() && Date.now() < quitDeadline) {
+  spawnSync('sleep', ['0.2']);
+}
+if (isRunning()) {
+  console.error('dotanote is still running; quit it from the menu bar and run this again.');
+  process.exit(1);
+}
+
+// The new bundle is copied beside the old one first, so a failed copy never
+// leaves the user without an installed app.
 mkdirSync(installDir, { recursive: true });
-rmSync(installedApp, { recursive: true, force: true });
-run('ditto', [builtApp, installedApp]);
+rmSync(stagedApp, { recursive: true, force: true });
+run('ditto', [builtApp, stagedApp]);
+rmSync(previousApp, { recursive: true, force: true });
+if (existsSync(installedApp)) {
+  renameSync(installedApp, previousApp);
+}
+renameSync(stagedApp, installedApp);
+rmSync(previousApp, { recursive: true, force: true });
 
 if (!existsSync(installedApp)) {
   console.error(`The app was not installed at ${installedApp}`);

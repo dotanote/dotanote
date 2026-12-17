@@ -134,3 +134,29 @@ Nada nuevo con brew ni pip. La app descarga `silero_vad.onnx` (643 854 bytes, SH
 ### Siguiente paso
 
 Haz la prueba manual de arriba y graba tus 6 frases con `bin/bench --record`. Después: empaquetar como `.app` firmada localmente para no depender de `pnpm desktop`, y probar Canary 1B v2 si sherpa-onnx lo soporta.
+
+## Fase 3: ajustes tras tu prueba y app instalada — hecha
+
+### Qué hice
+
+- Fn alterna por defecto (toque empieza, toque termina); "mantener pulsado" sigue en Ajustes. Esc cancela una grabación; solo se registra mientras grabas, así que en las demás apps Esc funciona normal. Commit `458bd78`.
+- Idiomas por modelo: el menú y los ajustes solo ofrecen los que el modelo entiende (Parakeet/Canary: Auto, español, inglés; Whisper: además catalán). Si cambias a un modelo sin ese idioma, vuelve a Auto y avisa. Commit `458bd78`.
+- "Borrar todo el historial" en el menú y en Ajustes, con confirmación (Cancelar por defecto; Esc o clic fuera cancelan). Borra el historial completo (también los fijados) y la lista del menú; no toca ajustes, palabras personalizadas, modelos ni el portapapeles. No se guarda audio. Commits `3b3eb56` y `b48e749`.
+- App empaquetada: `~/Applications/dotanote.app`, firmada con un certificado propio ("dotanote Local Signing", creado en tu Llavero). macOS ata los permisos a ese certificado, así que no se pierden al reconstruir. Commit `c5524a0` y mejoras de instalación (reemplazo atómico, espera a que la app se cierre).
+- Arreglo del arranque desde la terminal: `pnpm desktop` abre Electron.app con `open`, porque lanzada desde la terminal macOS la mataba al pedir el micrófono. Commit `9fd3c27`.
+
+### Revisiones
+
+- "Borrar historial": revisión nativa **aprobada** con 2 avisos (diálogo anclado a una ventana oculta y un caso de carrera), y verificador independiente **aprobado**; todos los avisos corregidos en `b48e749`.
+- Empaquetado: verificador independiente **aprobado** (no hay `.env`, claves ni modelos dentro de la app; solo se reemplaza `~/Applications/dotanote.app`). Revisión nativa: elegiste saltarla.
+
+### Cómo usarla
+
+- Abre `~/Applications/dotanote.app` (puedes arrastrarla al Dock). La primera vez concede Micrófono, Accesibilidad y Monitorización de entrada a **dotanote** (ya no a "Electron").
+- No abras a la vez la app instalada y `pnpm desktop`: solo admite una instancia.
+- Para reconstruir tras un cambio: `pnpm desktop:package` (cierra la app, la reemplaza y la deja lista).
+
+### Pendiente
+
+- Prueba manual de la app instalada: Fn, Esc, idiomas, borrar historial desde el menú con la ventana cerrada.
+- Abrir al iniciar sesión, icono propio de la app, pastilla flotante de grabación y dictados largos con Whisper siguen sin hacer.
