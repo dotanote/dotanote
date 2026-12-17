@@ -22,6 +22,7 @@ interface TrayState {
   settings: { language: string; vad: boolean; removeFillers: boolean; unloadAfterIdle: boolean };
   languages: string[];
   recent: { text: string }[];
+  historyCount?: number;
 }
 
 interface Actions {
@@ -30,6 +31,7 @@ interface Actions {
   onSelectLanguage: (code: string) => void;
   onToggle: (key: string, value: boolean) => void;
   onCopyRecent: (text: string) => void;
+  onClearHistory: () => void;
   onQuit: () => void;
 }
 
@@ -57,6 +59,7 @@ interface TrayModule {
     settings: TrayState['settings'];
     vadNote: string | null;
     recent: { text: string }[];
+    historyCount?: number;
     accessibilityMissing: boolean;
   }): TrayState;
   createTray(deps: {
@@ -100,6 +103,7 @@ function actions(): Actions {
     onSelectLanguage: vi.fn(),
     onToggle: vi.fn(),
     onCopyRecent: vi.fn(),
+    onClearHistory: vi.fn(),
     onQuit: vi.fn(),
   };
 }
@@ -203,6 +207,12 @@ describe('the tray state', () => {
     expect(tray.buildTrayState({ ...input, accessibilityMissing: true }).note).toBe(
       'Allow Accessibility to paste'
     );
+  });
+
+  it('counts the full history, never fewer than the recent list', () => {
+    expect(tray.buildTrayState({ ...input, historyCount: 40 }).historyCount).toBe(40);
+    expect(tray.buildTrayState({ ...input, historyCount: 0 }).historyCount).toBe(1);
+    expect(tray.buildTrayState(input).historyCount).toBe(1);
   });
 
   it('shows loading while the model loads', () => {
@@ -326,6 +336,37 @@ describe('the tray menu', () => {
 
     submenu[1].click?.({ checked: false });
     expect(handlers.onCopyRecent).toHaveBeenCalledWith(long);
+  });
+});
+
+describe('the clear history item', () => {
+  function clearItem(state: TrayState, handlers = actions()) {
+    return find(tray.buildTrayMenu(state, handlers), 'Clear all history\u2026');
+  }
+
+  it('sits right below Recent transcriptions and above Quit', () => {
+    const menu = tray.buildTrayMenu(baseState({ historyCount: 3 }), actions());
+    const labels = menu.map((item) => item.label);
+    const recent = labels.indexOf('Recent transcriptions');
+
+    expect(labels[recent + 1]).toBe('Clear all history\u2026');
+    expect(labels.indexOf('Quit dotanote')).toBeGreaterThan(recent + 1);
+  });
+
+  it('is disabled when there is nothing to clear', () => {
+    expect(clearItem(baseState({ historyCount: 0 })).enabled).toBe(false);
+    expect(clearItem(baseState()).enabled).toBe(false);
+  });
+
+  it('is enabled when the full history has entries even if the recent list is empty', () => {
+    expect(clearItem(baseState({ historyCount: 12 })).enabled).toBe(true);
+  });
+
+  it('asks the main process to clear when clicked', () => {
+    const handlers = actions();
+    clearItem(baseState({ historyCount: 2 }), handlers).click?.({ checked: false });
+
+    expect(handlers.onClearHistory).toHaveBeenCalledTimes(1);
   });
 });
 

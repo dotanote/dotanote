@@ -29,6 +29,8 @@ const CHANNELS = {
   appSettings: 'dotanote:app-settings',
   updateAppSettings: 'dotanote:update-app-settings',
   appSettingsChanged: 'dotanote:app-settings-changed',
+  clearHistory: 'dotanote:clear-history',
+  historyCount: 'dotanote:history-count',
 };
 
 function subscribe(channel, listener) {
@@ -150,6 +152,21 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
     const handler = (_event, settings) => listener(settings);
     ipcRenderer.on(CHANNELS.appSettingsChanged, handler);
     return () => ipcRenderer.removeListener(CHANNELS.appSettingsChanged, handler);
+  },
+
+  /** Empties the menu bar list; the window has already confirmed and clears its own copy. */
+  clearHistory() {
+    return ipcRenderer.invoke(CHANNELS.clearHistory);
+  },
+
+  /** Tells the menu bar how many transcriptions the window holds. */
+  reportHistoryCount(count) {
+    ipcRenderer.send(CHANNELS.historyCount, count);
+  },
+
+  /** The menu bar cleared the history: the window drops its entries too. */
+  onHistoryCleared(listener) {
+    return subscribe(CHANNELS.clearHistory, listener);
   },
 
   /** Subscribes to notices from the main process. */

@@ -57,6 +57,7 @@ function buildTrayState({
   settings,
   vadNote,
   recent,
+  historyCount = 0,
   accessibilityMissing,
 }) {
   const status = resolveTrayState({ dictation, modelStatus });
@@ -72,6 +73,7 @@ function buildTrayState({
     vadNote,
     settings,
     recent,
+    historyCount: Math.max(historyCount, recent.length),
     languages: catalog.models.find((model) => model.modelId === catalog.activeModelId)
       ?.languages ?? ['auto'],
     models: catalog.models.map((model) => ({
@@ -157,6 +159,11 @@ function buildTrayMenu(state, actions) {
     },
     { type: 'separator' },
     { label: 'Recent transcriptions', submenu: recent },
+    {
+      label: 'Clear all history\u2026',
+      enabled: (state.historyCount ?? 0) > 0,
+      click: actions.onClearHistory,
+    },
     { type: 'separator' },
     { label: 'Quit dotanote', click: actions.onQuit }
   );

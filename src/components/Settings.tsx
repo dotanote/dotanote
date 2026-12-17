@@ -25,6 +25,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ModelSelector } from './ModelSelector';
 import { DictationSettings } from './DictationSettings';
 import { DesktopPreferences } from './DesktopPreferences';
+import { ClearHistory } from './ClearHistory';
 import { isDesktopApp } from '../services/engines/desktopBridge';
 
 interface SettingsProps {
@@ -40,6 +41,9 @@ interface SettingsProps {
   initialCategory?: string;
   /** The user is recording or dictating, so the model cannot change. */
   isBusy?: boolean;
+  historyCount?: number;
+  /** Deletes the whole history; the section is hidden when the app does not provide it. */
+  onClearHistory?: () => void;
 }
 
 export function SettingsWindow({
@@ -54,6 +58,8 @@ export function SettingsWindow({
   setAiConfig,
   initialCategory = 'Audio',
   isBusy = false,
+  historyCount = 0,
+  onClearHistory,
 }: SettingsProps) {
   const [activeCategory, setActiveCategory] = React.useState(initialCategory);
   const isDesktop = isDesktopApp();
@@ -102,7 +108,14 @@ export function SettingsWindow({
         <main className="flex-1 p-8 overflow-y-auto">
           <h2 className="text-xl font-bold text-white mb-6">{activeCategory}</h2>
           {activeCategory === 'General' ? (
-            <GeneralSettings settings={generalSettings} onUpdate={setGeneralSettings} />
+            <>
+              <GeneralSettings settings={generalSettings} onUpdate={setGeneralSettings} />
+              {onClearHistory && (
+                <div className="max-w-xl mt-8">
+                  <ClearHistory count={historyCount} onClear={onClearHistory} />
+                </div>
+              )}
+            </>
           ) : activeCategory === 'Audio' ? (
             <AudioSettings settings={audioSettings} onUpdate={setAudioSettings} />
           ) : activeCategory === 'Local Model' ? (

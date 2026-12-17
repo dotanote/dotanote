@@ -210,6 +210,12 @@ export interface DesktopBridge {
   ): Promise<{ settings: AppSettingsState; error?: string; warning?: string }>;
   /** Subscribes to settings changed from the menu bar. */
   onAppSettingsChanged?(listener: (settings: AppSettingsState) => void): () => void;
+  /** Empties the menu bar list after the window confirmed; the window clears its own entries. */
+  clearHistory?(): Promise<void>;
+  /** Tells the menu bar how many transcriptions the window holds. */
+  reportHistoryCount?(count: number): void;
+  /** The menu bar cleared the history, so the window drops its entries too. */
+  onHistoryCleared?(listener: () => void): () => void;
 }
 
 /**

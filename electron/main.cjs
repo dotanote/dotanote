@@ -12,6 +12,7 @@ const {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
@@ -51,7 +52,11 @@ const { downloadToFile } = require('./model-download.cjs');
 const { defaultHashFile } = require('./model-files.cjs');
 const { createModelService } = require('./model-service.cjs');
 const { buildTrayState, createTray } = require('./tray.cjs');
-const { createRecentHistory } = require('./tray-history.cjs');
+const {
+  createClearConfirm,
+  createHistoryControl,
+  createRecentHistory,
+} = require('./tray-history.cjs');
 const {
   VAD_MISSING_NOTE,
   createVadService,
@@ -89,6 +94,8 @@ const CHANNELS = {
   appSettings: 'dotanote:app-settings',
   updateAppSettings: 'dotanote:update-app-settings',
   appSettingsChanged: 'dotanote:app-settings-changed',
+  clearHistory: 'dotanote:clear-history',
+  historyCount: 'dotanote:history-count',
 };
 
 const DICTATION_STATES = ['idle', 'recording', 'transcribing'];
@@ -119,6 +126,19 @@ let languageFallbackNote = null;
 const LANGUAGE_FALLBACK_NOTE = 'The selected model detects the language itself.';
 
 const recentHistory = createRecentHistory();
+
+const historyControl = createHistoryControl({
+  recent: recentHistory,
+  confirm: createClearConfirm({
+    dialog,
+    getWindow: () => (isWindowAlive() ? mainWindow : null),
+  }),
+  // The window keeps the full history, so it must drop it whoever asked.
+  onCleared: () => {
+    sendToWindow(CHANNELS.clearHistory);
+    refreshTray();
+  },
+});
 
 /** The window stays alive while hidden, so the hotkey works with it closed. */
 function isWindowAlive() {
@@ -663,6 +683,13 @@ function registerAppSettingsHandlers() {
   ipcMain.handle(CHANNELS.appSettings, () => getAppSettingsState());
   ipcMain.handle(CHANNELS.updateAppSettings, (_event, patch) => applyAppSettings(patch));
 
+  // The window confirms by itself; the menu bar confirms through a dialog.
+  ipcMain.handle(CHANNELS.clearHistory, () => historyControl.clear());
+  ipcMain.on(CHANNELS.historyCount, (_event, count) => {
+    historyControl.setStoredCount(count);
+    refreshTray();
+  });
+
   // The renderer owns the recorder; the main process only mirrors its state.
   ipcMain.on(CHANNELS.dictationState, (_event, state) => {
     if (!DICTATION_STATES.includes(state)) {
@@ -692,6 +719,7 @@ function getTrayState() {
     settings: appSettings,
     vadNote: describeVad(),
     recent: recentHistory.list(),
+    historyCount: historyControl.count(),
     accessibilityMissing: dictationSettings.pasteIntoFocusedApp && !isAccessibilityTrusted(),
   });
 }
@@ -726,6 +754,7 @@ function createMenuBarItem() {
       onSelectLanguage: (language) => void applyAppSettings({ language }),
       onToggle: (key, value) => void applyAppSettings({ [key]: value }),
       onCopyRecent: (text) => clipboard.writeText(text),
+      onClearHistory: () => void historyControl.confirmAndClear(),
       onQuit: () => app.quit(),
     },
   });

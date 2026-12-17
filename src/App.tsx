@@ -378,6 +378,23 @@ export default function App() {
     saveHistory(history);
   }, [history]);
 
+  // The menu bar enables its "Clear all history" item from this count.
+  useEffect(() => {
+    getDesktopBridge()?.reportHistoryCount?.(history.length);
+  }, [history.length]);
+
+  const clearAllHistory = useCallback(() => setHistory([]), []);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    return getDesktopBridge()?.onHistoryCleared?.(clearAllHistory);
+  }, [isDesktop, clearAllHistory]);
+
+  const handleClearHistory = () => {
+    clearAllHistory();
+    void getDesktopBridge()?.clearHistory?.();
+  };
+
   useEffect(() => {
     setIsMac(navigator.platform.toUpperCase().indexOf('MAC') >= 0);
   }, []);
@@ -905,6 +922,8 @@ export default function App() {
             setAiConfig={setAiConfig}
             initialCategory={settingsCategory}
             isBusy={isRecording || isProcessing}
+            historyCount={history.length}
+            onClearHistory={handleClearHistory}
           />
         ) : activeView === 'dictionary' ? (
           <DictionaryView
