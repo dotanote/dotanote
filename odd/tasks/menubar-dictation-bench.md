@@ -31,12 +31,12 @@ Builds on `odd/tasks/local-voice-dictation.md` (Electron + sherpa-onnx-node 2.0.
 
 Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 
-- [ ] T1 Catalog and recognizer: Whisper Small, Whisper Large v3 Turbo, Whisper Medium, Canary 180M Flash (sherpa-onnx int8, pinned), per-model `languages`, `createRecognizer(model, dir, { language })`; plus a `bench --download` path into `models/` | S4, S2, S3 | worker A | commit: —
-- [ ] T2 `bin/bench` CLI: WAV args, `samples/` default, `--record`, `--models`, `--lang`, plain-text table (model, language, seconds, RTF, peak RAM, WER), help, exit codes, README section | S5, S7 | worker A | commit: —
-- [ ] T3 `samples/`: 3 es + 3 en `.txt` references and synthetic `.wav` | S6 | worker A | commit: —
-- [ ] T4 Run the bench on the first 4 models, then extras that fit; REPORT.md Phase 1 | S4, S1, S12 | inline | commit: —
-- [ ] T5 Menu-bar app: Tray, hold-to-talk on Fn, paste into the active app and restore the clipboard | S8, D4, D5 | worker B | commit: —
-- [ ] T6 Settings: model, language, VAD, filler removal, custom words, unload after 5 min idle, last 5 history entries in the tray | S9, S2 | worker B | commit: —
+- [x] T1 Catalog and recognizer: Whisper Small, Whisper Large v3 Turbo, Whisper Medium, Canary 180M Flash (sherpa-onnx int8, pinned), per-model `languages`, `createRecognizer(model, dir, { language })`; plus a `bench --download` path into `models/` | S4, S2, S3 | worker A | commit: 60e023c, 4733d63 (download path)
+- [x] T2 `bin/bench` CLI: WAV args, `samples/` default, `--record`, `--models`, `--lang`, plain-text table (model, language, seconds, RTF, peak RAM, WER), help, exit codes, README section | S5, S7 | worker A | commit: 4733d63
+- [x] T3 `samples/`: 3 es + 3 en `.txt` references and synthetic `.wav` | S6 | worker A | commit: 4733d63
+- [x] T4 Run the bench on the first 4 models, then extras that fit; REPORT.md Phase 1 | S4, S1, S12 | inline | commit: 44c98ee
+- [ ] T5 Menu-bar app: Tray, hold-to-talk on Fn, paste into the active app and restore the clipboard | S8, D4, D5 | worker B | commit: 9b73bf6, c16e6b0, 808d684 (manual macOS check open; independent verify running)
+- [ ] T6 Settings: model, language, VAD, filler removal, custom words, unload after 5 min idle, last 5 history entries in the tray | S9, S2 | worker B | commit: 564530a, 0b81752, 808d684 (manual macOS check open)
 - [ ] T7 REPORT.md Phase 2, final check | S10, S12 | inline | commit: —
 
 ## Log
@@ -45,3 +45,5 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L2** (evidence): `~/Documents/work/datanote` does not exist; the session runs in `dotanote`. Handy's `models/` folder is empty; its models are in `~/.cache/huggingface/hub` (Parakeet Ultra Q8_0 and Whisper Large v3 Turbo Q8_0, GGUF). A previous session benchmarked Parakeet v3, Ultra and Nemotron on FLEURS (`tools/benchmark/`, L61 of the earlier document).
 - **L3** (user answers): folder "Trabajar dentro de dotanote"; reads: Handy models in ~/.cache/huggingface/hub, sherpa-onnx models of dotanote, dotanote code; installs: HuggingFace downloads, pip in a venv. Brew, cloning Handy and the user's recordings were not selected.
 - **L4** (user): "solo por check ya otra sesion habia hecho pruebas. puedes aceder a eso si hace falta".
+- **L5** (evidence, Phase 1): `bin/bench` over the 6 synthetic samples, 7 models (bench-2026-12-17T11-51-02, T11-53-05). Mean RTF: Parakeet Ultra 0.077, Canary 180M 0.113, Parakeet v3 0.113, Nemotron 0.250, Whisper Small 0.470, Whisper Turbo 0.878 (slow), Whisper Medium 1.909 (slow). Exit codes checked by hand: 0, 2 (`--bogus`), 3 (missing file). `pnpm test` 1047 passed.
+- **L6** (evidence, Phase 2): worker B, `pnpm test` 75 files / 1102 passed, type-check 0, lint 0 errors; `desktop:smoke` SMOKE_OK; Fn, paste and tray not exercised (TCC). Native review of 44c98ee..HEAD stopped with `lens_context_budget_exceeded`; the high-risk clipboard commit 9b73bf6 alone waits for the user's consent.
