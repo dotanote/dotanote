@@ -22,6 +22,9 @@ Builds on `odd/tasks/local-voice-dictation.md` (Electron + sherpa-onnx-node 2.0.
 - **S14** Shortcut and cancel (L9): "se pueden mantener las dos teclas fn y esc para cancelar pero que fn toggle sea el default y que esc funcione igual"
 - **S15** Languages (L9): "si hay idiomas que no podemos manejar podemos sacarlos?" Read as: the language choices offered are only those the selected model handles.
 
+- **S16** Clear history (L10): "Añade una opcion para eliminar todo el historial"
+- **S17** Package (L10): "luego empaqueta para tener una app ya en el ordenador" — with a stable self-signed signature so macOS permissions survive rebuilds (proposal the user accepted: "ok").
+
 ## Decisions
 
 - **D1** Runtime: sherpa-onnx (already in the app) for every model. Whisper Small/Turbo/Medium and Canary 180M Flash use the official sherpa-onnx int8 ONNX exports from HuggingFace (`csukuangfj/*`), pinned by revision and SHA-256. Handy's GGUF files need transcribe.cpp, which would need brew or a clone (not granted): not used.
@@ -42,6 +45,8 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [x] T6 Settings: model, language, VAD, filler removal, custom words, unload after 5 min idle, last 5 history entries in the tray | S9, S2 | worker B | commit: 564530a, 0b81752, 808d684, bcdc1af (manual macOS check open)
 - [ ] T8 Fn toggle as the default shortcut mode; Esc cancels a recording (registered only while recording), next to the existing Fn + other key cancel | S14, D5 | worker | commit: —
 - [ ] T9 Language menu and settings list only the languages of the selected model; a stored unsupported language falls back to auto | S15, S2 | worker | commit: —
+- [ ] T10 Clear all history: tray item and settings button, with a confirmation; clears the tray recent list and the full stored history | S16 | worker | commit: —
+- [ ] T11 Package `dotanote.app` (macOS x64): native helpers, sherpa-onnx addon and renderer inside the bundle, stable self-signed signature, `pnpm desktop:package` installs it into ~/Applications | S17 | worker | commit: —
 - [x] T7 REPORT.md Phase 2, final check | S10, S12 | inline | commit: next commit (REPORT.md Phase 2)
 
 ## Log
@@ -55,3 +60,4 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L7** (evidence, verification): gentle-ai-verify passed S8, S9, D5; defects (medium: snapshot left on crash, files 0644; low: stutter collapse of real words, double comma, Fn state after helper exit, overlapping pastes) fixed test-first in bcdc1af. `pnpm test` 75 files / 1118 passed, type-check 0, lint 0 errors; `pnpm desktop:smoke samples/es-01.wav` SMOKE_OK. Native review of 9b73bf6 (worktree in $TMPDIR) waits for the user's consent.
 - **L8** (user, 2026-12-17): "Funcionó muy bien,se integra en otras apps directamente. lo unico a trabajar es hacaer mas sencillo el aceso a las cosas." Launch fix 9fd3c27 (open Electron.app via LaunchServices; TCC killed the app when spawned from the terminal).
 - **L9** (user, 2026-12-17): "se pueden mantener las dos teclas fn y esc para cancelar pero que fn toggle sea el default y que esc funcione igual" — "si hay idiomas que no podemos manejar podemos sacarlos?" Decision: D5 default changes to toggle (hold stays as an option); Esc cancels only while recording; languages are filtered per model instead of removing Catalan, which Whisper handles.
+- **L10** (user, 2026-12-17): "si empaquetamos es facil corregir cosas despues?" (answered: rebuild with one command; sign with a local self-signed certificate so permissions persist) — "ok haz los arreglos. Añade una opcion para eliminar todo el historial y luego empaqueta para tener una app ya en el ordenador".
