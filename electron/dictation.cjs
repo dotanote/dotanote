@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { describeFnFailure } = require('./fn-key.cjs');
+const { cleanTranscript } = require('./text-cleanup.cjs');
 
 const SETTINGS_FILE_PATH = ['settings', 'dictation.json'];
 
@@ -17,8 +18,14 @@ function defaultAccelerator(platform) {
   return platform === 'darwin' ? FN_ACCELERATOR : DEFAULT_ACCELERATOR;
 }
 
+const SHORTCUT_MODES = ['hold', 'toggle'];
+
 function defaultSettings(platform) {
-  return { accelerator: defaultAccelerator(platform), pasteIntoFocusedApp: true };
+  return {
+    accelerator: defaultAccelerator(platform),
+    pasteIntoFocusedApp: true,
+    shortcutMode: 'hold',
+  };
 }
 
 const MAX_ACCELERATOR_LENGTH = 64;
@@ -77,6 +84,13 @@ function parseSettingsPatch(patch) {
     parsed.pasteIntoFocusedApp = patch.pasteIntoFocusedApp;
   }
 
+  if (patch.shortcutMode !== undefined) {
+    if (!SHORTCUT_MODES.includes(patch.shortcutMode)) {
+      return { ok: false, error: 'The shortcut mode must be hold or toggle.' };
+    }
+    parsed.shortcutMode = patch.shortcutMode;
+  }
+
   return { ok: true, patch: parsed };
 }
 
@@ -106,14 +120,20 @@ function readDictationSettings(userDataPath, platform = process.platform) {
       typeof stored.pasteIntoFocusedApp === 'boolean'
         ? stored.pasteIntoFocusedApp
         : defaults.pasteIntoFocusedApp,
+    shortcutMode: SHORTCUT_MODES.includes(stored.shortcutMode)
+      ? stored.shortcutMode
+      : defaults.shortcutMode,
   };
 }
 
 function writeDictationSettings(userDataPath, settings) {
   const filePath = resolveSettingsPath(userDataPath);
-  const { accelerator, pasteIntoFocusedApp } = settings;
+  const { accelerator, pasteIntoFocusedApp, shortcutMode } = settings;
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify({ accelerator, pasteIntoFocusedApp }, null, 2)}\n`);
+  fs.writeFileSync(
+    filePath,
+    `${JSON.stringify({ accelerator, pasteIntoFocusedApp, shortcutMode }, null, 2)}\n`
+  );
 
   return filePath;
 }
@@ -250,22 +270,25 @@ async function insertText(text, deps) {
     return { copied: false, pasted: false, reason: 'empty' };
   }
 
+  const blocked = pasteBlockedReason(deps);
+  if (blocked) {
+    deps.clipboard.writeText(text);
+    return { copied: true, pasted: false, reason: blocked };
+  }
+
+  // `pasteText` saves and restores the previous clipboard around the paste;
+  // without it the text simply stays in the clipboard.
+  if (deps.pasteText) {
+    try {
+      const { restored } = await deps.pasteText(text);
+      return { copied: true, pasted: true, restored };
+    } catch {
+      deps.clipboard.writeText(text);
+      return { copied: true, pasted: false, reason: 'failed' };
+    }
+  }
+
   deps.clipboard.writeText(text);
-
-  if (deps.platform !== 'darwin') {
-    return { copied: true, pasted: false, reason: 'unsupported' };
-  }
-  if (!deps.pasteEnabled) {
-    return { copied: true, pasted: false, reason: 'disabled' };
-  }
-  // The user dictated inside dotanote: a paste would land in dotanote itself.
-  if (deps.isAppFocused()) {
-    return { copied: true, pasted: false, reason: 'app-focused' };
-  }
-  if (!deps.isAccessibilityTrusted()) {
-    return { copied: true, pasted: false, reason: 'accessibility' };
-  }
-
   try {
     await deps.sendPasteKeystroke();
   } catch {
@@ -275,7 +298,75 @@ async function insertText(text, deps) {
   return { copied: true, pasted: true };
 }
 
+function pasteBlockedReason(deps) {
+  if (deps.platform !== 'darwin') {
+    return 'unsupported';
+  }
+  if (!deps.pasteEnabled) {
+    return 'disabled';
+  }
+  // The user dictated inside dotanote: a paste would land in dotanote itself.
+  if (deps.isAppFocused()) {
+    return 'app-focused';
+  }
+  if (!deps.isAccessibilityTrusted()) {
+    return 'accessibility';
+  }
+
+  return null;
+}
+
+/** The samples of an IPC buffer, or null when it is not a whole number of floats. */
+function readSamples(buffer) {
+  try {
+    return new Float32Array(buffer);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What happens to a recording between the renderer and the paste: voice
+ * detection trims it, the model transcribes it, the cleanup tidies the text
+ * and the recent list remembers it.
+ *
+ * A recording with no speech never reaches the model and comes back with an
+ * empty text, which the renderer treats as nothing to paste.
+ */
+function createTranscriptionPipeline({ modelService, getSettings, vad, history, idle }) {
+  async function transcribe(buffer) {
+    const settings = getSettings();
+    idle?.markBusy();
+
+    try {
+      let payload = buffer;
+      const samples = settings.vad ? readSamples(buffer) : null;
+
+      if (samples !== null) {
+        const gated = vad.process(samples);
+        if (gated.available && !gated.speech) {
+          return { text: '', metadata: modelService.getActiveMetadata(), elapsedMs: 0, noSpeech: true };
+        }
+        if (gated.available) {
+          payload = gated.samples.buffer;
+        }
+      }
+
+      const result = await modelService.transcribe(payload);
+      const text = cleanTranscript(result.text, settings);
+      history.add(text);
+
+      return { ...result, text };
+    } finally {
+      idle?.markIdle();
+    }
+  }
+
+  return { transcribe };
+}
+
 module.exports = {
+  createTranscriptionPipeline,
   DEFAULT_ACCELERATOR,
   FN_ACCELERATOR,
   SETTINGS_FILE_PATH,

@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 interface DictationSettings {
   accelerator: string;
   pasteIntoFocusedApp: boolean;
+  shortcutMode: 'hold' | 'toggle';
 }
 
 interface ShortcutResult {
@@ -29,6 +30,7 @@ interface InsertTextDeps {
   isAppFocused: () => boolean;
   isAccessibilityTrusted: () => boolean;
   sendPasteKeystroke: () => Promise<void>;
+  pasteText?: (text: string) => Promise<{ restored: boolean }>;
 }
 
 interface GlobalShortcutLike {
@@ -101,6 +103,7 @@ function writeRawSettings(scratch: string, raw: string): void {
 const DEFAULTS: DictationSettings = {
   accelerator: 'CommandOrControl+Shift+Space',
   pasteIntoFocusedApp: true,
+  shortcutMode: 'hold',
 };
 
 describe('dictation settings', () => {
@@ -119,6 +122,7 @@ describe('dictation settings', () => {
     expect(dictation.defaultSettings('darwin')).toEqual({
       accelerator: 'Fn',
       pasteIntoFocusedApp: true,
+      shortcutMode: 'hold',
     });
     expect(dictation.defaultSettings('win32')).toEqual(DEFAULTS);
   });
@@ -128,6 +132,7 @@ describe('dictation settings', () => {
       expect(dictation.readDictationSettings(scratch, 'darwin')).toEqual({
         accelerator: 'Fn',
         pasteIntoFocusedApp: true,
+        shortcutMode: 'hold',
       });
     });
   });
@@ -137,6 +142,7 @@ describe('dictation settings', () => {
       dictation.writeDictationSettings(scratch, {
         accelerator: 'Alt+Shift+D',
         pasteIntoFocusedApp: true,
+        shortcutMode: 'hold',
       });
 
       expect(dictation.readDictationSettings(scratch, 'darwin').accelerator).toBe('Alt+Shift+D');
@@ -145,11 +151,16 @@ describe('dictation settings', () => {
 
   it('remembers Fn as a saved choice on any platform', () => {
     withScratch((scratch) => {
-      dictation.writeDictationSettings(scratch, { accelerator: 'Fn', pasteIntoFocusedApp: false });
+      dictation.writeDictationSettings(scratch, {
+        accelerator: 'Fn',
+        pasteIntoFocusedApp: false,
+        shortcutMode: 'hold',
+      });
 
       expect(dictation.readDictationSettings(scratch, 'linux')).toEqual({
         accelerator: 'Fn',
         pasteIntoFocusedApp: false,
+        shortcutMode: 'hold',
       });
     });
   });
@@ -167,7 +178,11 @@ describe('dictation settings', () => {
 
   it('remembers what the user chose', () => {
     withScratch((scratch) => {
-      const chosen = { accelerator: 'Alt+Shift+D', pasteIntoFocusedApp: false };
+      const chosen = {
+        accelerator: 'Alt+Shift+D',
+        pasteIntoFocusedApp: false,
+        shortcutMode: 'toggle' as const,
+      };
       const filePath = dictation.writeDictationSettings(scratch, chosen);
 
       expect(filePath).toBe(join(scratch, 'settings', 'dictation.json'));
@@ -202,6 +217,7 @@ describe('dictation settings', () => {
       expect(dictation.readDictationSettings(scratch, 'linux')).toEqual({
         accelerator: DEFAULTS.accelerator,
         pasteIntoFocusedApp: false,
+        shortcutMode: 'hold',
       });
     });
   });
@@ -216,6 +232,7 @@ describe('dictation settings', () => {
       expect(dictation.readDictationSettings(scratch, 'linux')).toEqual({
         accelerator: 'Alt+F5',
         pasteIntoFocusedApp: true,
+        shortcutMode: 'hold',
       });
     });
   });
@@ -717,5 +734,51 @@ describe('the dictation controller', () => {
 
     expect(registered.size).toBe(0);
     expect(fnMonitor.stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('inserting text through the clipboard-preserving paste', () => {
+  it('pastes through pasteText and leaves the clipboard to it', async () => {
+    const pasteText = vi.fn(() => Promise.resolve({ restored: true }));
+    const { deps, clipboard, sendPasteKeystroke } = createInsertDeps({ pasteText });
+
+    await expect(dictation.insertText('hello', deps)).resolves.toEqual({
+      copied: true,
+      pasted: true,
+      restored: true,
+    });
+    expect(pasteText).toHaveBeenCalledWith('hello');
+    expect(clipboard.writeText).not.toHaveBeenCalled();
+    expect(sendPasteKeystroke).not.toHaveBeenCalled();
+  });
+
+  it('keeps the text in the clipboard and reports a failed paste', async () => {
+    const pasteText = vi.fn(() => Promise.reject(new Error('timeout')));
+    const { deps, clipboard } = createInsertDeps({ pasteText });
+
+    await expect(dictation.insertText('hello', deps)).resolves.toEqual({
+      copied: true,
+      pasted: false,
+      reason: 'failed',
+    });
+    expect(clipboard.writeText).toHaveBeenCalledWith('hello');
+  });
+
+  it.each([
+    ['unsupported', { platform: 'win32' }],
+    ['disabled', { pasteEnabled: false }],
+    ['app-focused', { isAppFocused: () => true }],
+    ['accessibility', { isAccessibilityTrusted: () => false }],
+  ])('copies without pasting for %s', async (reason, override) => {
+    const pasteText = vi.fn(() => Promise.resolve({ restored: true }));
+    const { deps, clipboard } = createInsertDeps({ pasteText, ...override });
+
+    await expect(dictation.insertText('hello', deps)).resolves.toEqual({
+      copied: true,
+      pasted: false,
+      reason,
+    });
+    expect(pasteText).not.toHaveBeenCalled();
+    expect(clipboard.writeText).toHaveBeenCalledWith('hello');
   });
 });

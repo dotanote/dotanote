@@ -40,6 +40,93 @@ function createFnTapDetector(onTap) {
   return { feed };
 }
 
+/** A press shorter than this is a tap; a longer one is a hold. */
+const TAP_THRESHOLD_MS = 300;
+
+/**
+ * Decides what a Fn press means for dictation.
+ *
+ * `hold` mode records while Fn is down and stops on release, but a tap
+ * shorter than the threshold latches the recording so the next tap stops it.
+ * `toggle` mode only reacts to a released press. In both modes a press that
+ * is used with another key or modifier (Fn+F1) is never a dictation gesture:
+ * a recording that press started is cancelled.
+ *
+ * `sync` tells the machine what the recorder is really doing, so a start that
+ * failed or a recording stopped from the window cannot leave it out of step.
+ */
+function createFnShortcutMachine({
+  getMode = () => 'hold',
+  now = Date.now,
+  tapThresholdMs = TAP_THRESHOLD_MS,
+  onStart = () => undefined,
+  onStop = () => undefined,
+  onCancel = () => undefined,
+}) {
+  let recording = false;
+  let down = false;
+  let dirty = false;
+  let startedByPress = false;
+  let pressMode = 'hold';
+  let downAt = 0;
+
+  function feed(event) {
+    switch (event) {
+      case 'fn-down':
+        if (down) return;
+        down = true;
+        dirty = false;
+        downAt = now();
+        pressMode = getMode();
+        startedByPress = false;
+        if (pressMode === 'hold' && !recording) {
+          recording = true;
+          startedByPress = true;
+          onStart();
+        }
+        break;
+      case 'key':
+      case 'other-modifier':
+        if (!down || dirty) return;
+        dirty = true;
+        if (startedByPress) {
+          recording = false;
+          startedByPress = false;
+          onCancel();
+        }
+        break;
+      case 'fn-up':
+        if (!down) return;
+        down = false;
+        if (dirty) return;
+
+        if (pressMode === 'toggle') {
+          recording = !recording;
+          if (recording) onStart();
+          else onStop();
+          return;
+        }
+
+        if (startedByPress && now() - downAt < tapThresholdMs) {
+          // A tap: the recording stays on until the next tap.
+          return;
+        }
+        recording = false;
+        onStop();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function sync(isRecording) {
+    recording = isRecording;
+    if (!isRecording) startedByPress = false;
+  }
+
+  return { feed, sync, isRecording: () => recording };
+}
+
 /** One line of the helper's stdout as an event, or null when it is not one. */
 function parseHelperLine(line) {
   const text = line.trim();
@@ -72,7 +159,8 @@ function createFnKeyMonitor({
   spawn,
   binaryPath,
   exists = () => true,
-  onTap,
+  onTap = () => undefined,
+  onEvent = () => undefined,
   onExit = () => undefined,
   startTimeoutMs = DEFAULT_START_TIMEOUT_MS,
 }) {
@@ -143,7 +231,10 @@ function createFnKeyMonitor({
           return;
         }
 
-        if (running) detector.feed(event.type);
+        if (running) {
+          detector.feed(event.type);
+          onEvent(event.type);
+        }
       }
 
       child = spawned;
@@ -204,7 +295,9 @@ function createFnKeyMonitor({
 }
 
 module.exports = {
+  TAP_THRESHOLD_MS,
   createFnKeyMonitor,
+  createFnShortcutMachine,
   createFnTapDetector,
   describeFnFailure,
   parseHelperLine,

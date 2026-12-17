@@ -24,7 +24,8 @@ interface FnKeyModule {
     spawn: (...args: unknown[]) => FakeChild;
     binaryPath: string;
     exists?: (path: string) => boolean;
-    onTap: () => void;
+    onTap?: () => void;
+    onEvent?: (event: string) => void;
     onExit?: (reason: string) => void;
     startTimeoutMs?: number;
   }): {
@@ -245,6 +246,32 @@ describe('the Fn key monitor', () => {
     expect(onTap).toHaveBeenCalledTimes(2);
   });
 
+  it('forwards every helper event to onEvent once it is ready, and none before', async () => {
+    const onEvent = vi.fn();
+    const { child, monitor } = createMonitor({ onEvent });
+    const started = monitor.start();
+    emitLines(child, 'fn-down\nready trusted=true\n');
+    await started;
+
+    emitLines(child, 'fn-down\nkey\nother-modifier\nfn-up\nnoise\n');
+
+    expect(onEvent.mock.calls.map(([event]) => event)).toEqual([
+      'fn-down',
+      'key',
+      'other-modifier',
+      'fn-up',
+    ]);
+  });
+
+  it('works without an onTap callback', async () => {
+    const { child, monitor } = createMonitor({ onTap: undefined });
+    const started = monitor.start();
+    emitLines(child, 'ready trusted=true\n');
+    await started;
+
+    expect(() => emitLines(child, 'fn-down\nfn-up\n')).not.toThrow();
+  });
+
   it('ignores Fn used with another key', async () => {
     const { child, onTap, monitor } = createMonitor();
     const started = monitor.start();
@@ -416,5 +443,218 @@ describe('the Fn key monitor', () => {
     expect(await secondStart).toEqual({ ok: true });
     expect(spawn).toHaveBeenCalledTimes(2);
     expect(onTap).toHaveBeenCalledTimes(1);
+  });
+});
+
+type Mode = 'hold' | 'toggle';
+
+interface Machine {
+  feed(event: string): void;
+  sync(recording: boolean): void;
+  isRecording(): boolean;
+}
+
+const { createFnShortcutMachine, TAP_THRESHOLD_MS } = fnKey as unknown as {
+  TAP_THRESHOLD_MS: number;
+  createFnShortcutMachine(options: {
+    getMode?: () => Mode;
+    now?: () => number;
+    onStart?: () => void;
+    onStop?: () => void;
+    onCancel?: () => void;
+  }): Machine;
+};
+
+function setup(mode: Mode = 'hold') {
+  const clock = { time: 1000 };
+  const calls: string[] = [];
+  const machine = createFnShortcutMachine({
+    getMode: () => mode,
+    now: () => clock.time,
+    onStart: () => calls.push('start'),
+    onStop: () => calls.push('stop'),
+    onCancel: () => calls.push('cancel'),
+  });
+  const press = (heldMs: number, between: string[] = []) => {
+    machine.feed('fn-down');
+    for (const event of between) machine.feed(event);
+    clock.time += heldMs;
+    machine.feed('fn-up');
+  };
+  return { machine, calls, press, clock };
+}
+
+describe('the Fn shortcut machine in hold mode', () => {
+  it('uses 300 ms as the tap limit', () => {
+    expect(TAP_THRESHOLD_MS).toBe(300);
+  });
+
+  it('starts on press and stops on release of a long hold', () => {
+    const { machine, calls, clock } = setup();
+
+    machine.feed('fn-down');
+    expect(calls).toEqual(['start']);
+
+    clock.time += 1500;
+    machine.feed('fn-up');
+    expect(calls).toEqual(['start', 'stop']);
+    expect(machine.isRecording()).toBe(false);
+  });
+
+  it('treats a press of exactly the threshold as a hold', () => {
+    const { calls, press } = setup();
+    press(TAP_THRESHOLD_MS);
+    expect(calls).toEqual(['start', 'stop']);
+  });
+
+  it('keeps recording after a short tap and stops on the next tap', () => {
+    const { machine, calls, press } = setup();
+
+    press(120);
+    expect(calls).toEqual(['start']);
+    expect(machine.isRecording()).toBe(true);
+
+    press(90);
+    expect(calls).toEqual(['start', 'stop']);
+    expect(machine.isRecording()).toBe(false);
+  });
+
+  it('stops a latched recording on release even if the second press is long', () => {
+    const { calls, press } = setup();
+    press(100);
+    press(2000);
+    expect(calls).toEqual(['start', 'stop']);
+  });
+
+  it('cancels the recording when another key is used during the press', () => {
+    const { machine, calls, press } = setup();
+
+    press(500, ['key']);
+
+    expect(calls).toEqual(['start', 'cancel']);
+    expect(machine.isRecording()).toBe(false);
+  });
+
+  it('cancels when a modifier was already held (the helper reports it right after fn-down)', () => {
+    const { calls, press } = setup();
+    press(80, ['other-modifier']);
+    expect(calls).toEqual(['start', 'cancel']);
+  });
+
+  it('cancels once even if several keys arrive in one press', () => {
+    const { calls, press } = setup();
+    press(500, ['key', 'key', 'other-modifier']);
+    expect(calls).toEqual(['start', 'cancel']);
+  });
+
+  it('leaves a latched recording running when Fn is used as a modifier', () => {
+    const { machine, calls, press } = setup();
+    press(100);
+    press(100, ['key']);
+
+    expect(calls).toEqual(['start']);
+    expect(machine.isRecording()).toBe(true);
+  });
+
+  it('ignores keys, releases and repeated presses outside a press', () => {
+    const { machine, calls, clock } = setup();
+
+    machine.feed('key');
+    machine.feed('other-modifier');
+    machine.feed('fn-up');
+    machine.feed('fn-down');
+    machine.feed('fn-down');
+    clock.time += 1000;
+    machine.feed('fn-up');
+    machine.feed('fn-up');
+
+    expect(calls).toEqual(['start', 'stop']);
+  });
+
+  it('does not count a key pressed before the press against it', () => {
+    const { machine, calls, press } = setup();
+    machine.feed('key');
+    expect(calls).toEqual([]);
+    press(400);
+    expect(calls).toEqual(['start', 'stop']);
+  });
+
+  it('stops a recording that began elsewhere on the next tap', () => {
+    const { machine, calls, press } = setup();
+
+    machine.sync(true);
+    press(60);
+
+    expect(calls).toEqual(['stop']);
+  });
+
+  it('starts again after the recorder reports it is not recording', () => {
+    const { machine, calls, press } = setup();
+
+    press(100);
+    machine.sync(false);
+    press(100);
+
+    expect(calls).toEqual(['start', 'start']);
+  });
+
+  it('ignores unknown events', () => {
+    const { machine, calls } = setup();
+    machine.feed('ready');
+    machine.feed('');
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('the Fn shortcut machine in toggle mode', () => {
+  it('starts on a released press and stops on the next, whatever the duration', () => {
+    const { machine, calls, press } = setup('toggle');
+
+    press(2000);
+    expect(calls).toEqual(['start']);
+    expect(machine.isRecording()).toBe(true);
+
+    press(40);
+    expect(calls).toEqual(['start', 'stop']);
+  });
+
+  it('does nothing while Fn is held', () => {
+    const { machine, calls } = setup('toggle');
+    machine.feed('fn-down');
+    expect(calls).toEqual([]);
+  });
+
+  it('ignores a press used with another key', () => {
+    const { calls, press } = setup('toggle');
+    press(100, ['key']);
+    press(100, ['other-modifier']);
+    expect(calls).toEqual([]);
+  });
+
+  it('follows the mode that was set when the press began', () => {
+    let mode: Mode = 'hold';
+    const calls: string[] = [];
+    const clock = { time: 0 };
+    const machine = createFnShortcutMachine({
+      getMode: () => mode,
+      now: () => clock.time,
+      onStart: () => calls.push('start'),
+      onStop: () => calls.push('stop'),
+    });
+
+    machine.feed('fn-down');
+    mode = 'toggle';
+    clock.time += 1000;
+    machine.feed('fn-up');
+
+    expect(calls).toEqual(['start', 'stop']);
+  });
+
+  it('keeps working with no callbacks other than the ones given', () => {
+    const onStart = vi.fn();
+    const machine = createFnShortcutMachine({ getMode: () => 'toggle', onStart });
+    machine.feed('fn-down');
+    machine.feed('fn-up');
+    expect(onStart).toHaveBeenCalledTimes(1);
   });
 });
