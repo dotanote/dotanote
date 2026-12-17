@@ -10,6 +10,8 @@ interface AppPaths {
   preload: string;
   overlayPage: string;
   overlayPreload: string;
+  chooserPage: string;
+  chooserPreload: string;
   viteBin: string;
 }
 
@@ -44,6 +46,8 @@ describe('app paths', () => {
       expect(paths.preload).toBe('/repo/electron/preload.cjs');
       expect(paths.overlayPage).toBe('/repo/electron/overlay/overlay.html');
       expect(paths.overlayPreload).toBe('/repo/electron/overlay/overlay-preload.cjs');
+      expect(paths.chooserPage).toBe('/repo/electron/overlay/chooser.html');
+      expect(paths.chooserPreload).toBe('/repo/electron/overlay/chooser-preload.cjs');
       expect(paths.viteBin).toBe('/repo/node_modules/vite/bin/vite.js');
     });
   });
@@ -70,6 +74,10 @@ describe('app paths', () => {
       expect(paths.overlayPage).toBe(`${resourcesPath}/app.asar/electron/overlay/overlay.html`);
       expect(paths.overlayPreload).toBe(
         `${resourcesPath}/app.asar/electron/overlay/overlay-preload.cjs`
+      );
+      expect(paths.chooserPage).toBe(`${resourcesPath}/app.asar/electron/overlay/chooser.html`);
+      expect(paths.chooserPreload).toBe(
+        `${resourcesPath}/app.asar/electron/overlay/chooser-preload.cjs`
       );
     });
   });

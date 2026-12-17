@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { DEFAULT_PILL_POSITION, PILL_POSITIONS, isPillPosition } = require('./recording-pill.cjs');
 const { normalizeCustomWords } = require('./text-cleanup.cjs');
 
 const SETTINGS_FILE_PATH = ['settings', 'app.json'];
@@ -16,6 +17,7 @@ const DEFAULT_APP_SETTINGS = Object.freeze({
   customWords: [],
   unloadAfterIdle: true,
   showRecordingPill: true,
+  pillPosition: DEFAULT_PILL_POSITION,
 });
 
 const BOOLEAN_FIELDS = ['vad', 'removeFillers', 'unloadAfterIdle', 'showRecordingPill'];
@@ -46,6 +48,13 @@ function parseAppSettingsPatch(patch) {
       return { ok: false, error: `The language must be one of ${LANGUAGES.join(', ')}.` };
     }
     parsed.language = patch.language;
+  }
+
+  if (patch.pillPosition !== undefined) {
+    if (!isPillPosition(patch.pillPosition)) {
+      return { ok: false, error: `The pill position must be one of ${PILL_POSITIONS.join(', ')}.` };
+    }
+    parsed.pillPosition = patch.pillPosition;
   }
 
   for (const field of BOOLEAN_FIELDS) {
@@ -82,6 +91,7 @@ function readAppSettings(userDataPath) {
   }
 
   if (LANGUAGES.includes(stored.language)) result.language = stored.language;
+  if (isPillPosition(stored.pillPosition)) result.pillPosition = stored.pillPosition;
   for (const field of BOOLEAN_FIELDS) {
     if (typeof stored[field] === 'boolean') result[field] = stored[field];
   }
@@ -94,12 +104,13 @@ function readAppSettings(userDataPath) {
 
 function writeAppSettings(userDataPath, settings) {
   const filePath = resolveSettingsPath(userDataPath);
-  const { language, vad, removeFillers, customWords, unloadAfterIdle, showRecordingPill } = settings;
+  const { language, vad, removeFillers, customWords, unloadAfterIdle, showRecordingPill, pillPosition } =
+    settings;
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(
     filePath,
     `${JSON.stringify(
-      { language, vad, removeFillers, customWords, unloadAfterIdle, showRecordingPill },
+      { language, vad, removeFillers, customWords, unloadAfterIdle, showRecordingPill, pillPosition },
       null,
       2
     )}\n`

@@ -2,13 +2,22 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { cn } from '../lib/utils';
 import { getDesktopBridge } from '../services/engines/desktopBridge';
-import { AppSettingsPatch, AppSettingsState, DictationLanguage } from '../types';
+import { AppSettingsPatch, AppSettingsState, DictationLanguage, PillPosition } from '../types';
 
 const LANGUAGES: { code: DictationLanguage; label: string }[] = [
   { code: 'auto', label: 'Auto-detect' },
   { code: 'es', label: 'Spanish' },
   { code: 'en', label: 'English' },
   { code: 'ca', label: 'Catalan' },
+];
+
+const PILL_POSITIONS: { value: PillPosition; label: string }[] = [
+  { value: 'bottom-left', label: 'Bottom left' },
+  { value: 'bottom-center', label: 'Bottom center' },
+  { value: 'bottom-right', label: 'Bottom right' },
+  { value: 'top-left', label: 'Top left' },
+  { value: 'top-center', label: 'Top center' },
+  { value: 'top-right', label: 'Top right' },
 ];
 
 const CUSTOM_WORDS_HELP =
@@ -101,6 +110,8 @@ export function DesktopPreferences() {
 
   if (!settings) return null;
 
+  const canMovePill = typeof getDesktopBridge()?.openPillChooser === 'function';
+
   const wordsText = wordsDraft ?? settings.customWords.join('\n');
 
   const saveWords = () => {
@@ -190,6 +201,41 @@ export function DesktopPreferences() {
         disabled={false}
         onChange={(value) => void update({ showRecordingPill: value })}
       />
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between p-3 bg-white/5 rounded-lg">
+          <label htmlFor="pill-position" className="text-sm text-white">
+            Pill position
+          </label>
+          <div className="flex items-center gap-2">
+            <select
+              id="pill-position"
+              value={settings.pillPosition}
+              onChange={(event) => void update({ pillPosition: event.target.value as PillPosition })}
+              className="bg-white/10 text-white text-xs rounded-md px-3 py-1.5"
+            >
+              {PILL_POSITIONS.map((position) => (
+                <option key={position.value} value={position.value} className="bg-black">
+                  {position.label}
+                </option>
+              ))}
+            </select>
+            {canMovePill && (
+              <button
+                type="button"
+                onClick={() => getDesktopBridge()?.openPillChooser?.()}
+                className="bg-white/10 text-white text-xs rounded-md px-3 py-1.5 hover:bg-white/20"
+              >
+                Move…
+              </button>
+            )}
+          </div>
+        </div>
+        <p className="text-xs text-white/50 px-1">
+          Move shows samples on screen to click. You can also hold the pill for half a second while
+          it is showing.
+        </p>
+      </div>
 
       {message && (
         <p

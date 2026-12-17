@@ -1,12 +1,34 @@
 'use strict';
 
-/** Main -> overlay only; the overlay page never sends anything back. */
+/** Main -> overlay: what to draw. */
 const PILL_CHANNEL = 'dotanote:pill-state';
+
+/** Overlay -> main: the pointer entered or left the pill, so it can take or release the mouse. */
+const PILL_POINTER_CHANNEL = 'dotanote:pill-pointer';
+
+/** Overlay -> main: the pill was held down long enough to move it. */
+const PILL_LONG_PRESS_CHANNEL = 'dotanote:pill-long-press';
+
+const PILL_POSITIONS = Object.freeze([
+  'bottom-left',
+  'bottom-center',
+  'bottom-right',
+  'top-left',
+  'top-center',
+  'top-right',
+]);
+
+const DEFAULT_PILL_POSITION = 'bottom-center';
 
 const PILL_SIZE = Object.freeze({ width: 240, height: 44 });
 
 /** Distance between the pill and the bottom of the work area, which already excludes the Dock. */
 const PILL_BOTTOM_MARGIN = 64;
+
+/** The work area already starts below the menu bar, so this only keeps the pill off the edge. */
+const PILL_TOP_MARGIN = 16;
+
+const PILL_SIDE_MARGIN = 24;
 
 /** Long enough for the page's fade-out to finish before the window is hidden. */
 const PILL_FADE_MS = 180;
@@ -40,14 +62,36 @@ function buildPillView({ state, elapsedMs = 0 }) {
   return { ...HIDDEN_VIEW };
 }
 
-function computePillBounds(workArea) {
+function isPillPosition(value) {
+  return PILL_POSITIONS.includes(value);
+}
+
+/** The pointer message of the overlay page; anything but `{ inside: boolean }` is dropped. */
+function parsePillPointer(payload) {
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { ok: false };
+  }
+  const keys = Object.keys(payload);
+  if (keys.length !== 1 || keys[0] !== 'inside' || typeof payload.inside !== 'boolean') {
+    return { ok: false };
+  }
+  return { ok: true, inside: payload.inside };
+}
+
+function computePillBounds(workArea, position = DEFAULT_PILL_POSITION) {
   const { width, height } = PILL_SIZE;
-  return {
-    x: workArea.x + Math.round((workArea.width - width) / 2),
-    y: workArea.y + workArea.height - height - PILL_BOTTOM_MARGIN,
-    width,
-    height,
-  };
+  const [vertical, horizontal] = (isPillPosition(position) ? position : DEFAULT_PILL_POSITION).split('-');
+
+  let x = workArea.x + Math.round((workArea.width - width) / 2);
+  if (horizontal === 'left') x = workArea.x + PILL_SIDE_MARGIN;
+  if (horizontal === 'right') x = workArea.x + workArea.width - width - PILL_SIDE_MARGIN;
+
+  const y =
+    vertical === 'top'
+      ? workArea.y + PILL_TOP_MARGIN
+      : workArea.y + workArea.height - height - PILL_BOTTOM_MARGIN;
+
+  return { x, y, width, height };
 }
 
 /**
@@ -68,6 +112,8 @@ function buildPillWindowOptions({ platform, preload }) {
     maximizable: false,
     fullscreenable: false,
     focusable: false,
+    // A window that can never be key would otherwise swallow the first click.
+    acceptFirstMouse: true,
     skipTaskbar: true,
     alwaysOnTop: true,
     webPreferences: {
@@ -91,6 +137,14 @@ function buildPillWindowOptions({ platform, preload }) {
 }
 
 /**
+ * Click-through, but still forwarding mouse moves so the page learns when the
+ * pointer reaches the pill and can ask to take the mouse.
+ */
+function setClickThrough(window) {
+  window.setIgnoreMouseEvents(true, { forward: true });
+}
+
+/**
  * The overlay window with the behaviour that cannot live in the options.
  *
  * Views sent before the page has loaded would be lost, so only the latest one
@@ -105,7 +159,7 @@ function createPillWindow({ BrowserWindow, platform, preload, page }) {
     visibleOnFullScreen: true,
     skipTransformProcessType: true,
   });
-  window.setIgnoreMouseEvents(true);
+  setClickThrough(window);
 
   let loaded = false;
   let latest = null;
@@ -123,6 +177,11 @@ function createPillWindow({ BrowserWindow, platform, preload, page }) {
     setBounds: (bounds) => window.setBounds(bounds),
     showInactive: () => window.showInactive(),
     hide: () => window.hide(),
+    setPointerInside(inside) {
+      if (inside) window.setIgnoreMouseEvents(false);
+      else setClickThrough(window);
+    },
+    owns: (sender) => sender !== null && sender === window.webContents,
     destroy: () => window.destroy(),
     isDestroyed: () => window.isDestroyed(),
   };
@@ -134,7 +193,13 @@ function createPillWindow({ BrowserWindow, platform, preload, page }) {
  * The window is created on the first recording, reused afterwards, and never
  * made at all while the setting is off.
  */
-function createRecordingPill({ createWindow, getWorkArea, isEnabled }) {
+function createRecordingPill({
+  createWindow,
+  getWorkArea,
+  isEnabled,
+  getPosition = () => DEFAULT_PILL_POSITION,
+  onLongPress = () => undefined,
+}) {
   let window = null;
   let disposed = false;
   let shown = false;
@@ -165,7 +230,7 @@ function createRecordingPill({ createWindow, getWorkArea, isEnabled }) {
     if (liveWindow() === null) window = createWindow();
 
     if (!shown) {
-      window.setBounds(computePillBounds(getWorkArea()));
+      window.setBounds(computePillBounds(getWorkArea(), getPosition()));
     }
     window.send(view);
     if (!shown) {
@@ -177,8 +242,18 @@ function createRecordingPill({ createWindow, getWorkArea, isEnabled }) {
   function hideNow() {
     cancelHide();
     stopClock();
-    if (liveWindow() !== null && shown) window.hide();
+    if (liveWindow() !== null && shown) {
+      // A hidden window that kept the mouse would block the app below it.
+      window.setPointerInside(false);
+      window.hide();
+    }
     shown = false;
+  }
+
+  /** The pill the user can see, for messages that only make sense then. */
+  function visibleWindowFor(sender) {
+    if (liveWindow() === null || !shown || !window.owns(sender)) return null;
+    return window;
   }
 
   function fadeOut() {
@@ -218,6 +293,24 @@ function createRecordingPill({ createWindow, getWorkArea, isEnabled }) {
       }
     },
 
+    /** Moves a visible pill after the position changed; a hidden one is placed when it shows. */
+    reposition() {
+      if (disposed || liveWindow() === null || !shown) return;
+      window.setBounds(computePillBounds(getWorkArea(), getPosition()));
+    },
+
+    handlePointer(sender, payload) {
+      const target = visibleWindowFor(sender);
+      const parsed = parsePillPointer(payload);
+      if (target === null || !parsed.ok) return;
+      target.setPointerInside(parsed.inside);
+    },
+
+    handleLongPress(sender, ...extra) {
+      if (extra.length > 0 || visibleWindowFor(sender) === null) return;
+      onLongPress();
+    },
+
     hasWindow: () => liveWindow() !== null,
 
     destroy() {
@@ -232,14 +325,22 @@ function createRecordingPill({ createWindow, getWorkArea, isEnabled }) {
 }
 
 module.exports = {
+  DEFAULT_PILL_POSITION,
   PILL_BOTTOM_MARGIN,
   PILL_CHANNEL,
   PILL_FADE_MS,
+  PILL_LONG_PRESS_CHANNEL,
+  PILL_POINTER_CHANNEL,
+  PILL_POSITIONS,
+  PILL_SIDE_MARGIN,
   PILL_SIZE,
+  PILL_TOP_MARGIN,
   buildPillView,
   buildPillWindowOptions,
   computePillBounds,
   createPillWindow,
   createRecordingPill,
   formatElapsed,
+  isPillPosition,
+  parsePillPointer,
 };

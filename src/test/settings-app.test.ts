@@ -13,6 +13,7 @@ interface AppSettings {
   customWords: string[];
   unloadAfterIdle: boolean;
   showRecordingPill: boolean;
+  pillPosition: string;
 }
 
 interface Store {
@@ -70,6 +71,7 @@ describe('the app settings defaults', () => {
       customWords: [],
       unloadAfterIdle: true,
       showRecordingPill: true,
+      pillPosition: 'bottom-center',
     });
   });
 
@@ -94,6 +96,7 @@ describe('the app settings file', () => {
       customWords: ['Parakeet', 'dota note -> dotanote'],
       unloadAfterIdle: false,
       showRecordingPill: false,
+      pillPosition: 'top-right',
     };
 
     const file = settings.writeAppSettings(directory, chosen);
@@ -111,7 +114,15 @@ describe('the app settings file', () => {
 
     const stored = JSON.parse(readFileSync(settings.resolveSettingsPath(directory), 'utf8')) as object;
     expect(Object.keys(stored).sort()).toEqual(
-      ['customWords', 'language', 'removeFillers', 'showRecordingPill', 'unloadAfterIdle', 'vad'].sort()
+      [
+        'customWords',
+        'language',
+        'pillPosition',
+        'removeFillers',
+        'showRecordingPill',
+        'unloadAfterIdle',
+        'vad',
+      ].sort()
     );
   });
 
@@ -140,6 +151,7 @@ describe('the app settings file', () => {
         customWords: ['Kubernetes', 5, ''],
         unloadAfterIdle: false,
         showRecordingPill: 'no',
+        pillPosition: 'middle',
       })
     );
 
@@ -150,6 +162,29 @@ describe('the app settings file', () => {
       customWords: ['Kubernetes'],
       unloadAfterIdle: false,
       showRecordingPill: true,
+      pillPosition: 'bottom-center',
+    });
+  });
+
+  it.each(['bottom-left', 'bottom-center', 'bottom-right', 'top-left', 'top-center', 'top-right'])(
+    'remembers the %s pill position',
+    (pillPosition) => {
+      const directory = tempDirectory();
+      settings.writeAppSettings(directory, { ...settings.DEFAULT_APP_SETTINGS, pillPosition });
+
+      expect(settings.readAppSettings(directory).pillPosition).toBe(pillPosition);
+    }
+  );
+
+  it('keeps the default position for a stored value of the wrong type', () => {
+    const directory = tempDirectory();
+    const file = settings.resolveSettingsPath(directory);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ vad: false, pillPosition: 3 }));
+
+    expect(settings.readAppSettings(directory)).toMatchObject({
+      vad: false,
+      pillPosition: 'bottom-center',
     });
   });
 });
@@ -167,6 +202,9 @@ describe('an app settings patch', () => {
     [{ removeFillers: 1 }, /removeFillers/],
     [{ unloadAfterIdle: null }, /unloadAfterIdle/],
     [{ showRecordingPill: 'yes' }, /showRecordingPill setting must be true or false/],
+    [{ pillPosition: 'middle' }, /pill position must be one of bottom-left, bottom-center, bottom-right, top-left, top-center, top-right/],
+    [{ pillPosition: 3 }, /pill position must be one of/],
+    [{ pillPosition: null }, /pill position must be one of/],
     [{ customWords: 'Kubernetes' }, /custom words must be a list/],
     [{ customWords: ['ok', 3] }, /custom words must be a list/],
     [null, /not valid/],
@@ -176,6 +214,15 @@ describe('an app settings patch', () => {
     const result = settings.parseAppSettingsPatch(patch);
     expect(result.ok).toBe(false);
     expect((result as { error: string }).error).toMatch(message);
+  });
+});
+
+describe('the pill position patch', () => {
+  it('accepts each position and keeps it among the known fields', () => {
+    expect(settings.parseAppSettingsPatch({ pillPosition: 'top-left', other: 1 })).toEqual({
+      ok: true,
+      patch: { pillPosition: 'top-left' },
+    });
   });
 });
 
@@ -206,6 +253,20 @@ describe('the app settings store', () => {
     expect(result.error).toMatch(/language/);
     expect(store.get()).toEqual(settings.DEFAULT_APP_SETTINGS);
     expect(existsSync(settings.resolveSettingsPath(directory))).toBe(false);
+  });
+
+  it('persists a new pill position and ignores a bad one', () => {
+    const directory = tempDirectory();
+    const store = settings.createAppSettingsStore({ userDataPath: directory });
+
+    expect(store.update({ pillPosition: 'top-right' }).ok).toBe(true);
+    const rejected = store.update({ pillPosition: 'upside-down' });
+
+    expect(rejected.ok).toBe(false);
+    expect(store.get().pillPosition).toBe('top-right');
+    expect(settings.createAppSettingsStore({ userDataPath: directory }).get().pillPosition).toBe(
+      'top-right'
+    );
   });
 
   it('returns copies, so callers cannot change the stored list', () => {

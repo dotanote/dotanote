@@ -40,7 +40,19 @@ const {
   describeFnFailure,
 } = require('./fn-key.cjs');
 const { createAppSettingsStore } = require('./app-settings.cjs');
-const { createPillWindow, createRecordingPill } = require('./recording-pill.cjs');
+const {
+  DEFAULT_PILL_POSITION,
+  PILL_LONG_PRESS_CHANNEL,
+  PILL_POINTER_CHANNEL,
+  createPillWindow,
+  createRecordingPill,
+} = require('./recording-pill.cjs');
+const {
+  CHOOSER_CANCEL_CHANNEL,
+  CHOOSER_CHOOSE_CHANNEL,
+  createChooserWindow,
+  createPillChooser,
+} = require('./pill-chooser.cjs');
 const {
   createElectronPasteboard,
   SNAPSHOT_PREFIX,
@@ -105,6 +117,7 @@ const CHANNELS = {
   clearHistory: 'dotanote:clear-history',
   historyCount: 'dotanote:history-count',
   exportTranscript: 'dotanote:export-transcript',
+  openPillChooser: 'dotanote:open-pill-chooser',
 };
 
 const DICTATION_STATES = ['idle', 'recording', 'transcribing'];
@@ -132,9 +145,24 @@ let vadDownloading = false;
 let vadError = null;
 let languageFallbackNote = null;
 
+/** The overlay windows follow the display the pointer is on. */
+function getPointerWorkArea() {
+  // The screen module cannot be touched before the app is ready.
+  const { screen } = electron;
+  return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+}
+
+function getPillPosition() {
+  return appSettings?.pillPosition ?? DEFAULT_PILL_POSITION;
+}
+
 /**
  * The floating pill. The window only exists after the first recording, and
  * never while the setting is off.
+ *
+ * Holding the pill opens the chooser. That is allowed while recording because
+ * the pill only exists while recording or transcribing, and both windows are
+ * non-activating panels that cannot become the key window.
  */
 const recordingPill = createRecordingPill({
   createWindow: () =>
@@ -144,13 +172,56 @@ const recordingPill = createRecordingPill({
       preload: appPaths.overlayPreload,
       page: appPaths.overlayPage,
     }),
-  getWorkArea: () => {
-    // The screen module cannot be touched before the app is ready.
-    const { screen } = electron;
-    return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-  },
+  getWorkArea: getPointerWorkArea,
+  getPosition: getPillPosition,
   isEnabled: () => appSettings?.showRecordingPill === true,
+  onLongPress: () => openPillChooser(),
 });
+
+/** Escape closes the chooser only while it is open and nothing is recording. */
+function registerChooserEscape(onEscape) {
+  let registered = false;
+  try {
+    registered = globalShortcut.register('Escape', onEscape) === true;
+  } catch {
+    registered = false;
+  }
+
+  return () => {
+    if (!registered) return;
+    registered = false;
+    try {
+      globalShortcut.unregister('Escape');
+    } catch {
+      // Nothing is left to release.
+    }
+  };
+}
+
+/** Samples of the pill at every position; one is chosen and saved. */
+const pillChooser = createPillChooser({
+  createWindow: () =>
+    createChooserWindow({
+      BrowserWindow,
+      platform: process.platform,
+      preload: appPaths.chooserPreload,
+      page: appPaths.chooserPage,
+    }),
+  getWorkArea: getPointerWorkArea,
+  getPosition: getPillPosition,
+  getDictationState: () => dictationState,
+  onChoose: (pillPosition) => void applyAppSettings({ pillPosition }),
+  registerEscape: registerChooserEscape,
+});
+
+/** A broken chooser must never get in the way of dictation. */
+function openPillChooser() {
+  try {
+    pillChooser.open();
+  } catch (error) {
+    console.error('PILL_CHOOSER_FAILED', error);
+  }
+}
 
 /** A broken overlay must never get in the way of dictation. */
 function syncRecordingPill() {
@@ -497,6 +568,7 @@ async function startDictation() {
 function registerIpcHandlers() {
   registerDictationHandlers();
   registerAppSettingsHandlers();
+  registerOverlayHandlers();
 
   ipcMain.handle(CHANNELS.transcribe, async (_event, buffer) => {
     try {
@@ -723,6 +795,9 @@ async function applyAppSettings(patch, { fellBack = false } = {}) {
   if (appSettings.showRecordingPill !== previous.showRecordingPill) {
     syncRecordingPill();
   }
+  if (appSettings.pillPosition !== previous.pillPosition) {
+    recordingPill.reposition();
+  }
   if (appSettings.vad && !previous.vad) {
     void ensureVadModel();
   }
@@ -763,6 +838,30 @@ async function selectModel(modelId) {
   }
 }
 
+/**
+ * Messages from the two overlay pages. They only act when they come from the
+ * page the main process created, and a payload that is not exactly what the
+ * page is supposed to send is ignored.
+ */
+function registerOverlayHandlers() {
+  ipcMain.on(PILL_POINTER_CHANNEL, (event, payload) => {
+    recordingPill.handlePointer(event.sender, payload);
+  });
+  ipcMain.on(PILL_LONG_PRESS_CHANNEL, (event, ...extra) => {
+    recordingPill.handleLongPress(event.sender, ...extra);
+  });
+  ipcMain.on(CHOOSER_CHOOSE_CHANNEL, (event, payload) => {
+    pillChooser.handleChoose(event.sender, payload);
+  });
+  ipcMain.on(CHOOSER_CANCEL_CHANNEL, (event, ...extra) => {
+    pillChooser.handleCancel(event.sender, ...extra);
+  });
+
+  ipcMain.on(CHANNELS.openPillChooser, (event) => {
+    if (isTrustedUrl(event.senderFrame?.url ?? '')) openPillChooser();
+  });
+}
+
 function registerAppSettingsHandlers() {
   ipcMain.handle(CHANNELS.appSettings, () => getAppSettingsState());
   ipcMain.handle(CHANNELS.updateAppSettings, (_event, patch) => applyAppSettings(patch));
@@ -782,6 +881,8 @@ function registerAppSettingsHandlers() {
 
     dictationState = state;
     fnShortcutMachine.sync(state === 'recording');
+    // Closes first, so the chooser lets go of Escape before a recording takes it.
+    pillChooser.syncDictation(state);
     escapeCancel.sync(state);
     syncRecordingPill();
     if (state === 'idle') {
@@ -840,6 +941,7 @@ function createMenuBarItem() {
       onToggle: (key, value) => void applyAppSettings({ [key]: value }),
       onCopyRecent: (text) => clipboard.writeText(text),
       onClearHistory: () => void historyControl.confirmAndClear(),
+      onMovePill: openPillChooser,
       onQuit: () => app.quit(),
     },
   });
@@ -1111,6 +1213,7 @@ app.on('will-quit', () => {
   dictationController.dispose();
   escapeCancel.dispose();
   idleUnloader?.dispose();
+  pillChooser.destroy();
   recordingPill.destroy();
   tray?.destroy();
 });

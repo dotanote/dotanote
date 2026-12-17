@@ -124,6 +124,15 @@ export type DictationLanguage = 'auto' | 'es' | 'en' | 'ca';
 
 export type DictationState = 'idle' | 'recording' | 'transcribing';
 
+/** Where on the screen the recording pill floats. */
+export type PillPosition =
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right'
+  | 'top-left'
+  | 'top-center'
+  | 'top-right';
+
 /** The dictation preferences the main process applies to every transcript. */
 export interface AppSettingsState {
   language: DictationLanguage;
@@ -137,6 +146,7 @@ export interface AppSettingsState {
   unloadAfterIdle: boolean;
   /** A floating pill shows recording and transcribing while another app is in front. */
   showRecordingPill: boolean;
+  pillPosition: PillPosition;
   /** The voice detection model is installed. */
   vadAvailable: boolean;
   /** Why voice detection is not working, shown under its toggle. */
@@ -148,7 +158,13 @@ export interface AppSettingsState {
 export type AppSettingsPatch = Partial<
   Pick<
     AppSettingsState,
-    'language' | 'vad' | 'removeFillers' | 'customWords' | 'unloadAfterIdle' | 'showRecordingPill'
+    | 'language'
+    | 'vad'
+    | 'removeFillers'
+    | 'customWords'
+    | 'unloadAfterIdle'
+    | 'showRecordingPill'
+    | 'pillPosition'
   >
 >;
 
@@ -225,6 +241,8 @@ export interface DesktopBridge {
   ): Promise<{ settings: AppSettingsState; error?: string; warning?: string }>;
   /** Subscribes to settings changed from the menu bar. */
   onAppSettingsChanged?(listener: (settings: AppSettingsState) => void): () => void;
+  /** Shows sample pills on screen so the user can pick where the recording pill appears. */
+  openPillChooser?(): void;
   /** Empties the menu bar list after the window confirmed; the window clears its own entries. */
   clearHistory?(): Promise<void>;
   /** Tells the menu bar how many transcriptions the window holds. */

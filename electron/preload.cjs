@@ -32,6 +32,7 @@ const CHANNELS = {
   clearHistory: 'dotanote:clear-history',
   historyCount: 'dotanote:history-count',
   exportTranscript: 'dotanote:export-transcript',
+  openPillChooser: 'dotanote:open-pill-chooser',
 };
 
 function subscribe(channel, listener) {
@@ -153,6 +154,11 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
     const handler = (_event, settings) => listener(settings);
     ipcRenderer.on(CHANNELS.appSettingsChanged, handler);
     return () => ipcRenderer.removeListener(CHANNELS.appSettingsChanged, handler);
+  },
+
+  /** Shows sample pills on screen to pick where the recording pill appears. */
+  openPillChooser() {
+    ipcRenderer.send(CHANNELS.openPillChooser);
   },
 
   /** Empties the menu bar list; the window has already confirmed and clears its own copy. */

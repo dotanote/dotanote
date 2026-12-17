@@ -163,6 +163,7 @@ function buildTrayMenu(state, actions) {
       checked: state.settings.showRecordingPill,
       click: (item) => actions.onToggle('showRecordingPill', item.checked),
     },
+    { label: 'Move recording pill\u2026', click: actions.onMovePill },
     { type: 'separator' },
     { label: 'Recent transcriptions', submenu: recent },
     {

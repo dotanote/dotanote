@@ -22,6 +22,7 @@ interface TrayState {
   settings: { language: string; vad: boolean; removeFillers: boolean;
     unloadAfterIdle: boolean;
     showRecordingPill: boolean;
+    pillPosition?: string;
   };
   languages: string[];
   recent: { text: string }[];
@@ -35,6 +36,7 @@ interface Actions {
   onToggle: (key: string, value: boolean) => void;
   onCopyRecent: (text: string) => void;
   onClearHistory: () => void;
+  onMovePill: () => void;
   onQuit: () => void;
 }
 
@@ -110,6 +112,7 @@ function actions(): Actions {
     onToggle: vi.fn(),
     onCopyRecent: vi.fn(),
     onClearHistory: vi.fn(),
+    onMovePill: vi.fn(),
     onQuit: vi.fn(),
   };
 }
@@ -254,7 +257,7 @@ describe('the tray menu', () => {
 
   it('lists the models as radio items, marks the active one and disables the unselectable', () => {
     const handlers = actions();
-    const submenu = find(tray.buildTrayMenu(baseState(), handlers), 'Model').submenu as MenuItem[];
+    const submenu = find(tray.buildTrayMenu(baseState(), handlers), 'Model').submenu;
 
     expect(submenu.map((item) => [item.label, item.checked, item.enabled, item.type])).toEqual([
       ['Parakeet', true, true, 'radio'],
@@ -276,7 +279,7 @@ describe('the tray menu', () => {
   it('offers auto, Spanish, English and Catalan with the current one checked', () => {
     const handlers = actions();
     const state = baseState({ settings: { ...baseState().settings, language: 'es' } });
-    const submenu = find(tray.buildTrayMenu(state, handlers), 'Language').submenu as MenuItem[];
+    const submenu = find(tray.buildTrayMenu(state, handlers), 'Language').submenu;
 
     expect(submenu.map((item) => [item.label, item.checked])).toEqual([
       ['Auto-detect', false],
@@ -316,6 +319,30 @@ describe('the tray menu', () => {
     expect(handlers.onToggle).toHaveBeenNthCalledWith(4, 'showRecordingPill', false);
   });
 
+  it('offers to move the recording pill, right after the toggle, and opens the chooser', () => {
+    const handlers = actions();
+    const menu = tray.buildTrayMenu(baseState(), handlers);
+    const labels = menu.map((item) => item.label);
+
+    const move = find(menu, 'Move recording pill\u2026');
+    expect(labels.indexOf(move.label)).toBe(labels.indexOf('Show recording pill') + 1);
+    expect(move.type).toBeUndefined();
+    expect(move.enabled).not.toBe(false);
+
+    move.click?.({ checked: false });
+    expect(handlers.onMovePill).toHaveBeenCalledTimes(1);
+    expect(handlers.onToggle).not.toHaveBeenCalled();
+  });
+
+  it('keeps the move item available while the pill is turned off, so it can be set up first', () => {
+    const menu = tray.buildTrayMenu(
+      baseState({ settings: { ...baseState().settings, showRecordingPill: false } }),
+      actions()
+    );
+
+    expect(find(menu, 'Move recording pill\u2026').enabled).not.toBe(false);
+  });
+
   it('shows the voice detection note only while voice detection is on', () => {
     const note = 'Voice detection model missing';
     const on = tray.buildTrayMenu(baseState({ vadNote: note }), actions());
@@ -330,7 +357,7 @@ describe('the tray menu', () => {
 
   it('says there is nothing to copy when no transcription exists', () => {
     const submenu = find(tray.buildTrayMenu(baseState(), actions()), 'Recent transcriptions')
-      .submenu as MenuItem[];
+      .submenu;
 
     expect(submenu).toEqual([{ label: 'No transcriptions yet', enabled: false }]);
   });
@@ -341,7 +368,7 @@ describe('the tray menu', () => {
     const state = baseState({ recent: [{ text: 'hola mundo' }, { text: long }] });
 
     const submenu = find(tray.buildTrayMenu(state, handlers), 'Recent transcriptions')
-      .submenu as MenuItem[];
+      .submenu;
 
     expect(submenu[0].label).toBe('hola mundo');
     expect(submenu[1].label).toHaveLength(tray.RECENT_LABEL_LENGTH);
@@ -410,7 +437,7 @@ describe('the tray item', () => {
     let current = state;
 
     const item = tray.createTray({
-      Tray: FakeTrayImpl as unknown as new (image: unknown) => FakeTray,
+      Tray: FakeTrayImpl,
       Menu: { buildFromTemplate },
       nativeImage: { createFromPath },
       assetsDir: '/assets',

@@ -12,6 +12,7 @@ const DEFAULTS: AppSettingsState = {
   customWords: ['Kubernetes'],
   unloadAfterIdle: true,
   showRecordingPill: true,
+  pillPosition: 'bottom-center',
   vadAvailable: true,
   vadNote: null,
   languageNote: null,
@@ -21,6 +22,7 @@ function installBridge(
   overrides: {
     update?: (patch: AppSettingsPatch) => Promise<unknown>;
     initial?: AppSettingsState;
+    withChooser?: boolean;
   } = {}
 ) {
   let changed: (settings: AppSettingsState) => void = () => undefined;
@@ -30,8 +32,10 @@ function installBridge(
       ((patch: AppSettingsPatch) => Promise.resolve({ settings: { ...DEFAULTS, ...patch } }))
   );
 
+  const openPillChooser = vi.fn();
   (window as unknown as { dotanoteDesktop?: unknown }).dotanoteDesktop = {
     isDesktop: true,
+    ...(overrides.withChooser === false ? {} : { openPillChooser }),
     getAppSettings,
     updateAppSettings,
     onAppSettingsChanged: (listener: (settings: AppSettingsState) => void) => {
@@ -40,7 +44,7 @@ function installBridge(
     },
   };
 
-  return { updateAppSettings, emitChange: (settings: AppSettingsState) => act(() => changed(settings)) };
+  return { updateAppSettings, openPillChooser, emitChange: (settings: AppSettingsState) => act(() => changed(settings)) };
 }
 
 beforeEach(() => {
@@ -131,6 +135,79 @@ describe('the dictation preferences', () => {
     fireEvent.click(await screen.findByRole('switch', { name }));
 
     await waitFor(() => expect(stubs.updateAppSettings).toHaveBeenCalledWith(patch));
+  });
+
+  describe('the pill position', () => {
+    const POSITIONS = [
+      ['bottom-left', 'Bottom left'],
+      ['bottom-center', 'Bottom center'],
+      ['bottom-right', 'Bottom right'],
+      ['top-left', 'Top left'],
+      ['top-center', 'Top center'],
+      ['top-right', 'Top right'],
+    ];
+
+    it('lists the six positions and shows the saved one', async () => {
+      installBridge({ initial: { ...DEFAULTS, pillPosition: 'top-right' } });
+      render(<DesktopPreferences />);
+
+      const select = await screen.findByLabelText<HTMLSelectElement>('Pill position');
+
+      expect(select).toHaveValue('top-right');
+      expect(Array.from(select.options).map((option) => [option.value, option.textContent])).toEqual(
+        POSITIONS
+      );
+    });
+
+    it('saves the choice and shows what the main process returns', async () => {
+      const stubs = installBridge();
+      render(<DesktopPreferences />);
+
+      fireEvent.change(await screen.findByLabelText('Pill position'), {
+        target: { value: 'top-left' },
+      });
+
+      await waitFor(() =>
+        expect(stubs.updateAppSettings).toHaveBeenCalledWith({ pillPosition: 'top-left' })
+      );
+      await waitFor(() => expect(screen.getByLabelText('Pill position')).toHaveValue('top-left'));
+    });
+
+    it('follows a position chosen on screen or from the menu bar', async () => {
+      const stubs = installBridge();
+      render(<DesktopPreferences />);
+      await screen.findByLabelText('Pill position');
+
+      stubs.emitChange({ ...DEFAULTS, pillPosition: 'bottom-right' });
+
+      await waitFor(() => expect(screen.getByLabelText('Pill position')).toHaveValue('bottom-right'));
+    });
+
+    it('opens the on-screen chooser from the Move button without changing anything', async () => {
+      const stubs = installBridge();
+      render(<DesktopPreferences />);
+
+      fireEvent.click(await screen.findByRole('button', { name: /^Move/ }));
+
+      expect(stubs.openPillChooser).toHaveBeenCalledTimes(1);
+      expect(stubs.updateAppSettings).not.toHaveBeenCalled();
+    });
+
+    it('hides the Move button when the bridge cannot open the chooser', async () => {
+      installBridge({ withChooser: false });
+      render(<DesktopPreferences />);
+
+      await screen.findByLabelText('Pill position');
+
+      expect(screen.queryByRole('button', { name: /^Move/ })).not.toBeInTheDocument();
+    });
+
+    it('explains the long press', async () => {
+      installBridge();
+      render(<DesktopPreferences />);
+
+      expect(await screen.findByText(/hold the pill/i)).toBeInTheDocument();
+    });
   });
 
   it('saves the custom words once, when the field loses focus', async () => {

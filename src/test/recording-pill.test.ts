@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 const require = createRequire(import.meta.url);
@@ -20,11 +21,21 @@ interface Bounds {
   height: number;
 }
 
+type PillPosition =
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right'
+  | 'top-left'
+  | 'top-center'
+  | 'top-right';
+
 interface PillWindow {
   send(view: PillView): void;
   setBounds(bounds: Bounds): void;
   showInactive(): void;
   hide(): void;
+  setPointerInside(inside: boolean): void;
+  owns(sender: unknown): boolean;
   destroy(): void;
   isDestroyed(): boolean;
 }
@@ -33,10 +44,19 @@ interface PillModule {
   PILL_CHANNEL: string;
   PILL_SIZE: { width: number; height: number };
   PILL_BOTTOM_MARGIN: number;
+  PILL_TOP_MARGIN: number;
+  PILL_SIDE_MARGIN: number;
   PILL_FADE_MS: number;
+  PILL_POINTER_CHANNEL: string;
+  PILL_LONG_PRESS_CHANNEL: string;
+  PILL_POSITIONS: PillPosition[];
+  DEFAULT_PILL_POSITION: PillPosition;
+  isPillPosition(value: unknown): boolean;
+  parsePillPointer(payload: unknown): { ok: true; inside: boolean } | { ok: false };
+
   formatElapsed(milliseconds: number): string;
   buildPillView(input: { state: string; elapsedMs?: number }): PillView;
-  computePillBounds(workArea: Bounds): Bounds;
+  computePillBounds(workArea: Bounds, position?: string): Bounds;
   buildPillWindowOptions(input: { platform: string; preload: string }): Record<string, unknown>;
   createPillWindow(input: {
     BrowserWindow: new (options: Record<string, unknown>) => FakeBrowserWindow;
@@ -48,8 +68,13 @@ interface PillModule {
     createWindow: () => PillWindow;
     getWorkArea: () => Bounds;
     isEnabled: () => boolean;
+    getPosition?: () => string;
+    onLongPress?: () => void;
   }): {
     sync(state: string): void;
+    reposition(): void;
+    handlePointer(sender: unknown, payload: unknown): void;
+    handleLongPress(sender: unknown, ...extra: unknown[]): void;
     destroy(): void;
     hasWindow(): boolean;
   };
@@ -128,6 +153,94 @@ describe('computePillBounds', () => {
 
     expect(Number.isInteger(bounds.x)).toBe(true);
   });
+
+  describe('at each position of a work area', () => {
+    const area = { x: 100, y: 25, width: 1440, height: 800 };
+    const { width, height } = pill.PILL_SIZE;
+    const left = 100 + pill.PILL_SIDE_MARGIN;
+    const centre = 100 + (1440 - width) / 2;
+    const right = 100 + 1440 - width - pill.PILL_SIDE_MARGIN;
+    const top = 25 + pill.PILL_TOP_MARGIN;
+    const bottom = 25 + 800 - height - pill.PILL_BOTTOM_MARGIN;
+
+    it.each<[PillPosition, number, number]>([
+      ['bottom-left', left, bottom],
+      ['bottom-center', centre, bottom],
+      ['bottom-right', right, bottom],
+      ['top-left', left, top],
+      ['top-center', centre, top],
+      ['top-right', right, top],
+    ])('puts %s at %i,%i', (position, x, y) => {
+      expect(pill.computePillBounds(area, position)).toEqual({ x, y, width, height });
+    });
+
+    it('uses the margins the design calls for', () => {
+      expect([pill.PILL_BOTTOM_MARGIN, pill.PILL_TOP_MARGIN, pill.PILL_SIDE_MARGIN]).toEqual([
+        64, 16, 24,
+      ]);
+    });
+
+    it('stays inside the work area at every position, also on a second display', () => {
+      const second = { x: -1920, y: -300, width: 1920, height: 1080 };
+      for (const position of pill.PILL_POSITIONS) {
+        const bounds = pill.computePillBounds(second, position);
+        expect(bounds.x).toBeGreaterThanOrEqual(second.x);
+        expect(bounds.y).toBeGreaterThanOrEqual(second.y);
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(second.x + second.width);
+        expect(bounds.y + bounds.height).toBeLessThanOrEqual(second.y + second.height);
+      }
+    });
+
+    it('falls back to the default position for an unknown value', () => {
+      expect(pill.computePillBounds(area, 'middle')).toEqual(pill.computePillBounds(area));
+      expect(pill.computePillBounds(area, undefined)).toEqual(
+        pill.computePillBounds(area, 'bottom-center')
+      );
+    });
+  });
+});
+
+describe('the pill positions', () => {
+  it('are the six corners and centres, bottom-center by default', () => {
+    expect(pill.PILL_POSITIONS).toEqual([
+      'bottom-left',
+      'bottom-center',
+      'bottom-right',
+      'top-left',
+      'top-center',
+      'top-right',
+    ]);
+    expect(pill.DEFAULT_PILL_POSITION).toBe('bottom-center');
+  });
+
+  it.each(['bottom-left', 'top-right', 'bottom-center'])('accepts %s', (value) => {
+    expect(pill.isPillPosition(value)).toBe(true);
+  });
+
+  it.each(['middle', 'Top-Left', '', null, undefined, 3, {}, ['top-left']])('rejects %j', (value) => {
+    expect(pill.isPillPosition(value)).toBe(false);
+  });
+});
+
+describe('parsePillPointer', () => {
+  it.each([true, false])('accepts inside: %s', (inside) => {
+    expect(pill.parsePillPointer({ inside })).toEqual({ ok: true, inside });
+  });
+
+  it.each([
+    undefined,
+    null,
+    'inside',
+    true,
+    [],
+    {},
+    { inside: 'true' },
+    { inside: 1 },
+    { inside: null },
+    { inside: true, extra: 1 },
+  ])('rejects %j', (payload) => {
+    expect(pill.parsePillPointer(payload)).toEqual({ ok: false });
+  });
 });
 
 describe('buildPillWindowOptions', () => {
@@ -140,6 +253,10 @@ describe('buildPillWindowOptions', () => {
       skipTaskbar: true,
       alwaysOnTop: true,
     });
+  });
+
+  it('lets a first click through to the page, because the window can never be key', () => {
+    expect(options.acceptFirstMouse).toBe(true);
   });
 
   it('is a frameless transparent window without shadow, resizing or moving', () => {
@@ -249,7 +366,7 @@ describe('createPillWindow', () => {
 
     expect(fake.loaded).toBe('/app/electron/overlay/overlay.html');
     expect(fake.calls).toContain('setAlwaysOnTop:[true,"screen-saver"]');
-    expect(fake.calls).toContain('setIgnoreMouseEvents:[true]');
+    expect(fake.calls).toContain('setIgnoreMouseEvents:[true,{"forward":true}]');
     const workspaces = fake.calls.find((call) => call.startsWith('setVisibleOnAllWorkspaces'));
     expect(JSON.parse((workspaces ?? '').split(':').slice(1).join(':'))).toEqual([
       true,
@@ -274,6 +391,27 @@ describe('createPillWindow', () => {
     expect(fake.sent.at(-1)).toEqual({ channel: pill.PILL_CHANNEL, payload: third });
   });
 
+  it('takes mouse events only while the pointer is over the pill', () => {
+    const { wrapper, fake } = create();
+    fake.calls.length = 0;
+
+    wrapper.setPointerInside(true);
+    wrapper.setPointerInside(false);
+
+    expect(fake.calls).toEqual([
+      'setIgnoreMouseEvents:[false]',
+      'setIgnoreMouseEvents:[true,{"forward":true}]',
+    ]);
+  });
+
+  it('recognises its own page as the sender and nobody else', () => {
+    const { wrapper, fake } = create();
+
+    expect(wrapper.owns(fake.webContents)).toBe(true);
+    expect(wrapper.owns({})).toBe(false);
+    expect(wrapper.owns(null)).toBe(false);
+  });
+
   it('shows without activating and never focuses', () => {
     const { wrapper, fake } = create();
 
@@ -291,7 +429,10 @@ function fakeWindow() {
   const events: string[] = [];
   const views: PillView[] = [];
   let destroyed = false;
+  const sender = { id: 'pill-page' };
   const window: PillWindow & { show: () => void; focus: () => void } = {
+    owns: (candidate) => candidate === sender,
+    setPointerInside: (inside) => events.push(`pointer:${inside}`),
     send: (view) => {
       views.push(view);
       events.push(`send:${view.state}${view.timer ? `:${view.timer}` : ''}`);
@@ -307,7 +448,7 @@ function fakeWindow() {
     show: vi.fn(),
     focus: vi.fn(),
   };
-  return { window, events, views, destroyExternally: () => (destroyed = true) };
+  return { window, events, views, sender, destroyExternally: () => (destroyed = true) };
 }
 
 describe('the recording pill controller', () => {
@@ -399,7 +540,7 @@ describe('the recording pill controller', () => {
     expect(current.events).not.toContain('hide');
 
     vi.advanceTimersByTime(1);
-    expect(current.events).toEqual(['send:idle', 'hide']);
+    expect(current.events).toEqual(['send:idle', 'pointer:false', 'hide']);
   });
 
   it('hides after a cancelled recording and stops counting', () => {
@@ -481,7 +622,7 @@ describe('the recording pill controller', () => {
     controller.sync('recording');
     vi.advanceTimersByTime(5000);
 
-    expect(current.events).toEqual(['hide']);
+    expect(current.events).toEqual(['pointer:false', 'hide']);
   });
 
   it('shows again from the next state change once the setting is back on', () => {
@@ -508,6 +649,188 @@ describe('the recording pill controller', () => {
     expect(next.events).toContain('showInactive');
   });
 
+  describe('position', () => {
+    let position: PillPosition;
+    let positioned: ReturnType<PillModule['createRecordingPill']>;
+
+    beforeEach(() => {
+      position = 'top-right';
+      positioned = pill.createRecordingPill({
+        createWindow: () => current.window,
+        getWorkArea: () => workArea,
+        isEnabled: () => true,
+        getPosition: () => position,
+      });
+    });
+
+    afterEach(() => positioned.destroy());
+
+    it('places the pill where the setting says when it is shown', () => {
+      const expected = pill.computePillBounds(workArea, 'top-right');
+
+      positioned.sync('recording');
+
+      expect(current.events[0]).toBe(`bounds:${expected.x},${expected.y}`);
+    });
+
+    it('moves a visible pill at once when the position changes', () => {
+      positioned.sync('recording');
+      current.events.length = 0;
+
+      position = 'bottom-left';
+      positioned.reposition();
+
+      const expected = pill.computePillBounds(workArea, 'bottom-left');
+      expect(current.events).toEqual([`bounds:${expected.x},${expected.y}`]);
+      expect(current.window.focus).not.toHaveBeenCalled();
+      expect(current.window.show).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when no pill is on screen, and uses the new place next time', () => {
+      positioned.reposition();
+      expect(current.events).toEqual([]);
+
+      positioned.sync('recording');
+      positioned.sync('idle');
+      vi.advanceTimersByTime(pill.PILL_FADE_MS);
+      current.events.length = 0;
+      position = 'top-left';
+      positioned.reposition();
+      expect(current.events).toEqual([]);
+
+      positioned.sync('recording');
+      const expected = pill.computePillBounds(workArea, 'top-left');
+      expect(current.events[0]).toBe(`bounds:${expected.x},${expected.y}`);
+    });
+  });
+
+  describe('pointer and long press messages', () => {
+    let onLongPress: Mock<() => void>;
+    let wired: ReturnType<PillModule['createRecordingPill']>;
+
+    beforeEach(() => {
+      onLongPress = vi.fn<() => void>();
+      wired = pill.createRecordingPill({
+        createWindow: () => current.window,
+        getWorkArea: () => workArea,
+        isEnabled: () => true,
+        onLongPress,
+      });
+    });
+
+    afterEach(() => wired.destroy());
+
+    it('takes the mouse while the pointer is over the visible pill and gives it back', () => {
+      wired.sync('recording');
+      current.events.length = 0;
+
+      wired.handlePointer(current.sender, { inside: true });
+      wired.handlePointer(current.sender, { inside: false });
+
+      expect(current.events).toEqual(['pointer:true', 'pointer:false']);
+    });
+
+    it('ignores a pointer message from anyone but the pill page', () => {
+      wired.sync('recording');
+      current.events.length = 0;
+
+      wired.handlePointer({ id: 'main-window' }, { inside: true });
+      wired.handlePointer(null, { inside: true });
+
+      expect(current.events).toEqual([]);
+    });
+
+    it.each([undefined, null, 'inside', { inside: 'yes' }, { inside: true, extra: 1 }, []])(
+      'ignores the pointer payload %j',
+      (payload) => {
+        wired.sync('recording');
+        current.events.length = 0;
+
+        wired.handlePointer(current.sender, payload);
+
+        expect(current.events).toEqual([]);
+      }
+    );
+
+    it('ignores pointer messages when no pill is on screen', () => {
+      wired.handlePointer(current.sender, { inside: true });
+      expect(current.events).toEqual([]);
+
+      wired.sync('recording');
+      wired.sync('idle');
+      vi.advanceTimersByTime(pill.PILL_FADE_MS);
+      current.events.length = 0;
+      wired.handlePointer(current.sender, { inside: true });
+      expect(current.events).toEqual([]);
+    });
+
+    it('returns to click-through whenever the pill hides', () => {
+      wired.sync('recording');
+      wired.handlePointer(current.sender, { inside: true });
+      current.events.length = 0;
+
+      wired.sync('idle');
+      vi.advanceTimersByTime(pill.PILL_FADE_MS);
+
+      expect(current.events).toEqual(['send:idle', 'pointer:false', 'hide']);
+    });
+
+    it('returns to click-through when the setting is turned off', () => {
+      let enabled = true;
+      wired.destroy();
+      wired = pill.createRecordingPill({
+        createWindow: () => current.window,
+        getWorkArea: () => workArea,
+        isEnabled: () => enabled,
+        onLongPress,
+      });
+      wired.sync('recording');
+      current.events.length = 0;
+
+      enabled = false;
+      wired.sync('recording');
+
+      expect(current.events).toEqual(['pointer:false', 'hide']);
+    });
+
+    it('opens the chooser on a long press of the visible pill', () => {
+      wired.sync('recording');
+
+      wired.handleLongPress(current.sender);
+
+      expect(onLongPress).toHaveBeenCalledTimes(1);
+    });
+
+    it('also opens it while transcribing', () => {
+      wired.sync('transcribing');
+
+      wired.handleLongPress(current.sender);
+
+      expect(onLongPress).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores a long press from another sender, with extra arguments, or with no pill shown', () => {
+      wired.handleLongPress(current.sender);
+      wired.sync('recording');
+      wired.handleLongPress({ id: 'main-window' });
+      wired.handleLongPress(current.sender, { position: 'top-left' });
+      wired.sync('idle');
+      vi.advanceTimersByTime(pill.PILL_FADE_MS);
+      wired.handleLongPress(current.sender);
+
+      expect(onLongPress).not.toHaveBeenCalled();
+    });
+
+    it('never focuses or shows the window while handling messages', () => {
+      wired.sync('recording');
+      wired.handlePointer(current.sender, { inside: true });
+      wired.handleLongPress(current.sender);
+
+      expect(current.window.show).not.toHaveBeenCalled();
+      expect(current.window.focus).not.toHaveBeenCalled();
+    });
+  });
+
   it('destroys the window, stops the clock and stays closed afterwards', () => {
     controller.sync('recording');
 
@@ -530,6 +853,7 @@ describe('the recording pill controller', () => {
 describe('the overlay page', () => {
   const overlayDir = join(__dirname, '..', '..', 'electron', 'overlay');
   const html = readFileSync(join(overlayDir, 'overlay.html'), 'utf8');
+  const preload = readFileSync(join(overlayDir, 'overlay-preload.cjs'), 'utf8');
 
   it('has its own strict content security policy and no inline script or style', () => {
     expect(html).toContain(
@@ -540,10 +864,156 @@ describe('the overlay page', () => {
     expect(html).not.toMatch(/\sstyle=/i);
   });
 
-  it('listens on the channel the main process sends to and sends nothing back', () => {
-    const preload = readFileSync(join(overlayDir, 'overlay-preload.cjs'), 'utf8');
+  it('loads the long press logic before the page script', () => {
+    expect(html.indexOf('long-press.js')).toBeGreaterThan(-1);
+    expect(html.indexOf('long-press.js')).toBeLessThan(html.indexOf('overlay.js'));
+  });
 
+  it('listens on the state channel and sends only the two pill messages', () => {
     expect(preload).toContain(pill.PILL_CHANNEL);
-    expect(preload).not.toMatch(/ipcRenderer\.(send|invoke|sendSync|postMessage)/);
+    expect(preload).toContain(pill.PILL_POINTER_CHANNEL);
+    expect(preload).toContain(pill.PILL_LONG_PRESS_CHANNEL);
+    expect(preload).not.toMatch(/ipcRenderer\.(invoke|sendSync|postMessage|sendTo|sendToHost)/);
+
+    const sends = preload.match(/ipcRenderer\.send\(/g) ?? [];
+    expect(sends).toHaveLength(2);
+  });
+
+  it('exposes only the listener and the two senders', () => {
+    const exposed = /exposeInMainWorld\('dotanotePill', \{([\s\S]*?)\n\}\);/.exec(preload)?.[1] ?? '';
+    const names = Array.from(exposed.matchAll(/^ {2}(\w+)\(/gm)).map((match) => match[1]);
+
+    expect(names).toEqual(['onState', 'pointer', 'longPress']);
+  });
+});
+
+interface LongPress {
+  press(x: number, y: number): void;
+  move(x: number, y: number): void;
+  release(): void;
+  cancel(): void;
+}
+
+interface LongPressModule {
+  LONG_PRESS_MS: number;
+  LONG_PRESS_TOLERANCE_PX: number;
+  createLongPress(options: { onLongPress: () => void }): LongPress;
+}
+
+describe('long press detection', () => {
+  // The page loads this as a classic script, so it is run the same way here.
+  const sandbox: { dotanoteLongPress?: LongPressModule; [name: string]: unknown } = {
+    setTimeout: (callback: () => void, delay: number) => setTimeout(callback, delay),
+    clearTimeout: (id: Parameters<typeof clearTimeout>[0]) => clearTimeout(id),
+  };
+  sandbox.globalThis = sandbox;
+  runInNewContext(readFileSync(join(__dirname, '..', '..', 'electron', 'overlay', 'long-press.js'), 'utf8'), sandbox);
+  const longPress = sandbox.dotanoteLongPress;
+  let fired: Mock<() => void>;
+  let detector: LongPress;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    fired = vi.fn<() => void>();
+    detector = longPress.createLongPress({ onLongPress: fired });
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('waits half a second and tolerates a few pixels of jitter', () => {
+    expect(longPress.LONG_PRESS_MS).toBe(500);
+    expect(longPress.LONG_PRESS_TOLERANCE_PX).toBeGreaterThanOrEqual(3);
+    expect(longPress.LONG_PRESS_TOLERANCE_PX).toBeLessThanOrEqual(6);
+  });
+
+  it('fires once after the press has been held long enough', () => {
+    detector.press(100, 100);
+
+    vi.advanceTimersByTime(longPress.LONG_PRESS_MS - 1);
+    expect(fired).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(fired).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(5000);
+    expect(fired).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing for a short click', () => {
+    detector.press(100, 100);
+    vi.advanceTimersByTime(longPress.LONG_PRESS_MS - 1);
+    detector.release();
+
+    vi.advanceTimersByTime(5000);
+    expect(fired).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the pointer drags away', () => {
+    detector.press(100, 100);
+    vi.advanceTimersByTime(200);
+    detector.move(100 + longPress.LONG_PRESS_TOLERANCE_PX + 1, 100);
+
+    vi.advanceTimersByTime(5000);
+    expect(fired).not.toHaveBeenCalled();
+  });
+
+  it('measures the drag from where the press started, not from the last move', () => {
+    detector.press(100, 100);
+    detector.move(102, 100);
+    detector.move(104, 101);
+    detector.move(106, 102);
+
+    vi.advanceTimersByTime(5000);
+    expect(fired).not.toHaveBeenCalled();
+  });
+
+  it('still fires when the pointer only jitters inside the tolerance', () => {
+    detector.press(100, 100);
+    detector.move(102, 101);
+    detector.move(99, 98);
+    vi.advanceTimersByTime(longPress.LONG_PRESS_MS);
+
+    expect(fired).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when the pointer leaves the pill (cancel)', () => {
+    detector.press(100, 100);
+    detector.cancel();
+
+    vi.advanceTimersByTime(5000);
+    expect(fired).not.toHaveBeenCalled();
+  });
+
+  it('ignores moves and releases without a press', () => {
+    detector.move(500, 500);
+    detector.release();
+    detector.cancel();
+
+    vi.advanceTimersByTime(5000);
+    expect(fired).not.toHaveBeenCalled();
+  });
+
+  it('can detect another press after a cancelled one and after a completed one', () => {
+    detector.press(0, 0);
+    detector.release();
+    detector.press(0, 0);
+    vi.advanceTimersByTime(longPress.LONG_PRESS_MS);
+    expect(fired).toHaveBeenCalledTimes(1);
+
+    detector.release();
+    detector.press(0, 0);
+    vi.advanceTimersByTime(longPress.LONG_PRESS_MS);
+    expect(fired).toHaveBeenCalledTimes(2);
+  });
+
+  it('restarts the clock when a second press arrives while one is held', () => {
+    detector.press(0, 0);
+    vi.advanceTimersByTime(400);
+    detector.press(0, 0);
+    vi.advanceTimersByTime(400);
+    expect(fired).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(100);
+    expect(fired).toHaveBeenCalledTimes(1);
   });
 });
