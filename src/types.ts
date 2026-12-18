@@ -169,6 +169,13 @@ export interface AppSettingsState {
   openAtLogin: boolean;
   /** A short blip when recording starts and stops. */
   soundFeedback: boolean;
+  /**
+   * The first-run assistant was finished or skipped for good. Absent when the
+   * main process is older than the assistant, which then never shows it.
+   */
+  onboardingCompleted?: boolean;
+  /** The languages chosen in the assistant: `es`, `en` and `ca`. */
+  preferredLanguages?: DictationLanguage[];
   /** The voice detection model is installed. */
   vadAvailable: boolean;
   /** Why voice detection is not working, shown under its toggle. */
@@ -189,6 +196,8 @@ export type AppSettingsPatch = Partial<
     | 'pillPosition'
     | 'openAtLogin'
     | 'soundFeedback'
+    | 'onboardingCompleted'
+    | 'preferredLanguages'
   >
 >;
 

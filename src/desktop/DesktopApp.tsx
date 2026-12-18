@@ -24,6 +24,12 @@ import { GeneralPage } from './pages/GeneralPage';
 import { DictionaryPage } from './pages/DictionaryPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { ModelsPage } from './pages/ModelsPage';
+import { Assistant } from './onboarding/Assistant';
+import { PermissionsScreen } from './onboarding/PermissionsScreen';
+import { clearStep } from './onboarding/progress';
+import { createTryItChannel, isRecordingFailure } from './onboarding/try-it';
+import { useGate } from './onboarding/useGate';
+import { Wordmark } from './ui';
 
 type SectionId = 'home' | 'dictionary' | 'general' | 'models' | 'advanced' | 'about' | 'cloud';
 
@@ -52,15 +58,6 @@ const CATALOG_POLL_MS = 1000;
 
 /** The toasts only change when one comes or goes, so a poll never restarts their timers. */
 const Toasts = memo(ToastContainer);
-
-function Wordmark() {
-  return (
-    <div className="flex items-center gap-1.5 px-3 pb-4 pt-5 text-lg font-semibold tracking-tight text-ink">
-      <span>dotanote</span>
-      <span aria-hidden="true" className="h-2 w-2 translate-y-0.5 rounded-full bg-accent" />
-    </div>
-  );
-}
 
 function NavButton({
   item,
@@ -117,6 +114,9 @@ function DesktopShell() {
   const permissions = usePermissions();
   const history = useTranscriptHistory();
 
+  // The Try-it step of the assistant listens here while it is open.
+  const [tryIt] = useState(createTryItChannel);
+
   const [polling, setPolling] = useState(false);
   const { catalog, refresh } = useDesktopModelCatalog(polling ? CATALOG_POLL_MS : 0);
 
@@ -148,11 +148,18 @@ function DesktopShell() {
     setToasts((previous) => previous.filter((toast) => toast.id !== id));
   }, []);
 
-  useDesktopDictation({
-    addEntry: history.add,
+  // A dictation made in the Try-it step is shown there; it is not a note to keep.
+  const { state: dictationState } = useDesktopDictation({
+    addEntry: (text, metadata) =>
+      tryIt.emit({ type: 'text', text }) ? undefined : history.add(text, metadata),
     onRecordingSaved: history.refreshAudio,
-    notify,
+    notify: (notice) => {
+      if (isRecordingFailure(notice) && tryIt.emit({ type: 'failed' })) return;
+      notify(notice);
+    },
   });
+
+  const gate = useGate({ app, catalog, historyCount: history.entries.length });
 
   useEffect(() => {
     const bridge = getDesktopBridge();
@@ -168,7 +175,10 @@ function DesktopShell() {
   }, [notify, refresh]);
 
   // The main process owns the model state; ask again while it is moving.
-  const wantsPolling = section === 'models' || (catalog?.models.some(isTransient) ?? false);
+  const wantsPolling =
+    section === 'models' ||
+    gate.screen === 'assistant' ||
+    (catalog?.models.some(isTransient) ?? false);
   if (wantsPolling !== polling) setPolling(wantsPolling);
 
   useEffect(() => {
@@ -232,6 +242,30 @@ function DesktopShell() {
   };
   const footer = footerStatus(catalog);
   const noModel = hasNoModel(catalog);
+
+  const runSetupAgain = async () => {
+    clearStep();
+    await app.update({ onboardingCompleted: false });
+  };
+
+  if (gate.screen !== 'app') {
+    return (
+      <div className="h-screen bg-canvas text-ink">
+        {gate.screen === 'assistant' && (
+          <Assistant
+            app={app}
+            catalog={catalog}
+            refreshCatalog={refresh}
+            dictationState={dictationState}
+            tryIt={tryIt}
+            onFinished={() => setSection('home')}
+          />
+        )}
+        {gate.screen === 'permissions' && <PermissionsScreen onDone={gate.dismissPermissions} />}
+        <Toasts messages={toasts} onRemove={removeToast} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen flex-col bg-canvas text-ink">
@@ -358,7 +392,9 @@ function DesktopShell() {
               setMagicFormats={setMagicFormats}
             />
           )}
-          {active === 'about' && <AboutPage info={info} catalog={catalog} />}
+          {active === 'about' && (
+            <AboutPage info={info} catalog={catalog} onRunSetup={() => void runSetupAgain()} />
+          )}
         </main>
       </div>
 

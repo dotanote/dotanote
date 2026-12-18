@@ -31,8 +31,8 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [x] T2c Pill: same look as the app recording pill (language, red dot, timer, level meter, Esc), drag to move with snap to the six positions, visible preview when moving | S7 | worker after T2 | commit: next commit (real-screen drag check open)
 - [x] T5 New window: sidebar Home / Dictionary / divider / Settings group (S9); Home history: audio per note (file under userData/recordings, play, deleted with the note and with clear all), check after copy, instant pin, Magic Format four-point star icon, 1 px icon strokes | S8, S9 | worker after T2c | commit: next commit (real playback check on the installed app open)
 - [-] T6 (dropped, L8) Old web window: Settings as a collapsible group in the left sidebar (open by default, its sections listed there), check after copy, instant pin, Magic Format icon, 1 px icon strokes; audio per note in the browser if cheap | S8 | worker (parallel, disjoint files) | commit: —
-- [ ] T7 New app screenshots for the README (docs/screenshots/): the new window (Home with sample transcripts, Dictionary, Settings sections) and the floating pill, sample data only, no personal paths or keys; replace home.png and update the README screenshot section | L10 | worker after T5 | commit: —
-- [ ] T3 First-run assistant | S4 | worker | commit: —
+- [x] T7 New app screenshots for the README (docs/screenshots/): the new window (Home with sample transcripts, Dictionary, Settings sections) and the floating pill, sample data only, no personal paths or keys; replace home.png and update the README screenshot section | L10 | worker after T5 | commit: PR #20 (a314187)
+- [x] T3 First-run assistant | S4 | worker | commit: next commit (real TCC/Fn check on the installed app open)
 - [ ] T4 Package, smoke, push, PR and merge; update REPORT.md | S1 | inline | commit: —
 
 ## Log
@@ -51,3 +51,4 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L12** (user, 2026-12-18): "sube todo a main al terminar" — when T5, T7, T3 and T4 are done: push the branch, open the PR, merge it into main and reinstall the app.
 - **L13** (user): "que falta y que puedes subir ahora??" — chose "Mergear ahora lo verificado a main": PR #18 (fe9d664) merged as 6f6ab1f. The rest (T5, T7, T3, reinstall) goes in a second PR.
 - **L14** (user): "sube a main. antes de cualquier cosa" — finished work was already in main (PR #18); the in-progress T5 was backed up to wip/sidebar-history-audio, then verified (1931 tests, type-check 0, lint 0 errors / 103 warnings, build ok, SMOKE_OK) and merged.
+- **L15** (evidence): T7 screenshots merged as PR #20 (a314187) in parallel ("no puedes hacer las fotos en paralelo"). T3 assistant: gate on onboardingCompleted (existing users with a model and history skip it), steps languages / permissions (1 s polling) / model (recommendModels) / try it / done with open at login, "Run setup again" in About. 2013 tests, type-check 0, lint 0 errors / 103 warnings, build ok, SMOKE_OK.

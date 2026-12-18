@@ -8,9 +8,11 @@ import { Button, PageTitle, Row, Section } from '../ui';
 interface AboutPageProps {
   info: DesktopAppInfo | null;
   catalog: DesktopModelCatalog | null;
+  /** Reopens the first-run assistant. */
+  onRunSetup?: () => void;
 }
 
-export function AboutPage({ info, catalog }: AboutPageProps) {
+export function AboutPage({ info, catalog, onRunSetup }: AboutPageProps) {
   const [error, setError] = useState<string | null>(null);
   const canOpenFolder = typeof getDesktopBridge()?.openDataFolder === 'function';
 
@@ -35,6 +37,11 @@ export function AboutPage({ info, catalog }: AboutPageProps) {
         {info && (
           <Row label="App data folder" description={<span className="break-all">{info.dataPath}</span>}>
             {canOpenFolder && <Button onClick={() => void openFolder()}>Open</Button>}
+          </Row>
+        )}
+        {onRunSetup && (
+          <Row label="Setup assistant" description="Go through the first-run steps again.">
+            <Button onClick={onRunSetup}>Run setup again</Button>
           </Row>
         )}
         {error && (

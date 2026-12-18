@@ -16,6 +16,8 @@ interface AppSettings {
   pillPosition: string;
   openAtLogin: boolean;
   soundFeedback: boolean;
+  onboardingCompleted: boolean;
+  preferredLanguages: string[];
 }
 
 interface Store {
@@ -76,6 +78,8 @@ describe('the app settings defaults', () => {
       pillPosition: 'bottom-center',
       openAtLogin: false,
       soundFeedback: false,
+      onboardingCompleted: false,
+      preferredLanguages: [],
     });
   });
 
@@ -103,6 +107,8 @@ describe('the app settings file', () => {
       pillPosition: 'top-right',
       openAtLogin: true,
       soundFeedback: true,
+      onboardingCompleted: true,
+      preferredLanguages: ['es', 'ca'],
     };
 
     const file = settings.writeAppSettings(directory, chosen);
@@ -123,8 +129,10 @@ describe('the app settings file', () => {
       [
         'customWords',
         'language',
+        'onboardingCompleted',
         'openAtLogin',
         'pillPosition',
+        'preferredLanguages',
         'removeFillers',
         'showRecordingPill',
         'soundFeedback',
@@ -173,6 +181,8 @@ describe('the app settings file', () => {
       pillPosition: 'bottom-center',
       openAtLogin: false,
       soundFeedback: false,
+      onboardingCompleted: false,
+      preferredLanguages: [],
     });
   });
 
@@ -414,5 +424,86 @@ describe('the open at login and sound settings', () => {
 
     expect(result.ok).toBe(false);
     expect(store.get().openAtLogin).toBe(false);
+  });
+});
+
+describe('the first-run assistant settings', () => {
+  it('start as not completed with no languages chosen', () => {
+    const stored = settings.readAppSettings(tempDirectory());
+    expect(stored.onboardingCompleted).toBe(false);
+    expect(stored.preferredLanguages).toEqual([]);
+  });
+
+  it('remember what was written', () => {
+    const directory = tempDirectory();
+    settings.writeAppSettings(directory, {
+      ...settings.DEFAULT_APP_SETTINGS,
+      onboardingCompleted: true,
+      preferredLanguages: ['en', 'ca'],
+    });
+
+    expect(settings.readAppSettings(directory)).toMatchObject({
+      onboardingCompleted: true,
+      preferredLanguages: ['en', 'ca'],
+    });
+  });
+
+  it('fall back per field for stored values of the wrong type', () => {
+    const directory = tempDirectory();
+    const file = settings.resolveSettingsPath(directory);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({ onboardingCompleted: 'yes', preferredLanguages: ['es', 'fr', 3, 'es'], vad: false })
+    );
+
+    expect(settings.readAppSettings(directory)).toMatchObject({
+      onboardingCompleted: false,
+      preferredLanguages: ['es'],
+      vad: false,
+    });
+
+    writeFileSync(file, JSON.stringify({ preferredLanguages: 'es' }));
+    expect(settings.readAppSettings(directory).preferredLanguages).toEqual([]);
+  });
+
+  it('accept a boolean and a list of the offered languages in a patch', () => {
+    expect(
+      settings.parseAppSettingsPatch({ onboardingCompleted: true, preferredLanguages: ['ca', 'es', 'ca'] })
+    ).toEqual({ ok: true, patch: { onboardingCompleted: true, preferredLanguages: ['ca', 'es'] } });
+  });
+
+  it.each([
+    [{ onboardingCompleted: 'yes' }, /onboardingCompleted setting must be true or false/],
+    [{ preferredLanguages: 'es' }, /preferred languages must be a list of at least one of es, en, ca/],
+    [{ preferredLanguages: [] }, /preferred languages must be a list of at least one of es, en, ca/],
+    [{ preferredLanguages: ['auto'] }, /preferred languages must be a list of at least one of es, en, ca/],
+    [{ preferredLanguages: ['es', 3] }, /preferred languages must be a list of at least one of es, en, ca/],
+  ])('reject %j', (patch, message) => {
+    const result = settings.parseAppSettingsPatch(patch);
+    expect(result.ok).toBe(false);
+    expect((result as { error: string }).error).toMatch(message);
+  });
+
+  it('persist through the store and leave everything untouched on a rejected patch', () => {
+    const directory = tempDirectory();
+    const store = settings.createAppSettingsStore({ userDataPath: directory });
+
+    expect(store.update({ preferredLanguages: ['es', 'en'], onboardingCompleted: true }).ok).toBe(true);
+    const rejected = store.update({ preferredLanguages: [] });
+
+    expect(rejected.ok).toBe(false);
+    expect(store.get().preferredLanguages).toEqual(['es', 'en']);
+    expect(settings.createAppSettingsStore({ userDataPath: directory }).get()).toMatchObject({
+      onboardingCompleted: true,
+      preferredLanguages: ['es', 'en'],
+    });
+  });
+
+  it('returns copies, so callers cannot change the stored languages', () => {
+    const store = settings.createAppSettingsStore({ userDataPath: tempDirectory() });
+    store.update({ preferredLanguages: ['es'] });
+    store.get().preferredLanguages.push('en');
+    expect(store.get().preferredLanguages).toEqual(['es']);
   });
 });
