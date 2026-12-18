@@ -46,6 +46,13 @@ async function open(name: string) {
   await screen.findByRole('heading', { name: name.startsWith('Cloud') ? 'Cloud & Magic Format' : name });
 }
 
+/** The window shows nothing until the main process has answered, so wait for the sidebar. */
+async function renderApp() {
+  const view = render(<DesktopApp />);
+  await screen.findByRole('navigation', { name: 'Sections' });
+  return view;
+}
+
 beforeEach(() => {
   localStorage.clear();
   desktop = installDesktop();
@@ -58,8 +65,8 @@ afterEach(() => {
 });
 
 describe('desktop window shell', () => {
-  it('shows the wordmark and starts on Home', () => {
-    render(<DesktopApp />);
+  it('shows the wordmark and starts on Home', async () => {
+    await renderApp();
 
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByText('dotanote')).toBeInTheDocument();
@@ -68,7 +75,7 @@ describe('desktop window shell', () => {
   });
 
   it('moves between sections', async () => {
-    render(<DesktopApp />);
+    await renderApp();
 
     await open('Dictionary');
     expect(screen.getByRole('button', { name: 'Dictionary' })).toHaveAttribute('aria-current', 'page');
@@ -80,7 +87,7 @@ describe('desktop window shell', () => {
   });
 
   it('shows the active model and its state in the footer, with the version', async () => {
-    render(<DesktopApp />);
+    await renderApp();
 
     const status = await screen.findByText('Ready');
     expect(status.closest('[role="status"]')).toHaveTextContent('Parakeet v3 · Ready');
@@ -92,7 +99,7 @@ describe('desktop window shell', () => {
     desktop = installDesktop({
       catalog: catalog([entry(V3_ID, 'Parakeet v3', 'downloading', { progress: 0.42 })]),
     });
-    render(<DesktopApp />);
+    await renderApp();
 
     expect(await screen.findByText('Downloading 42%')).toBeInTheDocument();
   });
@@ -105,7 +112,7 @@ describe('desktop window shell', () => {
         entry(ULTRA_ID, 'Parakeet Ultra', 'not-installed'),
       ]),
     });
-    render(<DesktopApp />);
+    await renderApp();
     await open('General');
 
     await waitFor(
@@ -118,14 +125,14 @@ describe('desktop window shell', () => {
   });
 
   it('shows no banner when a model is installed', async () => {
-    render(<DesktopApp />);
+    await renderApp();
 
     await screen.findByText('Ready');
     expect(screen.queryByRole('button', { name: 'Open Models' })).not.toBeInTheDocument();
   });
 
   it('shows notices from the main process as toasts', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await screen.findByText('Ready');
 
     act(() =>
@@ -151,7 +158,7 @@ describe('desktop window shell', () => {
 describe('experimental cloud features', () => {
   it('keeps the cloud section and the Magic Format action hidden by default', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
 
     expect(screen.queryByRole('button', { name: 'Cloud & Magic Format' })).not.toBeInTheDocument();
     await open('Home');
@@ -160,7 +167,7 @@ describe('experimental cloud features', () => {
 
   it('adds the cloud section, and the action, once the toggle is on', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     await open('Advanced');
 
     const toggle = screen.getByRole('switch', { name: 'Experimental: cloud features' });
@@ -181,7 +188,7 @@ describe('experimental cloud features', () => {
 
   it('removes the section again when the toggle goes off', async () => {
     localStorage.setItem('dotanote_experimental_cloud', 'true');
-    render(<DesktopApp />);
+    await renderApp();
     expect(screen.getByRole('button', { name: 'Cloud & Magic Format' })).toBeInTheDocument();
 
     await open('Advanced');
@@ -194,7 +201,7 @@ describe('experimental cloud features', () => {
 
 describe('General', () => {
   it('sends the right patch for every control', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('General');
     await screen.findByRole('switch', { name: 'Sound feedback' });
     await screen.findByDisplayValue('Auto (hold to record or tap to toggle)');
@@ -227,7 +234,7 @@ describe('General', () => {
   });
 
   it('offers only the languages of the active model', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('General');
     const select = await screen.findByRole('combobox', { name: 'Language' });
 
@@ -241,7 +248,7 @@ describe('General', () => {
   });
 
   it('shows the shortcut, the read-only cancel key and changes the shortcut by pressing keys', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('General');
     const shortcut = await screen.findByRole('button', { name: 'Change transcribe shortcut' });
     expect(shortcut).toHaveTextContent('Fn');
@@ -263,7 +270,7 @@ describe('General', () => {
     desktop = installDesktop({
       dictation: { accelerator: 'Command+Shift+Space', pasteIntoFocusedApp: true, shortcutMode: 'auto', shortcutActive: true },
     });
-    render(<DesktopApp />);
+    await renderApp();
     await open('General');
 
     await screen.findByText('Cmd + Shift + Space');
@@ -273,7 +280,7 @@ describe('General', () => {
   it('shows a missing permission with a button that opens its System Settings pane', async () => {
     removeDesktop();
     desktop = installDesktop({ permissions: { microphone: 'granted', accessibility: false } });
-    render(<DesktopApp />);
+    await renderApp();
     await open('General');
 
     await screen.findByText('Not granted');
@@ -293,7 +300,7 @@ describe('General', () => {
       settings: desktop.state.dictation,
       error: 'That shortcut is taken.',
     });
-    render(<DesktopApp />);
+    await renderApp();
     await open('General');
     await screen.findByDisplayValue('Auto (hold to record or tap to toggle)');
 
@@ -305,7 +312,7 @@ describe('General', () => {
 
 describe('Advanced', () => {
   it('sends the right patch for every app and transcription control', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('Advanced');
     await screen.findByRole('switch', { name: 'Open at login' });
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Voice detection (VAD)' })).not.toBeDisabled());
@@ -343,7 +350,7 @@ describe('Advanced', () => {
         vadNote: 'The voice detection model is not installed yet.',
       },
     });
-    render(<DesktopApp />);
+    await renderApp();
     await open('Advanced');
 
     expect(
@@ -354,7 +361,7 @@ describe('Advanced', () => {
 
 describe('About', () => {
   it('shows the version, the author, the credits and every model license', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('About');
 
     expect(await screen.findByText('1.2.3')).toBeInTheDocument();
@@ -366,7 +373,7 @@ describe('About', () => {
   });
 
   it('shows the data folder and opens it', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('About');
 
     expect(await screen.findByText('/Users/me/Library/dotanote')).toBeInTheDocument();
@@ -379,7 +386,7 @@ describe('About', () => {
 describe('Home', () => {
   it('lists the stored entries newest first with their time and model name', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     await open('Home');
 
     const items = entries();
@@ -391,7 +398,7 @@ describe('Home', () => {
   });
 
   it('shows the empty state', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('Home');
 
     expect(
@@ -407,7 +414,7 @@ describe('Home', () => {
       configurable: true,
       value: { writeText: browserClipboard },
     });
-    render(<DesktopApp />);
+    await renderApp();
     await open('Home');
 
     fireEvent.click(within(entries()[0]).getByRole('button', { name: 'Copy' }));
@@ -420,7 +427,7 @@ describe('Home', () => {
   it('does not claim a copy that failed', async () => {
     saveHistory(history());
     (desktop.bridge.copyText as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('no'));
-    render(<DesktopApp />);
+    await renderApp();
     await open('Home');
 
     fireEvent.click(within(entries()[0]).getByRole('button', { name: 'Copy' }));
@@ -431,7 +438,7 @@ describe('Home', () => {
 
   it('deletes one entry and keeps the other', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     await open('Home');
 
     fireEvent.click(within(entries()[0]).getByRole('button', { name: 'Delete' }));
@@ -443,7 +450,7 @@ describe('Home', () => {
 
   it('pins an entry to the top', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     await open('Home');
 
     fireEvent.click(within(entries()[1]).getByRole('button', { name: 'Pin' }));
@@ -453,7 +460,7 @@ describe('Home', () => {
 
   it('clears everything after a confirmation, here and in the menu bar', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     await open('Home');
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear all history' }));
@@ -474,14 +481,14 @@ describe('Home', () => {
 
   it('reports how many entries it holds to the menu bar', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
 
     await waitFor(() => expect(desktop.bridge.reportHistoryCount).toHaveBeenCalledWith(2));
   });
 
   it('clamps a long text behind Show more', async () => {
     saveHistory([{ ...history()[0], text: 'word '.repeat(100) }]);
-    render(<DesktopApp />);
+    await renderApp();
     await open('Home');
 
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
@@ -492,7 +499,7 @@ describe('Home', () => {
 
 describe('Models', () => {
   it('splits the models into this Mac and available, with the right action each', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('Models');
 
     const onThisMac = (await screen.findByRole('heading', { name: 'On this Mac' })).parentElement;
@@ -510,7 +517,7 @@ describe('Models', () => {
   });
 
   it('shows the languages among Spanish, English and Catalan, the size and the description', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('Models');
 
     const whisper = (await screen.findByText('Whisper Small')).closest('li');
@@ -525,7 +532,7 @@ describe('Models', () => {
   });
 
   it('switches to an installed model with Use', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('Models');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Use Parakeet Ultra' }));
@@ -534,7 +541,7 @@ describe('Models', () => {
   });
 
   it('downloads an available model and follows its progress', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('Models');
     desktop.bridge.selectModel.mockImplementation(() => {
       desktop.state.catalog = catalog([
@@ -560,7 +567,7 @@ describe('Models', () => {
     desktop.bridge.selectModel.mockRejectedValueOnce(
       new Error("Error invoking remote method 'x': Error: The download failed.")
     );
-    render(<DesktopApp />);
+    await renderApp();
     await open('Models');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Download Whisper Small' }));
@@ -569,7 +576,7 @@ describe('Models', () => {
   });
 
   it('deletes an installed model only after an inline confirmation', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('Models');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Parakeet Ultra' }));
@@ -586,7 +593,7 @@ describe('Models', () => {
   });
 
   it('never offers to delete the active model', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('Models');
 
     await screen.findByRole('button', { name: 'Delete Parakeet Ultra' });
@@ -598,7 +605,7 @@ describe('Models', () => {
     desktop = installDesktop({
       catalog: catalog([entry(V3_ID, 'Parakeet v3', 'error', { message: 'Network down.' })]),
     });
-    render(<DesktopApp />);
+    await renderApp();
     await open('Models');
 
     expect(await screen.findByText('Network down.')).toBeInTheDocument();
@@ -608,7 +615,7 @@ describe('Models', () => {
   });
 
   it('links the license of every model', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await open('Models');
 
     const links = await screen.findAllByRole('link', { name: 'CC-BY-4.0' });
@@ -619,7 +626,7 @@ describe('Models', () => {
 describe('dictation in the window', () => {
   it('never shows or focuses the window by itself', async () => {
     const focus = vi.spyOn(window, 'focus');
-    render(<DesktopApp />);
+    await renderApp();
     await screen.findByText('Ready');
     act(() => desktop.emitNotice({ type: 'info', title: 'Hello', description: 'World' }));
 

@@ -10,7 +10,10 @@ export interface SettingsMessage {
 
 export interface AppSettings {
   settings: AppSettingsState | null;
-  update: (patch: AppSettingsPatch) => Promise<void>;
+  /** The first read finished, whether or not it gave settings. */
+  loaded: boolean;
+  /** Resolves to true when the main process accepted the change. */
+  update: (patch: AppSettingsPatch) => Promise<boolean>;
   message: SettingsMessage | null;
 }
 
@@ -24,6 +27,7 @@ export interface AppSettings {
 export function useAppSettings(): AppSettings {
   const [settings, setSettings] = useState<AppSettingsState | null>(null);
   const [message, setMessage] = useState<SettingsMessage | null>(null);
+  const [loaded, setLoaded] = useState(() => typeof getDesktopBridge()?.getAppSettings !== 'function');
 
   useEffect(() => {
     const bridge = getDesktopBridge();
@@ -35,7 +39,10 @@ export function useAppSettings(): AppSettings {
       .then((state) => {
         if (!cancelled) setSettings(state);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLoaded(true);
+      });
     const unsubscribe = bridge.onAppSettingsChanged?.((state) => setSettings(state));
 
     return () => {
@@ -46,7 +53,7 @@ export function useAppSettings(): AppSettings {
 
   const update = useCallback(async (patch: AppSettingsPatch) => {
     const bridge = getDesktopBridge();
-    if (typeof bridge?.updateAppSettings !== 'function') return;
+    if (typeof bridge?.updateAppSettings !== 'function') return false;
 
     try {
       const result = await bridge.updateAppSettings(patch);
@@ -54,10 +61,12 @@ export function useAppSettings(): AppSettings {
       if (result.error) setMessage({ kind: 'error', text: result.error });
       else if (result.warning) setMessage({ kind: 'warning', text: result.warning });
       else setMessage(null);
+      return !result.error;
     } catch {
       setMessage({ kind: 'error', text: 'The setting could not be changed.' });
+      return false;
     }
   }, []);
 
-  return { settings, update, message };
+  return { settings, loaded, update, message };
 }

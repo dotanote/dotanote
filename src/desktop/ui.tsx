@@ -161,3 +161,25 @@ export function Banner({
 export function PageTitle({ children }: { children: ReactNode }) {
   return <h1 className="text-lg font-semibold text-ink">{children}</h1>;
 }
+
+export function Wordmark() {
+  return (
+    <div className="flex items-center gap-1.5 px-3 pb-4 pt-5 text-lg font-semibold tracking-tight text-ink">
+      <span>dotanote</span>
+      <span aria-hidden="true" className="h-2 w-2 translate-y-0.5 rounded-full bg-accent" />
+    </div>
+  );
+}
+
+/** A quiet action that reads as a link, for the way out of a step. */
+export function LinkButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="text-sm text-muted underline decoration-line underline-offset-2 hover:text-ink"
+    >
+      {children}
+    </button>
+  );
+}

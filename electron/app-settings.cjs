@@ -10,6 +10,9 @@ const SETTINGS_FILE_PATH = ['settings', 'app.json'];
 
 const LANGUAGES = Object.freeze(['auto', 'es', 'en', 'ca']);
 
+/** The languages the first-run assistant offers; `auto` is not a language someone dictates in. */
+const PREFERRED_LANGUAGES = Object.freeze(['es', 'en', 'ca']);
+
 const DEFAULT_APP_SETTINGS = Object.freeze({
   language: 'auto',
   vad: true,
@@ -20,6 +23,8 @@ const DEFAULT_APP_SETTINGS = Object.freeze({
   pillPosition: DEFAULT_PILL_POSITION,
   openAtLogin: false,
   soundFeedback: false,
+  onboardingCompleted: false,
+  preferredLanguages: [],
 });
 
 const BOOLEAN_FIELDS = [
@@ -29,6 +34,7 @@ const BOOLEAN_FIELDS = [
   'showRecordingPill',
   'openAtLogin',
   'soundFeedback',
+  'onboardingCompleted',
 ];
 
 const STORED_FIELDS = [
@@ -41,6 +47,8 @@ const STORED_FIELDS = [
   'pillPosition',
   'openAtLogin',
   'soundFeedback',
+  'onboardingCompleted',
+  'preferredLanguages',
 ];
 
 function resolveSettingsPath(userDataPath) {
@@ -48,7 +56,12 @@ function resolveSettingsPath(userDataPath) {
 }
 
 function defaults() {
-  return { ...DEFAULT_APP_SETTINGS, customWords: [] };
+  return { ...DEFAULT_APP_SETTINGS, customWords: [], preferredLanguages: [] };
+}
+
+/** The offered languages of a list, once each and in the order given. */
+function normalizePreferredLanguages(list) {
+  return [...new Set(list.filter((code) => PREFERRED_LANGUAGES.includes(code)))];
 }
 
 /**
@@ -94,6 +107,21 @@ function parseAppSettingsPatch(patch) {
     parsed.customWords = normalizeCustomWords(patch.customWords);
   }
 
+  if (patch.preferredLanguages !== undefined) {
+    const list = patch.preferredLanguages;
+    const valid =
+      Array.isArray(list) &&
+      list.length > 0 &&
+      list.every((code) => PREFERRED_LANGUAGES.includes(code));
+    if (!valid) {
+      return {
+        ok: false,
+        error: `The preferred languages must be a list of at least one of ${PREFERRED_LANGUAGES.join(', ')}.`,
+      };
+    }
+    parsed.preferredLanguages = normalizePreferredLanguages(list);
+  }
+
   return { ok: true, patch: parsed };
 }
 
@@ -118,6 +146,9 @@ function readAppSettings(userDataPath) {
   }
   if (Array.isArray(stored.customWords)) {
     result.customWords = normalizeCustomWords(stored.customWords);
+  }
+  if (Array.isArray(stored.preferredLanguages)) {
+    result.preferredLanguages = normalizePreferredLanguages(stored.preferredLanguages);
   }
 
   return result;
@@ -146,7 +177,11 @@ function createAppSettingsStore({ userDataPath, read = readAppSettings, write = 
   let current = read(userDataPath);
 
   return {
-    get: () => ({ ...current, customWords: [...current.customWords] }),
+    get: () => ({
+      ...current,
+      customWords: [...current.customWords],
+      preferredLanguages: [...current.preferredLanguages],
+    }),
 
     update(patch) {
       const parsed = parseAppSettingsPatch(patch);
@@ -173,6 +208,7 @@ function createAppSettingsStore({ userDataPath, read = readAppSettings, write = 
 module.exports = {
   DEFAULT_APP_SETTINGS,
   LANGUAGES,
+  PREFERRED_LANGUAGES,
   SETTINGS_FILE_PATH,
   createAppSettingsStore,
   parseAppSettingsPatch,

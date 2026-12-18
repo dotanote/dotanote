@@ -51,6 +51,13 @@ function setMediaState(audio: HTMLAudioElement, state: { currentTime?: number; d
   }
 }
 
+/** The window shows nothing until the main process has answered, so wait for the sidebar. */
+async function renderApp() {
+  const view = render(<DesktopApp />);
+  await screen.findByRole('navigation', { name: 'Sections' });
+  return view;
+}
+
 beforeEach(() => {
   localStorage.clear();
   desktop = installDesktop();
@@ -82,7 +89,7 @@ afterEach(() => {
 describe('audio of a note', () => {
   it('shows a player only on the entries that have audio', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
 
     expect(await within(entryOf('second note')).findByRole('button', { name: 'Play audio' })).toBeInTheDocument();
     expect(within(entryOf('first note')).queryByRole('button', { name: 'Play audio' })).not.toBeInTheDocument();
@@ -93,7 +100,7 @@ describe('audio of a note', () => {
   it('shows no player when the app cannot list audio', async () => {
     delete (window as unknown as { dotanoteDesktop: { listRecordings?: unknown } }).dotanoteDesktop.listRecordings;
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     await screen.findByText('second note');
 
     expect(screen.queryByRole('button', { name: 'Play audio' })).not.toBeInTheDocument();
@@ -101,7 +108,7 @@ describe('audio of a note', () => {
 
   it('shows the length before playing and loads nothing until play', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     const player = await within(entryOf('second note')).findByRole('group', { name: 'Audio' });
 
     expect(player).toHaveTextContent('0:00 / 0:12');
@@ -111,7 +118,7 @@ describe('audio of a note', () => {
 
   it('reads the file through the app, plays it from a blob and pauses it', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     const item = entryOf('second note');
 
     fireEvent.click(await within(item).findByRole('button', { name: 'Play audio' }));
@@ -135,7 +142,7 @@ describe('audio of a note', () => {
 
   it('shows the elapsed and total time and fills the thin bar as it plays', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     const item = entryOf('second note');
     fireEvent.click(await within(item).findByRole('button', { name: 'Play audio' }));
     await waitFor(() => expect(play).toHaveBeenCalled(), WAIT);
@@ -158,7 +165,7 @@ describe('audio of a note', () => {
 
   it('goes back to the start when it ends and plays again without reading the file twice', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     const item = entryOf('second note');
     fireEvent.click(await within(item).findByRole('button', { name: 'Play audio' }));
     await waitFor(() => expect(play).toHaveBeenCalledTimes(1), WAIT);
@@ -180,7 +187,7 @@ describe('audio of a note', () => {
   it('says so when the file cannot be read, and shows no blob', async () => {
     readRecording.mockResolvedValue(null);
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     const item = entryOf('second note');
 
     fireEvent.click(await within(item).findByRole('button', { name: 'Play audio' }));
@@ -192,7 +199,7 @@ describe('audio of a note', () => {
 
   it('releases the blob when the entry goes away', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     const item = entryOf('second note');
     fireEvent.click(await within(item).findByRole('button', { name: 'Play audio' }));
     await waitFor(() => expect(play).toHaveBeenCalled(), WAIT);
@@ -204,7 +211,7 @@ describe('audio of a note', () => {
 
   it('deletes the audio of an entry together with the entry', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     const item = entryOf('second note');
     await within(item).findByRole('button', { name: 'Play audio' });
 
@@ -218,7 +225,7 @@ describe('audio of a note', () => {
 
   it('keeps the audio of the other entries when one entry is deleted', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     await within(entryOf('second note')).findByRole('button', { name: 'Play audio' });
 
     fireEvent.click(within(entryOf('first note')).getByRole('button', { name: 'Delete' }));
@@ -229,7 +236,7 @@ describe('audio of a note', () => {
 
   it('clears the history and every player, and asks the main process to delete all the audio', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     await screen.findByRole('button', { name: 'Play audio' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear all history' }));
@@ -249,7 +256,7 @@ describe('audio of a note', () => {
       return () => undefined;
     };
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     await screen.findByRole('button', { name: 'Play audio' });
 
     recordings = [];
@@ -264,7 +271,7 @@ describe('copy feedback', () => {
   it('shows a check, and no lightning, for a second and a half after a copy', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     const copy = within(entryOf('second note')).getByRole('button', { name: 'Copy' });
     expect(copy.querySelector('.lucide-copy')).not.toBeNull();
 
@@ -290,7 +297,7 @@ describe('copy feedback', () => {
   it('shows the failure state, not a check, when the copy failed', async () => {
     (desktop.bridge.copyText as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('no'));
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     const copy = within(entryOf('second note')).getByRole('button', { name: 'Copy' });
 
     fireEvent.click(copy);
@@ -304,7 +311,7 @@ describe('copy feedback', () => {
 describe('pin', () => {
   it('flips in the same render as the click, with no transition, and persists after', async () => {
     saveHistory(history());
-    render(<DesktopApp />);
+    await renderApp();
     const pin = within(entryOf('first note')).getByRole('button', { name: 'Pin' });
     expect(pin.className).not.toMatch(/transition/);
 
@@ -322,9 +329,9 @@ describe('pin', () => {
     });
   });
 
-  it('unpins at once as well', () => {
+  it('unpins at once as well', async () => {
     saveHistory(history().map((entry) => (entry.id === 'old' ? { ...entry, isPinned: true } : entry)));
-    render(<DesktopApp />);
+    await renderApp();
 
     fireEvent.click(within(entryOf('first note')).getByRole('button', { name: 'Unpin' }));
 

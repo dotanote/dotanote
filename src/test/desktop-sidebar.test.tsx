@@ -19,6 +19,13 @@ function outline(): string[] {
   );
 }
 
+/** The window shows nothing until the main process has answered, so wait for the sidebar. */
+async function renderApp() {
+  const view = render(<DesktopApp />);
+  await screen.findByRole('navigation', { name: 'Sections' });
+  return view;
+}
+
 beforeEach(() => {
   localStorage.clear();
   desktop = installDesktop();
@@ -31,8 +38,8 @@ afterEach(() => {
 });
 
 describe('sidebar', () => {
-  it('lists Home, Dictionary, a divider and the Settings group with its sections', () => {
-    render(<DesktopApp />);
+  it('lists Home, Dictionary, a divider and the Settings group with its sections', async () => {
+    await renderApp();
 
     expect(outline()).toEqual([
       'Home',
@@ -47,16 +54,16 @@ describe('sidebar', () => {
     ]);
   });
 
-  it('opens on Home, titled Home', () => {
-    render(<DesktopApp />);
+  it('opens on Home, titled Home', async () => {
+    await renderApp();
 
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     expect(within(nav()).getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
     expect(within(nav()).queryByRole('button', { name: 'History' })).not.toBeInTheDocument();
   });
 
-  it('shows the Settings group open, its sections indented under it', () => {
-    render(<DesktopApp />);
+  it('shows the Settings group open, its sections indented under it', async () => {
+    await renderApp();
 
     const toggle = within(nav()).getByRole('button', { name: 'Collapse settings' });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -69,7 +76,7 @@ describe('sidebar', () => {
   });
 
   it('opens General when the Settings label is clicked', async () => {
-    render(<DesktopApp />);
+    await renderApp();
 
     fireEvent.click(within(nav()).getByRole('button', { name: 'Settings' }));
 
@@ -79,7 +86,7 @@ describe('sidebar', () => {
 
   it('expands a collapsed group when the label is clicked, and never collapses an open one', async () => {
     localStorage.setItem(OPEN_KEY, 'false');
-    render(<DesktopApp />);
+    await renderApp();
     expect(within(nav()).queryByRole('button', { name: 'General' })).not.toBeInTheDocument();
 
     fireEvent.click(within(nav()).getByRole('button', { name: 'Settings' }));
@@ -96,8 +103,8 @@ describe('sidebar', () => {
     await screen.findByRole('heading', { name: 'General' });
   });
 
-  it('collapses and expands only with the chevron, and remembers it', () => {
-    const { unmount } = render(<DesktopApp />);
+  it('collapses and expands only with the chevron, and remembers it', async () => {
+    const { unmount } = await renderApp();
 
     fireEvent.click(within(nav()).getByRole('button', { name: 'Collapse settings' }));
 
@@ -108,7 +115,7 @@ describe('sidebar', () => {
     expect(outline()).toEqual(['Home', 'Dictionary', '---', 'Settings', '']);
 
     unmount();
-    render(<DesktopApp />);
+    await renderApp();
     expect(within(nav()).getByRole('button', { name: 'Expand settings' })).toBeInTheDocument();
 
     fireEvent.click(within(nav()).getByRole('button', { name: 'Expand settings' }));
@@ -117,7 +124,7 @@ describe('sidebar', () => {
   });
 
   it('keeps showing a settings page while the group is collapsed', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     fireEvent.click(within(nav()).getByRole('button', { name: 'Models' }));
     await screen.findByRole('heading', { name: 'Models' });
 
@@ -127,7 +134,7 @@ describe('sidebar', () => {
   });
 
   it('adds Cloud & Magic Format to the group only when Experimental is on', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     expect(within(nav()).queryByRole('button', { name: 'Cloud & Magic Format' })).not.toBeInTheDocument();
 
     fireEvent.click(within(nav()).getByRole('button', { name: 'Advanced' }));
@@ -148,7 +155,7 @@ describe('sidebar', () => {
   });
 
   it('moves between Home, Dictionary and the settings pages', async () => {
-    render(<DesktopApp />);
+    await renderApp();
 
     fireEvent.click(within(nav()).getByRole('button', { name: 'Dictionary' }));
     expect(await screen.findByRole('heading', { name: 'Dictionary' })).toBeInTheDocument();
@@ -170,7 +177,7 @@ describe('Dictionary page', () => {
   }
 
   it('explains the format with an example', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     await openDictionary();
 
     expect(screen.getByText(/One per line/)).toBeInTheDocument();
@@ -179,7 +186,7 @@ describe('Dictionary page', () => {
   });
 
   it('edits the custom words, one per line, and saves them when the field loses focus', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     const words = await openDictionary();
     await waitFor(() => expect(words).toHaveValue('Kubernetes'));
 
@@ -195,7 +202,7 @@ describe('Dictionary page', () => {
   });
 
   it('is no longer part of Advanced', async () => {
-    render(<DesktopApp />);
+    await renderApp();
     fireEvent.click(within(nav()).getByRole('button', { name: 'Advanced' }));
     await screen.findByRole('heading', { name: 'Advanced' });
 
