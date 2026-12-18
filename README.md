@@ -4,7 +4,7 @@
 
 [dotanote.com](https://dotanote.com)
 
-![dotanote home view](docs/screenshots/home.png)
+![dotanote home view: transcripts with audio, in English and Spanish](docs/screenshots/home.png)
 
 dotanote is free: no accounts, no subscriptions, no plan tiers. The desktop app transcribes on-device; cloud features only run with API keys you add yourself.
 
@@ -208,9 +208,19 @@ Every setting takes effect right away and is remembered between sessions.
 
 ### Screenshots
 
-| Dictionary                                                       | Settings                                           | Magic Formats                                                          |
-| ---------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------- |
-| ![Custom vocabulary dictionary](docs/screenshots/dictionary.png) | ![General settings](docs/screenshots/settings.png) | ![Magic Formats settings](docs/screenshots/settings-magic-formats.png) |
+The desktop window, with sample data:
+
+| Dictionary | General settings |
+| --- | --- |
+| ![Dictionary with custom words and replacements](docs/screenshots/dictionary.png) | ![General settings](docs/screenshots/settings-general.png) |
+| **Models** | **Advanced** |
+| ![Local speech models: active, installed and available](docs/screenshots/models.png) | ![Advanced settings](docs/screenshots/advanced.png) |
+
+The floating pill while recording and while transcribing:
+
+![Recording pill](docs/screenshots/pill-recording.png) ![Transcribing pill](docs/screenshots/pill-transcribing.png)
+
+To capture them again: `./node_modules/.bin/vite build`, then `./node_modules/.bin/electron tools/screenshots/capture.mjs`.
 
 ---
 
