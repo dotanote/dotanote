@@ -192,7 +192,9 @@ function sweepStaleSnapshots({
  * The old clipboard is saved, the text is written, the paste keystroke is
  * sent and, after the app had time to read it, the old content comes back
  * unless something else wrote to the clipboard in the meantime. When the
- * keystroke fails the text stays in the clipboard so the user can paste it.
+ * keystroke fails, by throwing or by answering `{ pasted: false, reason }`,
+ * the text stays in the clipboard so the user can paste it, and the paste
+ * rejects (with the reason, when there is one).
  */
 function pasteWithoutClobbering(text, deps) {
   // A second paste inside the restore window would snapshot the first
@@ -225,7 +227,13 @@ async function pasteOnce(
   let marker;
   try {
     marker = await pasteboard.writeText(text);
-    await sendPaste();
+    const outcome = await sendPaste();
+    // A keystroke that reports instead of throwing says why it did not land.
+    if (outcome?.pasted === false) {
+      throw Object.assign(new Error(`The paste did not reach the app: ${outcome.reason}.`), {
+        reason: outcome.reason,
+      });
+    }
   } catch (error) {
     if (snapshot) pasteboard.dispose(snapshot);
     throw error;
