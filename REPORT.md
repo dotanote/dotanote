@@ -160,3 +160,38 @@ Haz la prueba manual de arriba y graba tus 6 frases con `bin/bench --record`. De
 
 - Prueba manual de la app instalada: Fn, Esc, idiomas, borrar historial desde el menú con la ventana cerrada.
 - Abrir al iniciar sesión, icono propio de la app, pastilla flotante de grabación y dictados largos con Whisper siguen sin hacer.
+
+## Fase 4: tan simple como Handy — hecha (falta tu prueba en el Mac)
+
+### Qué hice
+
+- Estudié Handy (MIT, github.com/cjpais/Handy) solo como referencia de experiencia; no copié código ni imágenes.
+- Atajo **Auto** por defecto (mantener Fn graba mientras lo apretás; un toque fija la grabación), Esc cancela. Menú: Copiar última transcripción y Cancelar. Ajustes: abrir al iniciar sesión y sonidos.
+- **Ventana nueva** de 720×600: Home (historial con audio), Dictionary, y Settings ▾ con General, Models, Advanced y About. Magic Format y claves solo con Experimental. La app web queda como estaba.
+- **Pegado confiable:** Cmd+V por CGEvent (solo pide Accesibilidad) y vuelve a la app donde estabas al empezar a grabar. Si falla, el texto queda en el portapapeles y te avisa.
+- **Píldora** igual a la de la app (idioma, punto rojo, tiempo, barras, Esc), arrastrable, con 6 posiciones y vista previa.
+- **Audio por nota** en `~/Library/Application Support/dotanote/recordings`, se borra con la nota o con Clear all history. Check al copiar, pin instantáneo, icono nuevo de Magic Format, iconos de 1 px.
+- **Asistente de primer uso** (idiomas, permisos, modelo, prueba, listo) y "Run setup again" en About.
+- Fotos nuevas en el README.
+- PRs mergeados a main: #18, #19, #20 y el de esta fase.
+
+### Qué funciona (salida real)
+
+```text
+$ pnpm test         → Test Files 108 passed (108) · Tests 2013 passed (2013)
+$ pnpm type-check   → exit 0
+$ pnpm lint         → 0 errors, 103 warnings
+$ pnpm build        → exit 0
+$ pnpm desktop:smoke samples/es-01.wav → SMOKE_OK
+```
+
+### Qué falló o queda pendiente
+
+- Sin probar en pantalla real: Fn dentro del asistente, permisos reales, arrastre de la píldora, reproducción de un audio real y "abrir al iniciar sesión".
+- En la ventana de 720×600 la tercera tarjeta del paso Modelo pide un poco de scroll.
+- El README dice "Audio is never stored" y menciona exportación automática; con el audio por nota y la ventana nueva (sin exportación) esas dos frases ya no son exactas. No las cambié porque son tu texto.
+- Lint: 103 avisos de estilo heredados (0 errores).
+
+### Siguiente paso
+
+Abrí `~/Applications/dotanote.app`, concedé los permisos a dotanote y probá: Fn en otra app, arrastrar la píldora, el audio de una nota nueva y Copiar.
