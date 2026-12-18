@@ -31,6 +31,7 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - [ ] T2c Pill: same look as the app recording pill (language, red dot, timer, level meter, Esc), drag to move with snap to the six positions, visible preview when moving | S7 | worker after T2 | commit: —
 - [ ] T5 New window: sidebar Home / Dictionary / divider / Settings group (S9); Home history: audio per note (file under userData/recordings, play, deleted with the note and with clear all), check after copy, instant pin, Magic Format four-point star icon, 1 px icon strokes | S8, S9 | worker after T2c | commit: —
 - [-] T6 (dropped, L8) Old web window: Settings as a collapsible group in the left sidebar (open by default, its sections listed there), check after copy, instant pin, Magic Format icon, 1 px icon strokes; audio per note in the browser if cheap | S8 | worker (parallel, disjoint files) | commit: —
+- [ ] T7 New app screenshots for the README (docs/screenshots/): the new window (Home with sample transcripts, Dictionary, Settings sections) and the floating pill, sample data only, no personal paths or keys; replace home.png and update the README screenshot section | L10 | worker after T5 | commit: —
 - [ ] T3 First-run assistant | S4 | worker | commit: —
 - [ ] T4 Package, smoke, push, PR and merge; update REPORT.md | S1 | inline | commit: —
 
@@ -45,3 +46,4 @@ Format: `- [ ] <id> <task> | <S#> | <route> | commit: <sha or —>`
 - **L7** (user, 2026-12-18): "vamos ocnla versio nueva. Ahora recuerda que el orden de la barra a la izq es: home / dictionary / ------- / Settings  (v) / 1 2 3 4 5". The new window is the desktop UI; its sidebar takes this order (S9). The web window keeps T6, which already gives it the same order.
 - **L8** (user, 2026-12-18): "nos vamos a quedar solo con la ventana nueva." T6 dropped (its worker had been interrupted by a host restart and left no changes). The pill/paste worker was interrupted too; relaunched with a handoff on its partial diff (4 failing pill-chooser tests, recording-pill test not loading, overlay untouched).
 - **L9** (user): web app — "Dejarla como está, sin cambios". The Mac uses only the new window; the web app stays as is.
+- **L10** (user): "Eso. Reescribir el README: ..." (README intro, status and benchmark replaced verbatim, 4ccf7b2) — then "añadir nuevas fotos de la app". Screenshots wait for T5 so they show the final sidebar (Home / Dictionary / Settings) and the new pill.
