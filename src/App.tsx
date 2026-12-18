@@ -1028,7 +1028,6 @@ export default function App() {
               shortcuts={shortcuts}
               setShortcuts={setShortcuts}
               isMac={isMac}
-              isBusy={isRecording || isProcessing}
               historyCount={history.length}
               onClearHistory={handleClearHistory}
             />

@@ -9,7 +9,7 @@ import { contentSecurityPolicy } from './vite.csp';
 export default defineConfig(({ mode }) => {
   if (mode === 'test') {
     // Simulate a machine that still exports bundled API keys. The app must
-    // ignore them and use only the keys entered in Settings (task 1.5 / S8).
+    // ignore them and use only the keys entered in Settings.
     // Vite snapshots the environment into `import.meta.env` when the process
     // starts, so these are the values the modules under test can actually see.
     // They are fake on purpose: no test may reach a real provider.
@@ -42,8 +42,6 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
     },
   };

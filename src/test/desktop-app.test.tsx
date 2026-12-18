@@ -366,7 +366,7 @@ describe('About', () => {
 
     expect(await screen.findByText('1.2.3')).toBeInTheDocument();
     expect(screen.getByText('Made by Sebastian Lopez')).toBeInTheDocument();
-    expect(screen.getByText('Free and open source at launch.')).toBeInTheDocument();
+    expect(screen.getByText('Free and open source (MIT).')).toBeInTheDocument();
     expect(screen.getByText(/sherpa-onnx \(Apache-2.0\)/)).toBeInTheDocument();
     expect(screen.getByText('Parakeet v3 attribution')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'CC-BY-4.0' }).length).toBeGreaterThan(0);

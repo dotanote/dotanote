@@ -1,4 +1,4 @@
-# FLEURS benchmark (`pnpm bench`)
+# FLEURS benchmark (`pnpm bench:fleurs`)
 
 Scores the local models on real speech with reference transcripts. It loads them through the app's own `electron/recognizer.cjs` and `electron/model-catalog.cjs` from `~/Library/Application Support/dotanote/models/` (read only). For a quick check on your own audio use [`bin/bench`](../bench/README.md).
 
@@ -6,7 +6,7 @@ Scores the local models on real speech with reference transcripts. It loads them
 
 ```sh
 node tools/benchmark/prepare-dataset.mjs [--count 20]   # once; needs curl, tar and ffmpeg
-pnpm bench                                               # every model in the catalog, all languages
+pnpm bench:fleurs                                          # every model in the catalog, all languages
 node tools/benchmark/run.mjs --models parakeet-ultra-int8 --langs es,fr --limit 5
 ```
 

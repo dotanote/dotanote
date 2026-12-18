@@ -33,7 +33,7 @@ export function AboutPage({ info, catalog, onRunSetup }: AboutPageProps) {
         <Row label="Version" description="Speak instead of typing, on your Mac.">
           <span className="text-sm text-ink">{info?.version ?? ''}</span>
         </Row>
-        <Row label="Made by Sebastian Lopez" description="Free and open source at launch." />
+        <Row label="Made by Sebastian Lopez" description="Free and open source (MIT)." />
         {info && (
           <Row label="App data folder" description={<span className="break-all">{info.dataPath}</span>}>
             {canOpenFolder && <Button onClick={() => void openFolder()}>Open</Button>}
