@@ -1,41 +1,45 @@
 # dotanote
 
-Speak instead of typing. dotanote turns your voice into text and keeps every transcript in a history you can copy from. The desktop app runs the speech model on your own computer, so the audio never leaves it.
+**Offline voice dictation for macOS.** Tap Fn, speak, and the text appears wherever your cursor is. The speech model runs on your own Mac, so your voice never leaves it.
 
-The app is free: it has no accounts, no subscriptions and no plan tiers. The desktop app transcribes on your own computer; the web app uses the API keys you enter yourself.
+[dotanote.com](https://dotanote.com)
 
-![dotanote home view with transcription history and stats dashboard](docs/screenshots/home.png)
+![dotanote home view](docs/screenshots/home.png)
 
-_Screenshots use sample data._
+dotanote is free: no accounts, no subscriptions, no plan tiers. The desktop app transcribes on-device; cloud features only run with API keys you add yourself.
 
-> The repository is private. Access is granted by invitation.
+## What it does
 
----
-
-## At a glance
-
-|                     | Web app                                           | Desktop app (macOS)                                           |
-| ------------------- | ------------------------------------------------- | ------------------------------------------------------------- |
-| Speech to text      | Cloud: Groq (Whisper), then Gemini — your own key | **On-device**: NVIDIA Parakeet TDT 0.6B v3; cloud as fallback |
-| Works offline       | No                                                | Yes                                                           |
-| API key needed      | Yes, for any transcription                        | No (only for cloud features)                                  |
-| Text rewriting      | Magic Format, cloud LLMs with your own key        | Same                                                          |
-| History + clipboard | Yes                                               | Yes                                                           |
+- **On-device speech-to-text.** NVIDIA Parakeet TDT 0.6B v3 runs locally through sherpa-onnx. It works offline and detects the language on its own. Whisper, Canary and Nemotron models are available too.
+- **Dictate into any app.** dotanote lives in the menu bar. Tap **Fn** to start, tap again to stop, and the text is pasted at the cursor. Your clipboard is restored afterwards.
+- **Clean transcripts.** Silero VAD trims silence and skips the paste when nobody spoke. Filler words are removed, and a custom dictionary fixes names and terms.
+- **Magic Format.** Optionally rewrite a transcript with an LLM and translate it to English, Spanish, French or Portuguese.
+- **History and export.** Every transcript stays in your history, with automatic export to Markdown, plain text or PDF. Audio is never stored.
 
 ## Status
 
-| Area                                                    | State                                        |
-| ------------------------------------------------------- | -------------------------------------------- |
-| Web app with cloud transcription                        | Works                                        |
-| Desktop app on macOS Intel with on-device transcription | Works; `pnpm desktop:package` installs the app |
-| Menu bar app, Fn shortcut (auto, hold or toggle), paste without touching the clipboard, dictation settings | Built; manual macOS check pending |
-| Windows, Apple Silicon, on-device engine on the web     | Planned                                      |
+| Area | State |
+| --- | --- |
+| Desktop app, macOS Intel, on-device transcription | v1: works and installs as `dotanote.app` |
+| Menu bar, Fn dictation, paste into other apps | Built; manual check on macOS in progress |
+| Web app with cloud transcription (your own key) | Works |
+| Apple Silicon, Windows | Planned |
 
-Known issue: the first desktop start takes a few minutes, mostly to unpack the model (about 1–2 minutes after the download).
+## Choosing the model: benchmark
 
-The full plan, decisions and evidence live in [`odd/tasks/local-voice-dictation.md`](odd/tasks/local-voice-dictation.md).
+`bin/bench` runs each model on the same audio and reports word error rate (WER), real-time factor (RTF, lower is faster) and peak memory. Intel i7-9750H, CPU only, 3 Spanish and 3 English samples:
 
----
+| Model | WER es | WER en | RTF | Peak RAM (MiB) | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Parakeet Ultra | 4.0 % | 6.7 % | 0.077 | 1582 | Best balance |
+| Canary 180M Flash | 4.0 % | 0.0 % | 0.113 | 788 | Fast and light; no Catalan |
+| Parakeet TDT 0.6B v3 | 4.0 % | 9.5 % | 0.113 | 1595 | Good (default) |
+| Nemotron Streaming 3.5 | 8.2 % | 8.6 % | 0.250 | 1595 | Drops the first word |
+| Whisper Small | 2.0 % | 6.7 % | 0.470 | 1682 | Borderline; useful for Catalan |
+| Whisper Large v3 Turbo | 4.0 % | 6.7 % | 0.878 | 2445 | Too slow without a GPU |
+| Whisper Medium | 2.1 % | 6.7 % | 1.909 | 3089 | Too slow (2× real time) |
+
+With six short samples, differences of a few points are noise; rerun it on your own voice with `bin/bench --record`.
 
 ## Quick start
 
