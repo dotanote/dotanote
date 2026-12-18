@@ -24,6 +24,13 @@ interface Channels {
   remove: string;
 }
 
+interface MainChannels {
+  saveRecording: string;
+  listRecordings: string;
+  readRecording: string;
+  removeRecording: string;
+}
+
 type Handler = (event: { senderFrame?: { url: string } }, ...args: unknown[]) => unknown;
 
 const recordingsModule = require('../../electron/recordings.cjs') as {
@@ -33,7 +40,7 @@ const recordingsModule = require('../../electron/recordings.cjs') as {
   registerRecordingHandlers(options: {
     ipcMain: { handle(channel: string, handler: Handler): void };
     recordings: Recordings;
-    channels: Channels;
+    channels: MainChannels;
     isTrustedUrl(url: string): boolean;
   }): void;
 };
@@ -261,6 +268,13 @@ describe('recordings: IPC handlers', () => {
     read: 'rec:read',
     remove: 'rec:remove',
   };
+  // The names the main process passes, from its CHANNELS object.
+  const mainChannels = {
+    saveRecording: channels.save,
+    listRecordings: channels.list,
+    readRecording: channels.read,
+    removeRecording: channels.remove,
+  };
   const TRUSTED = 'file:///app/dist/desktop.html';
   const trusted = { senderFrame: { url: TRUSTED } };
   const stranger = { senderFrame: { url: 'https://example.com/' } };
@@ -272,7 +286,7 @@ describe('recordings: IPC handlers', () => {
     registerRecordingHandlers({
       ipcMain: { handle: (channel, handler) => void (handlers[channel] = handler) },
       recordings,
-      channels,
+      channels: mainChannels,
       isTrustedUrl: (url) => url === TRUSTED,
     });
   });
@@ -348,7 +362,7 @@ describe('recordings: IPC handlers', () => {
     registerRecordingHandlers({
       ipcMain: { handle: (channel, handler) => void (local[channel] = handler) },
       recordings: broken,
-      channels,
+      channels: mainChannels,
       isTrustedUrl: () => true,
     });
 
