@@ -1,5 +1,3 @@
-import { useState } from 'react';
-
 import { AppSettings } from '../../hooks/useAppSettings';
 import { getDesktopBridge } from '../../services/engines/desktopBridge';
 import { PillPosition } from '../../types';
@@ -14,9 +12,6 @@ const PILL_POSITIONS: { value: PillPosition; label: string }[] = [
   { value: 'top-right', label: 'Top right' },
 ];
 
-const CUSTOM_WORDS_HELP =
-  'One per line. A plain word fixes its spelling ("Kubernetes"). Use "wrong -> right" to replace a phrase ("dota note -> dotanote").';
-
 interface AdvancedPageProps {
   app: AppSettings;
   experimental: boolean;
@@ -25,15 +20,7 @@ interface AdvancedPageProps {
 
 export function AdvancedPage({ app, experimental, onExperimentalChange }: AdvancedPageProps) {
   const { settings, update } = app;
-  const [wordsDraft, setWordsDraft] = useState<string | null>(null);
   const canMovePill = typeof getDesktopBridge()?.openPillChooser === 'function';
-
-  const saveWords = () => {
-    if (wordsDraft === null) return;
-    const entries = wordsDraft.split('\n');
-    setWordsDraft(null);
-    void update({ customWords: entries });
-  };
 
   return (
     <div className="space-y-5">
@@ -107,20 +94,6 @@ export function AdvancedPage({ app, experimental, onExperimentalChange }: Advanc
             onChange={(value) => void update({ removeFillers: value })}
           />
         </Row>
-        <div className="space-y-2 px-4 py-3">
-          <div className="text-sm font-medium text-ink">Custom words</div>
-          <p className="text-xs text-muted">{CUSTOM_WORDS_HELP}</p>
-          <textarea
-            aria-label="Custom words"
-            rows={4}
-            disabled={!settings}
-            value={wordsDraft ?? settings?.customWords.join('\n') ?? ''}
-            onChange={(event) => setWordsDraft(event.target.value)}
-            onBlur={saveWords}
-            placeholder={'Kubernetes\ndota note -> dotanote'}
-            className="w-full rounded-lg border border-line bg-canvas p-3 font-mono text-sm text-ink focus:border-accent focus:outline-none"
-          />
-        </div>
       </Section>
 
       <Section title="Experimental">
