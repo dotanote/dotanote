@@ -7,16 +7,14 @@
       content="default-src 'none'; script-src 'self'; style-src 'self'"
     />
     <title>dotanote</title>
+    <link rel="stylesheet" href="capsule.css" />
     <link rel="stylesheet" href="overlay.css" />
   </head>
   <body>
-    <div id="pill" data-state="idle">
-      <span id="indicator" class="indicator"></span>
-      <span id="label" class="label"></span>
-      <span id="timer" class="timer"></span>
-      <span id="hint" class="hint"></span>
-    </div>
+    <div id="pill" data-state="idle"></div>
     <script src="long-press.js"></script>
+    <script src="press-gesture.js"></script>
+    <script src="capsule.js"></script>
     <script src="overlay.js"></script>
   </body>
 </html>

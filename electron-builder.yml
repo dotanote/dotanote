@@ -13,6 +13,7 @@ files:
   - '!electron/launch.mjs'
   - '!electron/assets/generate-tray-icons.mjs'
   - '!electron/assets/generate-app-icon.mjs'
+  - '!electron/assets/generate-sounds.mjs'
   - '!node_modules/**'
   - node_modules/sherpa-onnx-node/**
   - node_modules/sherpa-onnx-darwin-x64/**

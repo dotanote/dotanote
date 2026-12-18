@@ -10,7 +10,9 @@ interface PillView {
   visible: boolean;
   state: 'idle' | 'recording' | 'transcribing';
   label: string;
+  language: string;
   timer: string;
+  bars: number[];
   hint: string;
 }
 
@@ -49,13 +51,33 @@ interface PillModule {
   PILL_FADE_MS: number;
   PILL_POINTER_CHANNEL: string;
   PILL_LONG_PRESS_CHANNEL: string;
+  PILL_DRAG_CHANNEL: string;
+  PILL_PREVIEW_MS: number;
+  PILL_BAR_COUNT: number;
+  PILL_BAR_MIN_PX: number;
+  PILL_BAR_MAX_PX: number;
+  PILL_LEVEL_MIN_INTERVAL_MS: number;
+  PILL_DRAG_THRESHOLD_PX: number;
   PILL_POSITIONS: PillPosition[];
   DEFAULT_PILL_POSITION: PillPosition;
   isPillPosition(value: unknown): boolean;
   parsePillPointer(payload: unknown): { ok: true; inside: boolean } | { ok: false };
 
+  parsePillDrag(
+    payload: unknown
+  ): { ok: true; phase: 'start' } | { ok: true; phase: 'move' | 'end'; dx: number; dy: number } | { ok: false };
+  parsePillLevel(value: unknown): { ok: true; level: number } | { ok: false };
+  formatLanguageChip(language: unknown): string;
+  buildBarHeights(levels: number[]): number[];
+  nearestPillPosition(workArea: Bounds, point: { x: number; y: number }): PillPosition;
+
   formatElapsed(milliseconds: number): string;
-  buildPillView(input: { state: string; elapsedMs?: number }): PillView;
+  buildPillView(input: {
+    state: string;
+    elapsedMs?: number;
+    language?: string;
+    levels?: number[];
+  }): PillView;
   computePillBounds(workArea: Bounds, position?: string): Bounds;
   buildPillWindowOptions(input: { platform: string; preload: string }): Record<string, unknown>;
   createPillWindow(input: {
@@ -69,10 +91,16 @@ interface PillModule {
     getWorkArea: () => Bounds;
     isEnabled: () => boolean;
     getPosition?: () => string;
+    getLanguage?: () => string;
+    getWorkAreaAt?: (point: { x: number; y: number }) => Bounds;
     onLongPress?: () => void;
+    onMoved?: (position: PillPosition) => void;
   }): {
     sync(state: string): void;
     reposition(): void;
+    preview(): void;
+    setLevel(value: unknown): void;
+    handleDrag(sender: unknown, payload: unknown): void;
     handlePointer(sender: unknown, payload: unknown): void;
     handleLongPress(sender: unknown, ...extra: unknown[]): void;
     destroy(): void;
@@ -81,6 +109,10 @@ interface PillModule {
 }
 
 const pill = require('../../electron/recording-pill.cjs') as PillModule;
+
+function filled(count: number, value: number): number[] {
+  return Array.from({ length: count }, () => value);
+}
 
 describe('formatElapsed', () => {
   it.each([
@@ -97,35 +129,200 @@ describe('formatElapsed', () => {
   });
 });
 
+describe('formatLanguageChip', () => {
+  it.each([
+    ['auto', 'AUTO'],
+    ['es', 'ES'],
+    ['en', 'EN'],
+    ['yue', 'YUE'],
+    ['', 'AUTO'],
+    [undefined, 'AUTO'],
+    [null, 'AUTO'],
+    [42, 'AUTO'],
+    ['spanish-castilian', 'SPAN'],
+  ])('shows %j as %s', (language, chip) => {
+    expect(pill.formatLanguageChip(language)).toBe(chip);
+  });
+});
+
+describe('buildBarHeights', () => {
+  it('has the same number of bars as the capsule of the app', () => {
+    expect(pill.PILL_BAR_COUNT).toBe(9);
+    expect(pill.buildBarHeights([])).toHaveLength(9);
+  });
+
+  it('keeps every bar at its smallest height when there is no level', () => {
+    expect(pill.buildBarHeights([])).toEqual(filled(9, pill.PILL_BAR_MIN_PX));
+    expect(pill.buildBarHeights(filled(9, 0))).toEqual(filled(9, pill.PILL_BAR_MIN_PX));
+  });
+
+  it('draws a full level at the largest height', () => {
+    expect(pill.buildBarHeights(filled(9, 1))).toEqual(filled(9, pill.PILL_BAR_MAX_PX));
+  });
+
+  it('puts the newest level on the right and scales the others between the limits', () => {
+    const bars = pill.buildBarHeights([0.5]);
+
+    expect(bars.slice(0, 8)).toEqual(filled(8, pill.PILL_BAR_MIN_PX));
+    expect(bars[8]).toBe(Math.round(pill.PILL_BAR_MIN_PX + 0.5 * (pill.PILL_BAR_MAX_PX - pill.PILL_BAR_MIN_PX)));
+  });
+
+  it('shows only the latest nine levels, oldest on the left', () => {
+    const levels = [1, 1, 0, 0.25, 0.5, 0.75, 1, 0.5, 0.25, 0];
+    const bars = pill.buildBarHeights(levels);
+
+    expect(bars).toEqual(pill.buildBarHeights(levels.slice(-9)));
+    // The first of the ten levels is gone: the oldest one kept is the second 1.
+    expect(bars[0]).toBe(pill.PILL_BAR_MAX_PX);
+    expect(bars[1]).toBe(pill.PILL_BAR_MIN_PX);
+    expect(bars[5]).toBe(pill.PILL_BAR_MAX_PX);
+    expect(bars[8]).toBe(pill.PILL_BAR_MIN_PX);
+  });
+
+  it('never leaves the limits and returns whole pixels', () => {
+    const bars = pill.buildBarHeights([-3, 7, 0.333, Number.NaN, 0.777]);
+
+    for (const height of bars) {
+      expect(Number.isInteger(height)).toBe(true);
+      expect(height).toBeGreaterThanOrEqual(pill.PILL_BAR_MIN_PX);
+      expect(height).toBeLessThanOrEqual(pill.PILL_BAR_MAX_PX);
+    }
+  });
+});
+
 describe('buildPillView', () => {
-  it('shows the elapsed time and the cancel hint while recording', () => {
-    expect(pill.buildPillView({ state: 'recording', elapsedMs: 7000 })).toEqual({
+  const idleBars = filled(9, 3);
+
+  it('shows the language, the elapsed time, the level bars and the Esc hint while recording', () => {
+    expect(
+      pill.buildPillView({ state: 'recording', elapsedMs: 7000, language: 'es', levels: [1] })
+    ).toEqual({
       visible: true,
       state: 'recording',
-      label: 'Recording',
+      label: '',
+      language: 'ES',
       timer: '0:07',
-      hint: 'Esc to cancel',
+      bars: [...idleBars.slice(0, 8), pill.PILL_BAR_MAX_PX],
+      hint: 'Esc',
     });
   });
 
-  it('shows only the label while transcribing', () => {
-    expect(pill.buildPillView({ state: 'transcribing', elapsedMs: 7000 })).toEqual({
+  it('shows AUTO and quiet bars when no language and no level are known', () => {
+    const view = pill.buildPillView({ state: 'recording', elapsedMs: 0 });
+
+    expect(view.language).toBe('AUTO');
+    expect(view.bars).toEqual(idleBars);
+  });
+
+  it('shows the language and the transcribing label, without timer, bars or hint, while transcribing', () => {
+    expect(
+      pill.buildPillView({ state: 'transcribing', elapsedMs: 7000, language: 'en', levels: [1] })
+    ).toEqual({
       visible: true,
       state: 'transcribing',
       label: 'Transcribing…',
+      language: 'EN',
       timer: '',
+      bars: [],
       hint: '',
     });
   });
 
   it.each(['idle', 'loading', 'nonsense'])('hides for %s', (state) => {
-    expect(pill.buildPillView({ state })).toEqual({
+    expect(pill.buildPillView({ state, language: 'es', levels: [1] })).toEqual({
       visible: false,
       state: 'idle',
       label: '',
+      language: '',
       timer: '',
+      bars: [],
       hint: '',
     });
+  });
+});
+
+describe('parsePillLevel', () => {
+  it.each([0, 0.25, 1])('accepts %s', (level) => {
+    expect(pill.parsePillLevel(level)).toEqual({ ok: true, level });
+  });
+
+  it.each([-0.01, 1.01, Number.NaN, Infinity, '0.5', null, undefined, {}, [0.5], true])(
+    'rejects %j',
+    (value) => {
+      expect(pill.parsePillLevel(value)).toEqual({ ok: false });
+    }
+  );
+});
+
+describe('parsePillDrag', () => {
+  it('accepts a start with nothing else', () => {
+    expect(pill.parsePillDrag({ phase: 'start' })).toEqual({ ok: true, phase: 'start' });
+  });
+
+  it.each(['move', 'end'] as const)('accepts a %s with finite deltas', (phase) => {
+    expect(pill.parsePillDrag({ phase, dx: -120.5, dy: 30 })).toEqual({ ok: true, phase, dx: -120.5, dy: 30 });
+  });
+
+  it.each([
+    undefined,
+    null,
+    'start',
+    [],
+    {},
+    { phase: 'drop' },
+    { phase: 'start', dx: 1, dy: 1 },
+    { phase: 'start', extra: 1 },
+    { phase: 'move' },
+    { phase: 'move', dx: 1 },
+    { phase: 'move', dx: '1', dy: 2 },
+    { phase: 'move', dx: Number.NaN, dy: 2 },
+    { phase: 'move', dx: 1, dy: Infinity },
+    { phase: 'move', dx: 100_000, dy: 0 },
+    { phase: 'end', dx: 0, dy: -100_000 },
+    { phase: 'move', dx: 1, dy: 2, extra: 3 },
+  ])('rejects %j', (payload) => {
+    expect(pill.parsePillDrag(payload)).toEqual({ ok: false });
+  });
+});
+
+describe('nearestPillPosition', () => {
+  const area = { x: 100, y: 25, width: 1440, height: 800 };
+
+  function centreOf(position: PillPosition) {
+    const bounds = pill.computePillBounds(area, position);
+    return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  }
+
+  it.each(pill.PILL_POSITIONS)('snaps the centre of the %s spot to itself', (position) => {
+    expect(pill.nearestPillPosition(area, centreOf(position))).toBe(position);
+  });
+
+  it.each<[string, { x: number; y: number }, PillPosition]>([
+    ['the bottom edge, a little left of the middle', { x: 700, y: 800 }, 'bottom-center'],
+    ['the far bottom left corner of the screen', { x: 100, y: 825 }, 'bottom-left'],
+    ['the far top right corner of the screen', { x: 1540, y: 25 }, 'top-right'],
+    ['just above the middle of the screen, left of centre', { x: 500, y: 300 }, 'top-left'],
+    ['just below the middle of the screen, right of centre', { x: 1200, y: 600 }, 'bottom-right'],
+    ['right of the screen', { x: 5000, y: 5000 }, 'bottom-right'],
+    ['left of and above the screen', { x: -5000, y: -5000 }, 'top-left'],
+  ])('snaps %s', (_name, point, expected) => {
+    expect(pill.nearestPillPosition(area, point)).toBe(expected);
+  });
+
+  it('chooses between top and bottom by the line half way between the two rows', () => {
+    const middle = (centreOf('top-center').y + centreOf('bottom-center').y) / 2;
+
+    expect(pill.nearestPillPosition(area, { x: 820, y: middle - 20 })).toBe('top-center');
+    expect(pill.nearestPillPosition(area, { x: 820, y: middle + 20 })).toBe('bottom-center');
+  });
+
+  it('works on a display that is not at the origin', () => {
+    const second = { x: -1920, y: -300, width: 1920, height: 1080 };
+    const bounds = pill.computePillBounds(second, 'top-left');
+
+    expect(
+      pill.nearestPillPosition(second, { x: bounds.x + bounds.width / 2 + 10, y: bounds.y + 40 })
+    ).toBe('top-left');
   });
 });
 
@@ -850,6 +1047,486 @@ describe('the recording pill controller', () => {
   });
 });
 
+describe('the recording pill language, level, drag and preview', () => {
+  const workArea = { x: 0, y: 25, width: 1440, height: 800 };
+  let current: ReturnType<typeof fakeWindow>;
+  let enabled: boolean;
+  let language: string;
+  let onMoved: Mock<(position: PillPosition) => void>;
+  let controller: ReturnType<PillModule['createRecordingPill']>;
+  const created: ReturnType<PillModule['createRecordingPill']>[] = [];
+
+  function make(options: { getWorkAreaAt?: (point: { x: number; y: number }) => Bounds } = {}) {
+    const next = pill.createRecordingPill({
+      createWindow: () => current.window,
+      getWorkArea: () => workArea,
+      isEnabled: () => enabled,
+      getLanguage: () => language,
+      onMoved,
+      ...options,
+    });
+    created.push(next);
+    return next;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    current = fakeWindow();
+    enabled = true;
+    language = 'es';
+    onMoved = vi.fn<(position: PillPosition) => void>();
+    controller = make();
+  });
+
+  afterEach(() => {
+    created.splice(0).forEach((item) => item.destroy());
+    vi.useRealTimers();
+  });
+
+  describe('language chip', () => {
+    it('shows the language of the settings while recording and while transcribing', () => {
+      controller.sync('recording');
+      expect(current.views.at(-1)?.language).toBe('ES');
+
+      language = 'auto';
+      controller.sync('transcribing');
+      expect(current.views.at(-1)?.language).toBe('AUTO');
+    });
+
+    it('follows a language changed during the recording at the next tick', () => {
+      controller.sync('recording');
+
+      language = 'en';
+      vi.advanceTimersByTime(1000);
+
+      expect(current.views.at(-1)?.language).toBe('EN');
+    });
+
+    it('shows AUTO when the controller is given no language', () => {
+      controller.destroy();
+      controller = pill.createRecordingPill({
+        createWindow: () => current.window,
+        getWorkArea: () => workArea,
+        isEnabled: () => true,
+      });
+
+      controller.sync('recording');
+
+      expect(current.views.at(-1)?.language).toBe('AUTO');
+    });
+  });
+
+  describe('level meter', () => {
+    it('draws the level on the right-most bar while recording', () => {
+      controller.sync('recording');
+
+      controller.setLevel(1);
+
+      const view = current.views.at(-1);
+      expect(view?.state).toBe('recording');
+      expect(view?.bars.at(-1)).toBe(pill.PILL_BAR_MAX_PX);
+      expect(view?.bars[0]).toBe(pill.PILL_BAR_MIN_PX);
+    });
+
+    it('scrolls older levels to the left and keeps them across the clock tick', () => {
+      controller.sync('recording');
+
+      controller.setLevel(1);
+      vi.advanceTimersByTime(pill.PILL_LEVEL_MIN_INTERVAL_MS);
+      controller.setLevel(0);
+      vi.advanceTimersByTime(1000);
+
+      const bars = current.views.at(-1)?.bars ?? [];
+      expect(bars.at(-1)).toBe(pill.PILL_BAR_MIN_PX);
+      expect(bars.at(-2)).toBe(pill.PILL_BAR_MAX_PX);
+    });
+
+    it('drops levels that arrive faster than the minimum interval', () => {
+      controller.sync('recording');
+      const before = current.views.length;
+
+      controller.setLevel(0.2);
+      vi.advanceTimersByTime(pill.PILL_LEVEL_MIN_INTERVAL_MS - 1);
+      controller.setLevel(0.9);
+      expect(current.views).toHaveLength(before + 1);
+
+      vi.advanceTimersByTime(1);
+      controller.setLevel(0.9);
+      expect(current.views).toHaveLength(before + 2);
+    });
+
+    it('allows at most about fifteen redraws a second from a flood of levels', () => {
+      controller.sync('recording');
+      const before = current.views.length;
+
+      for (let elapsed = 0; elapsed < 900; elapsed += 5) {
+        controller.setLevel(0.5);
+        vi.advanceTimersByTime(5);
+      }
+
+      // The clock adds nothing before its first second.
+      expect(current.views.length - before).toBeLessThanOrEqual(Math.ceil(900 / pill.PILL_LEVEL_MIN_INTERVAL_MS));
+    });
+
+    it.each([-0.1, 1.1, Number.NaN, '0.5', null, undefined, {}])('ignores the value %j', (value) => {
+      controller.sync('recording');
+      const before = current.views.length;
+
+      controller.setLevel(value);
+
+      expect(current.views).toHaveLength(before);
+    });
+
+    it('ignores levels when nothing is recording', () => {
+      controller.setLevel(0.5);
+      expect(current.views).toHaveLength(0);
+
+      controller.sync('recording');
+      controller.sync('transcribing');
+      const before = current.views.length;
+      controller.setLevel(0.5);
+      expect(current.views).toHaveLength(before);
+
+      controller.sync('idle');
+      vi.advanceTimersByTime(pill.PILL_FADE_MS);
+      controller.setLevel(0.5);
+      expect(current.views.at(-1)?.state).toBe('idle');
+    });
+
+    it('starts the next recording with quiet bars', () => {
+      controller.sync('recording');
+      controller.setLevel(1);
+      controller.sync('idle');
+      vi.advanceTimersByTime(pill.PILL_FADE_MS);
+
+      controller.sync('recording');
+
+      expect(current.views.at(-1)?.bars).toEqual(filled(9, pill.PILL_BAR_MIN_PX));
+    });
+
+    it('never shows or focuses the window', () => {
+      controller.sync('recording');
+      controller.setLevel(0.5);
+
+      expect(current.window.show).not.toHaveBeenCalled();
+      expect(current.window.focus).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('drag', () => {
+    const start = pill.computePillBounds(workArea, 'bottom-center');
+
+    function recordingAt() {
+      controller.sync('recording');
+      current.events.length = 0;
+    }
+
+    it('follows the pointer without showing, focusing or ending the recording', () => {
+      recordingAt();
+
+      controller.handleDrag(current.sender, { phase: 'start' });
+      controller.handleDrag(current.sender, { phase: 'move', dx: -50, dy: -20 });
+      controller.handleDrag(current.sender, { phase: 'move', dx: -80.4, dy: -35.6 });
+
+      expect(current.events).toEqual([
+        `bounds:${start.x - 50},${start.y - 20}`,
+        `bounds:${start.x - 80},${start.y - 36}`,
+      ]);
+      expect(current.window.show).not.toHaveBeenCalled();
+      expect(current.window.focus).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(3000);
+      expect(current.views.at(-1)?.state).toBe('recording');
+      expect(current.events).not.toContain('hide');
+    });
+
+    it.each<[string, number, number, PillPosition]>([
+      ['left', -560, 0, 'bottom-left'],
+      ['right', 560, 0, 'bottom-right'],
+      ['up', 0, -600, 'top-center'],
+      ['up and left', -560, -600, 'top-left'],
+      ['up and right', 560, -600, 'top-right'],
+      ['a little, staying put', 20, -10, 'bottom-center'],
+    ])('snaps to the nearest spot after a drag %s', (_name, dx, dy, position) => {
+      recordingAt();
+      const snapped = pill.computePillBounds(workArea, position);
+
+      controller.handleDrag(current.sender, { phase: 'start' });
+      controller.handleDrag(current.sender, { phase: 'end', dx, dy });
+
+      expect(current.events.at(-1)).toBe(`bounds:${snapped.x},${snapped.y}`);
+      expect(onMoved).toHaveBeenCalledTimes(1);
+      expect(onMoved).toHaveBeenCalledWith(position);
+    });
+
+    it('snaps on the display where the pill was dropped', () => {
+      const second = { x: 1440, y: 0, width: 1920, height: 1080 };
+      const getWorkAreaAt = vi.fn((point: { x: number; y: number }) =>
+        point.x >= second.x ? second : workArea
+      );
+      controller.destroy();
+      controller = make({ getWorkAreaAt });
+      controller.sync('recording');
+      current.events.length = 0;
+
+      controller.handleDrag(current.sender, { phase: 'start' });
+      controller.handleDrag(current.sender, { phase: 'end', dx: 1500, dy: -700 });
+
+      const snapped = pill.computePillBounds(second, 'top-center');
+      expect(getWorkAreaAt).toHaveBeenCalledWith({ x: start.x + 1500 + start.width / 2, y: start.y - 700 + start.height / 2 });
+      expect(current.events.at(-1)).toBe(`bounds:${snapped.x},${snapped.y}`);
+      expect(onMoved).toHaveBeenCalledWith('top-center');
+    });
+
+    it('lets the next recording appear where the pill was dropped', () => {
+      recordingAt();
+      controller.handleDrag(current.sender, { phase: 'start' });
+      controller.handleDrag(current.sender, { phase: 'end', dx: -560, dy: 0 });
+
+      expect(onMoved).toHaveBeenCalledWith('bottom-left');
+    });
+
+    it.each([
+      ['another page', { id: 'main-window' }],
+      ['no sender', null],
+    ])('ignores a drag from %s', (_name, sender) => {
+      recordingAt();
+
+      controller.handleDrag(sender, { phase: 'start' });
+      controller.handleDrag(sender, { phase: 'end', dx: -560, dy: 0 });
+
+      expect(current.events).toEqual([]);
+      expect(onMoved).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, null, 'start', { phase: 'drop' }, { phase: 'move', dx: 'a', dy: 1 }, { phase: 'move', dx: 1e6, dy: 1 }])(
+      'ignores the payload %j',
+      (payload) => {
+        recordingAt();
+        controller.handleDrag(current.sender, { phase: 'start' });
+
+        controller.handleDrag(current.sender, payload);
+
+        expect(current.events).toEqual([]);
+      }
+    );
+
+    it('ignores a move or an end that never had a start', () => {
+      recordingAt();
+
+      controller.handleDrag(current.sender, { phase: 'move', dx: -50, dy: 0 });
+      controller.handleDrag(current.sender, { phase: 'end', dx: -560, dy: 0 });
+
+      expect(current.events).toEqual([]);
+      expect(onMoved).not.toHaveBeenCalled();
+    });
+
+    it('ignores a drag when no pill is on screen', () => {
+      controller.handleDrag(current.sender, { phase: 'start' });
+      controller.handleDrag(current.sender, { phase: 'end', dx: -560, dy: 0 });
+
+      expect(current.events).toEqual([]);
+      expect(onMoved).not.toHaveBeenCalled();
+    });
+
+    it('ends a drag only once', () => {
+      recordingAt();
+      controller.handleDrag(current.sender, { phase: 'start' });
+      controller.handleDrag(current.sender, { phase: 'end', dx: -560, dy: 0 });
+      current.events.length = 0;
+
+      controller.handleDrag(current.sender, { phase: 'end', dx: -560, dy: 0 });
+      controller.handleDrag(current.sender, { phase: 'move', dx: 5, dy: 5 });
+
+      expect(current.events).toEqual([]);
+      expect(onMoved).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the mouse while the pill is dragged, even if the pointer seems to leave', () => {
+      recordingAt();
+      controller.handleDrag(current.sender, { phase: 'start' });
+
+      controller.handlePointer(current.sender, { inside: false });
+      expect(current.events).toEqual([]);
+
+      controller.handleDrag(current.sender, { phase: 'end', dx: 0, dy: 0 });
+      current.events.length = 0;
+      controller.handlePointer(current.sender, { inside: false });
+      expect(current.events).toEqual(['pointer:false']);
+    });
+
+    it('does not move a pill that is being dragged when the position setting changes', () => {
+      let position: PillPosition = 'bottom-center';
+      controller.destroy();
+      controller = pill.createRecordingPill({
+        createWindow: () => current.window,
+        getWorkArea: () => workArea,
+        isEnabled: () => true,
+        getPosition: () => position,
+      });
+      controller.sync('recording');
+      controller.handleDrag(current.sender, { phase: 'start' });
+      current.events.length = 0;
+
+      position = 'top-left';
+      controller.reposition();
+
+      expect(current.events).toEqual([]);
+    });
+
+    it('forgets a drag when the pill hides', () => {
+      recordingAt();
+      controller.handleDrag(current.sender, { phase: 'start' });
+
+      controller.sync('idle');
+      vi.advanceTimersByTime(pill.PILL_FADE_MS);
+      current.events.length = 0;
+      controller.handleDrag(current.sender, { phase: 'move', dx: 1, dy: 1 });
+      controller.handleDrag(current.sender, { phase: 'end', dx: 1, dy: 1 });
+
+      expect(current.events).toEqual([]);
+      expect(onMoved).not.toHaveBeenCalled();
+    });
+
+    it('can be dragged again after it was shown for the next recording', () => {
+      recordingAt();
+      controller.handleDrag(current.sender, { phase: 'start' });
+      controller.handleDrag(current.sender, { phase: 'end', dx: -560, dy: 0 });
+      controller.sync('idle');
+      vi.advanceTimersByTime(pill.PILL_FADE_MS);
+      controller.sync('recording');
+      current.events.length = 0;
+
+      controller.handleDrag(current.sender, { phase: 'start' });
+      controller.handleDrag(current.sender, { phase: 'move', dx: 10, dy: 0 });
+
+      expect(current.events).toHaveLength(1);
+    });
+  });
+
+  describe('preview', () => {
+    const bounds = pill.computePillBounds(workArea);
+
+    it('shows the pill without activating, then hides it after a moment', () => {
+      controller.preview();
+
+      expect(current.events).toEqual([`bounds:${bounds.x},${bounds.y}`, 'send:recording:0:00', 'showInactive']);
+      expect(current.window.show).not.toHaveBeenCalled();
+      expect(current.window.focus).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(pill.PILL_PREVIEW_MS - 1);
+      expect(current.events).not.toContain('hide');
+
+      vi.advanceTimersByTime(1);
+      expect(current.events.at(-1)).toBe('send:idle');
+
+      vi.advanceTimersByTime(pill.PILL_FADE_MS);
+      expect(current.events.slice(-2)).toEqual(['pointer:false', 'hide']);
+    });
+
+    it('lasts about a second and a half', () => {
+      expect(pill.PILL_PREVIEW_MS).toBeGreaterThanOrEqual(1200);
+      expect(pill.PILL_PREVIEW_MS).toBeLessThanOrEqual(2000);
+    });
+
+    it('does not run a clock or take levels while previewing', () => {
+      controller.preview();
+      const count = current.events.length;
+
+      vi.advanceTimersByTime(1000);
+      controller.setLevel(0.5);
+
+      expect(current.views.filter((view) => view.timer !== '0:00' && view.state === 'recording')).toEqual([]);
+      expect(current.events.length).toBe(count);
+    });
+
+    it('does nothing while the setting is off', () => {
+      enabled = false;
+
+      controller.preview();
+
+      expect(current.events).toEqual([]);
+    });
+
+    it('only moves a pill that is already on screen because of a recording', () => {
+      let position: PillPosition = 'bottom-center';
+      controller.destroy();
+      controller = pill.createRecordingPill({
+        createWindow: () => current.window,
+        getWorkArea: () => workArea,
+        isEnabled: () => true,
+        getPosition: () => position,
+      });
+      controller.sync('recording');
+      current.events.length = 0;
+
+      position = 'top-right';
+      controller.preview();
+
+      const moved = pill.computePillBounds(workArea, 'top-right');
+      expect(current.events).toEqual([`bounds:${moved.x},${moved.y}`]);
+
+      vi.advanceTimersByTime(pill.PILL_PREVIEW_MS + pill.PILL_FADE_MS);
+      expect(current.events).not.toContain('hide');
+    });
+
+    it('is replaced by a recording that starts during it, which then stays', () => {
+      controller.preview();
+      vi.advanceTimersByTime(500);
+
+      controller.sync('recording');
+      vi.advanceTimersByTime(pill.PILL_PREVIEW_MS + pill.PILL_FADE_MS);
+
+      expect(current.events).not.toContain('hide');
+      expect(current.views.at(-1)?.state).toBe('recording');
+    });
+
+    it('restarts the wait when it is called again, and follows the new position', () => {
+      let position: PillPosition = 'bottom-center';
+      controller.destroy();
+      controller = pill.createRecordingPill({
+        createWindow: () => current.window,
+        getWorkArea: () => workArea,
+        isEnabled: () => true,
+        getPosition: () => position,
+      });
+      controller.preview();
+      vi.advanceTimersByTime(1000);
+
+      position = 'top-left';
+      controller.preview();
+      const moved = pill.computePillBounds(workArea, 'top-left');
+      expect(current.events).toContain(`bounds:${moved.x},${moved.y}`);
+
+      vi.advanceTimersByTime(1000);
+      expect(current.events).not.toContain('send:idle');
+
+      vi.advanceTimersByTime(pill.PILL_PREVIEW_MS);
+      expect(current.events).toContain('send:idle');
+    });
+
+    it('can be shown again after it hid', () => {
+      controller.preview();
+      vi.advanceTimersByTime(pill.PILL_PREVIEW_MS + pill.PILL_FADE_MS);
+      current.events.length = 0;
+
+      controller.preview();
+
+      expect(current.events).toContain('showInactive');
+    });
+
+    it('is cancelled when the pill is destroyed', () => {
+      controller.preview();
+      controller.destroy();
+      current.events.length = 0;
+
+      vi.advanceTimersByTime(10_000);
+
+      expect(current.events).toEqual([]);
+    });
+  });
+});
+
 describe('the overlay page', () => {
   const overlayDir = join(__dirname, '..', '..', 'electron', 'overlay');
   const html = readFileSync(join(overlayDir, 'overlay.html'), 'utf8');
@@ -864,26 +1541,49 @@ describe('the overlay page', () => {
     expect(html).not.toMatch(/\sstyle=/i);
   });
 
-  it('loads the long press logic before the page script', () => {
-    expect(html.indexOf('long-press.js')).toBeGreaterThan(-1);
-    expect(html.indexOf('long-press.js')).toBeLessThan(html.indexOf('overlay.js'));
+  it('loads the gesture and capsule scripts before the page script', () => {
+    const page = html.indexOf('overlay.js');
+    for (const script of ['long-press.js', 'press-gesture.js', 'capsule.js']) {
+      expect(html.indexOf(script)).toBeGreaterThan(-1);
+      expect(html.indexOf(script)).toBeLessThan(page);
+    }
+    expect(html.indexOf('long-press.js')).toBeLessThan(html.indexOf('press-gesture.js'));
+    expect(html).toContain('capsule.css');
   });
 
-  it('listens on the state channel and sends only the two pill messages', () => {
+  it('listens on the state channel and sends only the pill messages', () => {
     expect(preload).toContain(pill.PILL_CHANNEL);
     expect(preload).toContain(pill.PILL_POINTER_CHANNEL);
     expect(preload).toContain(pill.PILL_LONG_PRESS_CHANNEL);
+    expect(preload).toContain(pill.PILL_DRAG_CHANNEL);
     expect(preload).not.toMatch(/ipcRenderer\.(invoke|sendSync|postMessage|sendTo|sendToHost)/);
 
     const sends = preload.match(/ipcRenderer\.send\(/g) ?? [];
-    expect(sends).toHaveLength(2);
+    expect(sends).toHaveLength(3);
   });
 
-  it('exposes only the listener and the two senders', () => {
+  it('exposes only the listener and the three senders', () => {
     const exposed = /exposeInMainWorld\('dotanotePill', \{([\s\S]*?)\n\}\);/.exec(preload)?.[1] ?? '';
     const names = Array.from(exposed.matchAll(/^ {2}(\w+)\(/gm)).map((match) => match[1]);
 
-    expect(names).toEqual(['onState', 'pointer', 'longPress']);
+    expect(names).toEqual(['onState', 'pointer', 'longPress', 'drag']);
+  });
+
+  it('writes text with textContent and never builds markup or evaluates code', () => {
+    for (const file of ['overlay.js', 'capsule.js']) {
+      const script = readFileSync(join(overlayDir, file), 'utf8');
+      expect(script).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/);
+    }
+  });
+
+  it('keeps the window non-activating: no native drag region and nothing that focuses', () => {
+    const files = ['overlay.css', 'overlay.js', 'capsule.css', 'capsule.js'].map((file) =>
+      readFileSync(join(overlayDir, file), 'utf8')
+    );
+    for (const content of files) {
+      expect(content).not.toMatch(/app-region/);
+      expect(content).not.toMatch(/\.focus\(/);
+    }
   });
 });
 
@@ -1015,5 +1715,171 @@ describe('long press detection', () => {
 
     vi.advanceTimersByTime(100);
     expect(fired).toHaveBeenCalledTimes(1);
+  });
+});
+
+interface PressGesture {
+  press(x: number, y: number): void;
+  move(x: number, y: number): void;
+  release(): void;
+  cancel(): void;
+  leave(): void;
+}
+
+interface PressGestureModule {
+  DRAG_THRESHOLD_PX: number;
+  createPressGesture(options: {
+    onLongPress: () => void;
+    onDragStart: () => void;
+    onDragMove: (dx: number, dy: number) => void;
+    onDragEnd: (dx: number, dy: number) => void;
+  }): PressGesture;
+}
+
+describe('press gesture: drag or long press', () => {
+  const overlayDir = join(__dirname, '..', '..', 'electron', 'overlay');
+  const sandbox: {
+    dotanoteLongPress?: unknown;
+    dotanotePressGesture?: PressGestureModule;
+    [name: string]: unknown;
+  } = {
+    setTimeout: (callback: () => void, delay: number) => setTimeout(callback, delay),
+    clearTimeout: (id: Parameters<typeof clearTimeout>[0]) => clearTimeout(id),
+    Math,
+  };
+  sandbox.globalThis = sandbox;
+  runInNewContext(readFileSync(join(overlayDir, 'long-press.js'), 'utf8'), sandbox);
+  runInNewContext(readFileSync(join(overlayDir, 'press-gesture.js'), 'utf8'), sandbox);
+  const gestures = (sandbox as { dotanotePressGesture: PressGestureModule }).dotanotePressGesture;
+
+  let calls: string[];
+  let gesture: PressGesture;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    calls = [];
+    gesture = gestures.createPressGesture({
+      onLongPress: () => calls.push('long'),
+      onDragStart: () => calls.push('drag-start'),
+      onDragMove: (dx, dy) => calls.push(`drag-move:${dx},${dy}`),
+      onDragEnd: (dx, dy) => calls.push(`drag-end:${dx},${dy}`),
+    });
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('treats more than four pixels of movement as a drag', () => {
+    expect(gestures.DRAG_THRESHOLD_PX).toBe(4);
+
+    gesture.press(100, 100);
+    gesture.move(105, 100);
+
+    expect(calls).toEqual(['drag-start', 'drag-move:5,0']);
+  });
+
+  it('does not start a drag for four pixels or less', () => {
+    gesture.press(100, 100);
+    gesture.move(104, 100);
+    gesture.move(102, 103);
+
+    expect(calls).toEqual([]);
+  });
+
+  it('starts the drag once and reports every move from where the press began', () => {
+    gesture.press(100, 100);
+    gesture.move(110, 100);
+    gesture.move(150, 90);
+    gesture.move(60, 130);
+
+    expect(calls).toEqual(['drag-start', 'drag-move:10,0', 'drag-move:50,-10', 'drag-move:-40,30']);
+  });
+
+  it('ends the drag with the last offset when the button is released', () => {
+    gesture.press(100, 100);
+    gesture.move(150, 90);
+    gesture.release();
+
+    expect(calls).toEqual(['drag-start', 'drag-move:50,-10', 'drag-end:50,-10']);
+
+    gesture.release();
+    gesture.move(300, 300);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('never opens the chooser after the pointer moved far, however long it is held', () => {
+    gesture.press(100, 100);
+    vi.advanceTimersByTime(200);
+    gesture.move(140, 100);
+    vi.advanceTimersByTime(5000);
+
+    expect(calls).not.toContain('long');
+  });
+
+  it('opens the chooser when the pointer stays put, and does not drag afterwards', () => {
+    gesture.press(100, 100);
+    gesture.move(102, 101);
+    vi.advanceTimersByTime(500);
+    expect(calls).toEqual(['long']);
+
+    gesture.move(300, 300);
+    gesture.release();
+    expect(calls).toEqual(['long']);
+  });
+
+  it('does nothing for a plain click', () => {
+    gesture.press(100, 100);
+    vi.advanceTimersByTime(100);
+    gesture.release();
+    vi.advanceTimersByTime(5000);
+
+    expect(calls).toEqual([]);
+  });
+
+  it('keeps dragging when the pointer leaves the pill, because the window follows it', () => {
+    gesture.press(100, 100);
+    gesture.move(150, 100);
+    gesture.leave();
+    gesture.move(170, 100);
+    gesture.release();
+
+    expect(calls).toEqual(['drag-start', 'drag-move:50,0', 'drag-move:70,0', 'drag-end:70,0']);
+  });
+
+  it('cancels the hold when the pointer leaves before anything else happened', () => {
+    gesture.press(100, 100);
+    gesture.leave();
+    vi.advanceTimersByTime(5000);
+
+    expect(calls).toEqual([]);
+  });
+
+  it('ends a drag that the system cancelled', () => {
+    gesture.press(0, 0);
+    gesture.move(20, 0);
+    gesture.cancel();
+
+    expect(calls).toEqual(['drag-start', 'drag-move:20,0', 'drag-end:20,0']);
+  });
+
+  it('ignores moves and releases without a press and can start again after a drag', () => {
+    gesture.move(50, 50);
+    gesture.release();
+    expect(calls).toEqual([]);
+
+    gesture.press(0, 0);
+    gesture.move(30, 0);
+    gesture.release();
+    gesture.press(0, 0);
+    gesture.move(0, 30);
+    gesture.release();
+
+    expect(calls).toEqual([
+      'drag-start',
+      'drag-move:30,0',
+      'drag-end:30,0',
+      'drag-start',
+      'drag-move:0,30',
+      'drag-end:0,30',
+    ]);
   });
 });

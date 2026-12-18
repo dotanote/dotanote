@@ -18,13 +18,13 @@ function defaultAccelerator(platform) {
   return platform === 'darwin' ? FN_ACCELERATOR : DEFAULT_ACCELERATOR;
 }
 
-const SHORTCUT_MODES = ['hold', 'toggle'];
+const SHORTCUT_MODES = ['auto', 'hold', 'toggle'];
 
 function defaultSettings(platform) {
   return {
     accelerator: defaultAccelerator(platform),
     pasteIntoFocusedApp: true,
-    shortcutMode: 'toggle',
+    shortcutMode: 'auto',
   };
 }
 
@@ -86,7 +86,7 @@ function parseSettingsPatch(patch) {
 
   if (patch.shortcutMode !== undefined) {
     if (!SHORTCUT_MODES.includes(patch.shortcutMode)) {
-      return { ok: false, error: 'The shortcut mode must be hold or toggle.' };
+      return { ok: false, error: 'The shortcut mode must be auto, hold or toggle.' };
     }
     parsed.shortcutMode = patch.shortcutMode;
   }
@@ -103,7 +103,7 @@ function parseSettingsPatch(patch) {
 function readDictationSettings(userDataPath, platform = process.platform) {
   const defaults = defaultSettings(platform);
 
-  let parsed = null;
+  let parsed;
   try {
     parsed = JSON.parse(fs.readFileSync(resolveSettingsPath(userDataPath), 'utf8'));
   } catch {
@@ -152,7 +152,7 @@ function createDictationShortcut({ globalShortcut, onTrigger }) {
       return { ok: true };
     }
 
-    let registered = false;
+    let registered;
     try {
       registered = globalShortcut.register(accelerator, onTrigger);
     } catch {
@@ -302,6 +302,39 @@ function createDictationController({
   return { apply, start, handleFnExit, isActive, dispose };
 }
 
+const PASTE_NOT_ALLOWED_REASON = 'no-accessibility';
+
+/** What the user is told when the paste did not reach the app; the text is in the clipboard either way. */
+function describePasteFailure(reason, appName) {
+  if (reason === PASTE_NOT_ALLOWED_REASON) {
+    return {
+      type: 'warning',
+      title: 'Paste not allowed',
+      description:
+        `Allow ${appName} in System Settings > Privacy & Security > Accessibility to paste. ` +
+        'The text is on the clipboard.',
+    };
+  }
+
+  return {
+    type: 'warning',
+    title: 'Paste failed',
+    description: 'Could not paste. The text is on the clipboard (Cmd+V).',
+  };
+}
+
+/** The notice must never turn a copied transcript into an error. */
+function notifyPasteFailure(error, deps) {
+  if (typeof deps.notify !== 'function') return false;
+
+  try {
+    deps.notify(describePasteFailure(error?.reason, deps.accessibilityAppName?.() ?? 'dotanote'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Puts the transcript in the clipboard and, when allowed, pastes it into the
  * app that has the cursor.
@@ -326,9 +359,10 @@ async function insertText(text, deps) {
     try {
       const { restored } = await deps.pasteText(text);
       return { copied: true, pasted: true, restored };
-    } catch {
+    } catch (error) {
       deps.clipboard.writeText(text);
-      return { copied: true, pasted: false, reason: 'failed' };
+      const notified = notifyPasteFailure(error, deps);
+      return { copied: true, pasted: false, reason: 'failed', ...(notified ? { notified } : {}) };
     }
   }
 
@@ -378,8 +412,12 @@ function readSamples(buffer) {
  * empty text, which the renderer treats as nothing to paste.
  */
 function createTranscriptionPipeline({ modelService, getSettings, vad, history, idle }) {
+  const inFlight = new Set();
+
   async function transcribe(buffer) {
     const settings = getSettings();
+    const ticket = { cancelled: false };
+    inFlight.add(ticket);
     idle?.markBusy();
 
     try {
@@ -397,16 +435,26 @@ function createTranscriptionPipeline({ modelService, getSettings, vad, history, 
       }
 
       const result = await modelService.transcribe(payload);
+      if (ticket.cancelled) {
+        // The model cannot be interrupted, so the text is simply thrown away.
+        return { ...result, text: '', cancelled: true };
+      }
       const text = cleanTranscript(result.text, settings);
       history.add(text);
 
       return { ...result, text };
     } finally {
+      inFlight.delete(ticket);
       idle?.markIdle();
     }
   }
 
-  return { transcribe };
+  /** Drops the result of every transcription running now, not the ones that start later. */
+  function cancel() {
+    for (const ticket of inFlight) ticket.cancelled = true;
+  }
+
+  return { transcribe, cancel };
 }
 
 module.exports = {
@@ -419,6 +467,7 @@ module.exports = {
   createEscapeCancel,
   defaultAccelerator,
   defaultSettings,
+  describePasteFailure,
   insertText,
   isValidAccelerator,
   parseSettingsPatch,

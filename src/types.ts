@@ -75,6 +75,8 @@ export interface DesktopModelCatalogEntry {
   modelId: string;
   displayName: string;
   kind: 'offline' | 'streaming';
+  /** `auto` plus the offered dictation languages the model can transcribe. */
+  languages?: string[];
   status: DesktopModelState;
   /** Size of the runtime files of the model, in bytes. */
   sizeBytes?: number;
@@ -96,6 +98,17 @@ export interface DesktopTranscriptionResult {
   text: string;
   metadata: ModelMetadata;
   elapsedMs?: number;
+  /** The user cancelled while transcribing: the text is empty and must not be used. */
+  cancelled?: boolean;
+  /** Voice detection found no speech, so the model never ran. */
+  noSpeech?: boolean;
+}
+
+/** What the About page shows about the installed app. */
+export interface DesktopAppInfo {
+  version: string;
+  /** The folder where models and settings live. */
+  dataPath: string;
 }
 
 /**
@@ -108,14 +121,19 @@ export interface DesktopNotice {
   description: string;
 }
 
+export type ShortcutMode = 'auto' | 'hold' | 'toggle';
+
 /** The settings of the global dictation shortcut, as the main process holds them. */
 export interface DictationSettingsState {
   /** Electron accelerator, for example `CommandOrControl+Shift+Space`. */
   accelerator: string;
   /** Paste the transcript into the focused app after copying it. */
   pasteIntoFocusedApp: boolean;
-  /** `hold`: record while Fn is held. `toggle`: press once to start, once to stop. */
-  shortcutMode: 'hold' | 'toggle';
+  /**
+   * `auto`: record while Fn is held, a tap latches. `hold`: only while held.
+   * `toggle`: press once to start, once to stop.
+   */
+  shortcutMode: ShortcutMode;
   /** The accelerator is registered right now. */
   shortcutActive: boolean;
 }
@@ -147,6 +165,10 @@ export interface AppSettingsState {
   /** A floating pill shows recording and transcribing while another app is in front. */
   showRecordingPill: boolean;
   pillPosition: PillPosition;
+  /** Start dotanote hidden when the user logs in (installed macOS app only). */
+  openAtLogin: boolean;
+  /** A short blip when recording starts and stops. */
+  soundFeedback: boolean;
   /** The voice detection model is installed. */
   vadAvailable: boolean;
   /** Why voice detection is not working, shown under its toggle. */
@@ -165,6 +187,8 @@ export type AppSettingsPatch = Partial<
     | 'unloadAfterIdle'
     | 'showRecordingPill'
     | 'pillPosition'
+    | 'openAtLogin'
+    | 'soundFeedback'
   >
 >;
 
@@ -174,6 +198,8 @@ export interface InsertTextResult {
   pasted: boolean;
   /** Why the text was not pasted. */
   reason?: 'empty' | 'disabled' | 'app-focused' | 'accessibility' | 'unsupported' | 'failed';
+  /** The main process already told the user why the paste failed. */
+  notified?: boolean;
 }
 
 /** The operating system permissions dictation depends on. */
@@ -202,6 +228,12 @@ export interface DesktopBridge {
   getModelCatalog(): Promise<DesktopModelCatalog>;
   /** Switches to another model of the catalog. */
   selectModel(modelId: string): Promise<DesktopModelCatalog>;
+  /** Deletes the files of an installed model that is not in use. */
+  deleteModel?(modelId: string): Promise<DesktopModelCatalog>;
+  /** The app version and its data folder. */
+  getAppInfo?(): Promise<DesktopAppInfo>;
+  /** Opens the data folder in Finder. */
+  openDataFolder?(): Promise<void>;
   /** Subscribes to model state changes; returns an unsubscribe function. */
   onModelStatus(listener: (status: DesktopModelStatus) => void): () => void;
   /** Subscribes to notices from the main process. */
@@ -215,10 +247,12 @@ export interface DesktopBridge {
   updateDictationSettings?(patch: {
     accelerator?: string;
     pasteIntoFocusedApp?: boolean;
-    shortcutMode?: 'hold' | 'toggle';
+    shortcutMode?: ShortcutMode;
   }): Promise<{ settings: DictationSettingsState; error?: string }>;
   /** Copies the transcript to the clipboard and pastes it into the focused app when allowed. */
   insertText?(text: string): Promise<InsertTextResult>;
+  /** Puts text on the clipboard; the page's own clipboard API fails when it is not focused. */
+  copyText?(text: string): Promise<void>;
   /** The state of the microphone and Accessibility permissions. */
   getPermissions?(): Promise<DesktopPermissions>;
   /** Opens the system settings (or the permission prompt) for one permission. */
@@ -233,6 +267,8 @@ export interface DesktopBridge {
   onDictationCancel?(listener: () => void): () => void;
   /** Tells the menu bar item what the recorder is doing. */
   reportDictationState?(state: DictationState): void;
+  /** The input level of the microphone (0 to 1) while recording, for the floating pill. */
+  reportDictationLevel?(level: number): void;
   /** The language, voice detection, filler, custom word and unload settings. */
   getAppSettings?(): Promise<AppSettingsState>;
   /** Changes those settings; `error` explains a rejected change, `warning` a partial one. */

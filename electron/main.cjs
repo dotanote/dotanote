@@ -17,6 +17,7 @@ const {
   ipcMain,
   Menu,
   nativeImage,
+  nativeTheme,
   session,
   shell,
   systemPreferences,
@@ -42,6 +43,7 @@ const {
 const { createAppSettingsStore } = require('./app-settings.cjs');
 const {
   DEFAULT_PILL_POSITION,
+  PILL_DRAG_CHANNEL,
   PILL_LONG_PRESS_CHANNEL,
   PILL_POINTER_CHANNEL,
   createPillWindow,
@@ -60,10 +62,17 @@ const {
   pasteWithoutClobbering,
   sweepStaleSnapshots,
 } = require('./clipboard-paste.cjs');
+const {
+  createHelperRunner,
+  createPasteTarget,
+  createPasteTargetTracker,
+} = require('./paste-target.cjs');
 const { createIdleUnloader } = require('./idle-unload.cjs');
 const { downloadToFile } = require('./model-download.cjs');
 const { defaultHashFile } = require('./model-files.cjs');
 const { createModelService } = require('./model-service.cjs');
+const { createLoginItem } = require('./login-item.cjs');
+const { createSoundCues, createSoundPlayer, materializeSound } = require('./sound.cjs');
 const { buildTrayState, createTray } = require('./tray.cjs');
 const {
   createClearConfirm,
@@ -100,10 +109,14 @@ const CHANNELS = {
   modelStatusChanged: 'dotanote:model-status-changed',
   modelCatalog: 'dotanote:model-catalog',
   selectModel: 'dotanote:select-model',
+  deleteModel: 'dotanote:delete-model',
+  appInfo: 'dotanote:app-info',
+  openDataFolder: 'dotanote:open-data-folder',
   notice: 'dotanote:notice',
   dictationSettings: 'dotanote:dictation-settings',
   updateDictationSettings: 'dotanote:update-dictation-settings',
   insertText: 'dotanote:insert-text',
+  copyText: 'dotanote:copy-text',
   permissions: 'dotanote:permissions',
   openPermissionSettings: 'dotanote:open-permission-settings',
   dictationToggle: 'dotanote:dictation-toggle',
@@ -111,6 +124,7 @@ const CHANNELS = {
   dictationStop: 'dotanote:dictation-stop',
   dictationCancel: 'dotanote:dictation-cancel',
   dictationState: 'dotanote:dictation-state',
+  dictationLevel: 'dotanote:dictation-level',
   appSettings: 'dotanote:app-settings',
   updateAppSettings: 'dotanote:update-app-settings',
   appSettingsChanged: 'dotanote:app-settings-changed',
@@ -152,8 +166,18 @@ function getPointerWorkArea() {
   return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
 }
 
+/** The pill is dropped on whichever display holds the point, not the one the pointer started on. */
+function getWorkAreaAt(point) {
+  const { screen } = electron;
+  return screen.getDisplayNearestPoint({ x: Math.round(point.x), y: Math.round(point.y) }).workArea;
+}
+
 function getPillPosition() {
   return appSettings?.pillPosition ?? DEFAULT_PILL_POSITION;
+}
+
+function getPillLanguage() {
+  return appSettings?.language ?? 'auto';
 }
 
 /**
@@ -173,9 +197,12 @@ const recordingPill = createRecordingPill({
       page: appPaths.overlayPage,
     }),
   getWorkArea: getPointerWorkArea,
+  getWorkAreaAt,
   getPosition: getPillPosition,
+  getLanguage: getPillLanguage,
   isEnabled: () => appSettings?.showRecordingPill === true,
   onLongPress: () => openPillChooser(),
+  onMoved: (pillPosition) => void applyAppSettings({ pillPosition }),
 });
 
 /** Escape closes the chooser only while it is open and nothing is recording. */
@@ -209,6 +236,7 @@ const pillChooser = createPillChooser({
     }),
   getWorkArea: getPointerWorkArea,
   getPosition: getPillPosition,
+  getLanguage: getPillLanguage,
   getDictationState: () => dictationState,
   onChoose: (pillPosition) => void applyAppSettings({ pillPosition }),
   registerEscape: registerChooserEscape,
@@ -224,6 +252,14 @@ function openPillChooser() {
 }
 
 /** A broken overlay must never get in the way of dictation. */
+function previewRecordingPill() {
+  try {
+    recordingPill.preview();
+  } catch (error) {
+    console.error('RECORDING_PILL_FAILED', error);
+  }
+}
+
 function syncRecordingPill() {
   try {
     recordingPill.sync(dictationState);
@@ -235,6 +271,12 @@ function syncRecordingPill() {
 const LANGUAGE_FALLBACK_NOTE = 'The selected model detects the language itself.';
 
 const recentHistory = createRecentHistory();
+
+const loginItem = createLoginItem({
+  app,
+  platform: process.platform,
+  isPackaged: app.isPackaged,
+});
 
 const historyControl = createHistoryControl({
   recent: recentHistory,
@@ -258,22 +300,59 @@ function sendToWindow(channel, payload) {
   }
 }
 
+/** A toggle that starts a recording remembers the app first; one that stops it does not. */
 function toggleDictation() {
+  pasteTracker.recordingRequested(dictationState);
   sendToWindow(CHANNELS.dictationToggle);
+}
+
+const soundCues = createSoundCues({
+  player: createSoundPlayer({
+    execFile,
+    platform: process.platform,
+    soundsDir: path.join(__dirname, 'assets'),
+    isEnabled: () => appSettings?.soundFeedback === true,
+    resolvePlayable: (file) => materializeSound(file, path.join(app.getPath('userData'), 'sounds')),
+  }),
+});
+
+/** Discards the recording; the stop sound is skipped because nothing will be transcribed. */
+function cancelRecording() {
+  pasteTracker.cancelled();
+  soundCues.markCancel();
+  sendToWindow(CHANNELS.dictationCancel);
+}
+
+/**
+ * The menu bar Cancel: a recording is discarded like with Esc, and a
+ * transcription already running has its text dropped so nothing is pasted.
+ */
+function cancelDictation() {
+  if (dictationState === 'transcribing') {
+    pasteTracker.cancelled();
+    transcriptionPipeline.cancel();
+    return;
+  }
+
+  cancelRecording();
 }
 
 /** Esc is only taken from other apps while a recording can be cancelled. */
 const escapeCancel = createEscapeCancel({
   globalShortcut,
-  onCancel: () => sendToWindow(CHANNELS.dictationCancel),
+  onCancel: cancelRecording,
 });
 
-/** What a Fn press means: plain toggle, or hold to talk with a short tap to latch. */
+/** What a Fn press means: auto, strict hold or plain toggle. */
 const fnShortcutMachine = createFnShortcutMachine({
-  getMode: () => dictationSettings?.shortcutMode ?? 'toggle',
-  onStart: () => sendToWindow(CHANNELS.dictationStart),
+  getMode: () => dictationSettings?.shortcutMode ?? 'auto',
+  onStart: () => {
+    // The app is remembered before the renderer starts, while it is still frontmost.
+    pasteTracker.recordingRequested('idle');
+    sendToWindow(CHANNELS.dictationStart);
+  },
   onStop: () => sendToWindow(CHANNELS.dictationStop),
-  onCancel: () => sendToWindow(CHANNELS.dictationCancel),
+  onCancel: cancelRecording,
 });
 
 const fnKeyMonitor = createFnKeyMonitor({
@@ -460,8 +539,20 @@ function createPasteboard() {
 
 const pasteboard = createPasteboard();
 
+/**
+ * The paste goes to the app remembered when the recording began; the osascript
+ * keystroke is only used when the helper binary is not built.
+ */
+const pasteTarget = createPasteTarget({
+  runHelper: createHelperRunner({ helperPath: PASTEBOARD_HELPER, execFile }),
+  ownPid: process.pid,
+  fallbackPaste: sendPasteKeystroke,
+});
+
+const pasteTracker = createPasteTargetTracker(pasteTarget);
+
 function pasteText(text) {
-  return pasteWithoutClobbering(text, { pasteboard, sendPaste: sendPasteKeystroke });
+  return pasteWithoutClobbering(text, { pasteboard, sendPaste: pasteTarget.pasteInto });
 }
 
 async function openPermissionSettings(kind) {
@@ -522,7 +613,18 @@ function registerDictationHandlers() {
       isAccessibilityTrusted,
       sendPasteKeystroke,
       pasteText,
+      notify: sendNotice,
+      accessibilityAppName,
     });
+  });
+
+  // The window is a web page: its own clipboard API fails when the page is not
+  // the focused one, so the copy goes through the main process.
+  ipcMain.handle(CHANNELS.copyText, (_event, text) => {
+    if (typeof text !== 'string' || text.length > MAX_INSERT_TEXT_LENGTH) {
+      throw new Error('The text cannot be copied.');
+    }
+    clipboard.writeText(text);
   });
 
   ipcMain.handle(CHANNELS.permissions, () => getPermissions());
@@ -592,7 +694,30 @@ function registerIpcHandlers() {
     }
   });
 
+  ipcMain.handle(CHANNELS.deleteModel, async (_event, modelId) => {
+    try {
+      const catalog = await modelService.deleteModel(modelId);
+      refreshTray();
+      return catalog;
+    } catch (error) {
+      console.error('MODEL_DELETE_FAILED', error);
+      throw new Error(error?.message ?? 'The model could not be deleted.', { cause: error });
+    }
+  });
+
   ipcMain.handle(CHANNELS.modelDownload, async () => modelService.download());
+
+  ipcMain.handle(CHANNELS.appInfo, () => ({
+    version: app.getVersion(),
+    dataPath: app.getPath('userData'),
+  }));
+
+  ipcMain.handle(CHANNELS.openDataFolder, async () => {
+    const failure = await shell.openPath(app.getPath('userData'));
+    if (failure) {
+      throw new Error(failure);
+    }
+  });
 
   ipcMain.handle(CHANNELS.exportTranscript, async (event, request) => {
     // Writing files is reserved to the app's own page.
@@ -636,8 +761,8 @@ async function renderPdf(html) {
   }
 }
 
-/** The production page, loaded from disk. */
-const PRODUCTION_INDEX_URL = pathToFileURL(appPaths.rendererIndex).href;
+/** The production page of the window, loaded from disk. */
+const PRODUCTION_PAGE_URL = pathToFileURL(appPaths.desktopIndex).href;
 
 /**
  * Only the app's own page may navigate or ask for the microphone.
@@ -656,7 +781,7 @@ function isTrustedUrl(url) {
     }
     parsed.hash = '';
     parsed.search = '';
-    return parsed.href === PRODUCTION_INDEX_URL;
+    return parsed.href === PRODUCTION_PAGE_URL;
   } catch {
     return false;
   }
@@ -795,8 +920,12 @@ async function applyAppSettings(patch, { fellBack = false } = {}) {
   if (appSettings.showRecordingPill !== previous.showRecordingPill) {
     syncRecordingPill();
   }
+  if (appSettings.openAtLogin !== previous.openAtLogin) {
+    const applied = loginItem.apply(appSettings.openAtLogin);
+    if (!applied.applied) warning = warning ?? applied.note;
+  }
   if (appSettings.pillPosition !== previous.pillPosition) {
-    recordingPill.reposition();
+    previewRecordingPill();
   }
   if (appSettings.vad && !previous.vad) {
     void ensureVadModel();
@@ -850,6 +979,13 @@ function registerOverlayHandlers() {
   ipcMain.on(PILL_LONG_PRESS_CHANNEL, (event, ...extra) => {
     recordingPill.handleLongPress(event.sender, ...extra);
   });
+  ipcMain.on(PILL_DRAG_CHANNEL, (event, payload) => {
+    recordingPill.handleDrag(event.sender, payload);
+  });
+  ipcMain.on(CHANNELS.dictationLevel, (event, level) => {
+    if (!isTrustedUrl(event.senderFrame?.url ?? '')) return;
+    recordingPill.setLevel(level);
+  });
   ipcMain.on(CHOOSER_CHOOSE_CHANNEL, (event, payload) => {
     pillChooser.handleChoose(event.sender, payload);
   });
@@ -880,6 +1016,8 @@ function registerAppSettingsHandlers() {
     }
 
     dictationState = state;
+    pasteTracker.stateChanged(state);
+    soundCues.onState(state);
     fnShortcutMachine.sync(state === 'recording');
     // Closes first, so the chooser lets go of Escape before a recording takes it.
     pillChooser.syncDictation(state);
@@ -940,6 +1078,7 @@ function createMenuBarItem() {
       onSelectLanguage: (language) => void applyAppSettings({ language }),
       onToggle: (key, value) => void applyAppSettings({ [key]: value }),
       onCopyRecent: (text) => clipboard.writeText(text),
+      onCancel: cancelDictation,
       onClearHistory: () => void historyControl.confirmAndClear(),
       onMovePill: openPillChooser,
       onQuit: () => app.quit(),
@@ -950,12 +1089,12 @@ function createMenuBarItem() {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 820,
-    minWidth: 880,
+    width: 720,
+    height: 600,
+    minWidth: 720,
     minHeight: 600,
     show: false,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#09090b' : '#fdfdfc',
     title: 'dotanote',
     webPreferences: {
       preload: appPaths.preload,
@@ -1007,10 +1146,13 @@ function createWindow() {
     }
   });
 
-  // A menu bar app has no Dock icon while its window is away.
+  // A menu bar app has no Dock icon while its window is closed. A minimized
+  // window is still on screen in the Dock, so its icon must stay to restore it.
   mainWindow.on('show', () => void app.dock?.show());
+  mainWindow.on('minimize', () => void app.dock?.show());
+  mainWindow.on('restore', () => void app.dock?.show());
   mainWindow.on('hide', () => {
-    if (!isQuitting) app.dock?.hide();
+    if (!isQuitting && !mainWindow?.isMinimized()) app.dock?.hide();
   });
 
   mainWindow.on('closed', () => {
@@ -1091,13 +1233,14 @@ async function loadRenderer() {
 
   if (isDevMode()) {
     await ensureDevServer();
-    await mainWindow.loadURL(DEV_SERVER_URL);
-    console.log(`RENDERER_READY url=${DEV_SERVER_URL}`);
+    const pageUrl = new URL('desktop.html', DEV_SERVER_URL).href;
+    await mainWindow.loadURL(pageUrl);
+    console.log(`RENDERER_READY url=${pageUrl}`);
     return;
   }
 
-  await mainWindow.loadFile(appPaths.rendererIndex);
-  console.log('RENDERER_READY file=dist/index.html');
+  await mainWindow.loadFile(appPaths.desktopIndex);
+  console.log('RENDERER_READY file=dist/desktop.html');
 }
 
 /** Headless check: transcribes a WAV through the production code path. */
@@ -1140,6 +1283,11 @@ function startApp() {
       dictationSettings = readDictationSettings(app.getPath('userData'));
       appSettingsStore = createAppSettingsStore({ userDataPath: app.getPath('userData') });
       appSettings = appSettingsStore.get();
+      // The user can change the login item in System Settings behind our back.
+      const openAtLogin = loginItem.effective(appSettings.openAtLogin);
+      if (openAtLogin !== appSettings.openAtLogin) {
+        appSettings = appSettingsStore.update({ openAtLogin }).settings;
+      }
       idleUnloader = createIdleUnloader({
         enabled: appSettings.unloadAfterIdle,
         onUnload: () => {

@@ -1,41 +1,45 @@
 # dotanote
 
-Speak instead of typing. dotanote turns your voice into text and keeps every transcript in a history you can copy from. The desktop app runs the speech model on your own computer, so the audio never leaves it.
+**Offline voice dictation for macOS.** Tap Fn, speak, and the text appears wherever your cursor is. The speech model runs on your own Mac, so your voice never leaves it.
 
-The app is free: it has no accounts, no subscriptions and no plan tiers. The desktop app transcribes on your own computer; the web app uses the API keys you enter yourself.
+[dotanote.com](https://dotanote.com)
 
-![dotanote home view with transcription history and stats dashboard](docs/screenshots/home.png)
+![dotanote home view](docs/screenshots/home.png)
 
-_Screenshots use sample data._
+dotanote is free: no accounts, no subscriptions, no plan tiers. The desktop app transcribes on-device; cloud features only run with API keys you add yourself.
 
-> The repository is private. Access is granted by invitation.
+## What it does
 
----
-
-## At a glance
-
-|                     | Web app                                           | Desktop app (macOS)                                           |
-| ------------------- | ------------------------------------------------- | ------------------------------------------------------------- |
-| Speech to text      | Cloud: Groq (Whisper), then Gemini — your own key | **On-device**: NVIDIA Parakeet TDT 0.6B v3; cloud as fallback |
-| Works offline       | No                                                | Yes                                                           |
-| API key needed      | Yes, for any transcription                        | No (only for cloud features)                                  |
-| Text rewriting      | Magic Format, cloud LLMs with your own key        | Same                                                          |
-| History + clipboard | Yes                                               | Yes                                                           |
+- **On-device speech-to-text.** NVIDIA Parakeet TDT 0.6B v3 runs locally through sherpa-onnx. It works offline and detects the language on its own. Whisper, Canary and Nemotron models are available too.
+- **Dictate into any app.** dotanote lives in the menu bar. Tap **Fn** to start, tap again to stop, and the text is pasted at the cursor. Your clipboard is restored afterwards.
+- **Clean transcripts.** Silero VAD trims silence and skips the paste when nobody spoke. Filler words are removed, and a custom dictionary fixes names and terms.
+- **Magic Format.** Optionally rewrite a transcript with an LLM and translate it to English, Spanish, French or Portuguese.
+- **History and export.** Every transcript stays in your history, with automatic export to Markdown, plain text or PDF. Audio is never stored.
 
 ## Status
 
-| Area                                                    | State                                        |
-| ------------------------------------------------------- | -------------------------------------------- |
-| Web app with cloud transcription                        | Works                                        |
-| Desktop app on macOS Intel with on-device transcription | Works; `pnpm desktop:package` installs the app |
-| Menu bar app, tap-to-toggle Fn, paste without touching the clipboard, dictation settings | Built; manual macOS check pending |
-| Windows, Apple Silicon, on-device engine on the web     | Planned                                      |
+| Area | State |
+| --- | --- |
+| Desktop app, macOS Intel, on-device transcription | v1: works and installs as `dotanote.app` |
+| Menu bar, Fn dictation, paste into other apps | Built; manual check on macOS in progress |
+| Web app with cloud transcription (your own key) | Works |
+| Apple Silicon, Windows | Planned |
 
-Known issue: the first desktop start takes a few minutes, mostly to unpack the model (about 1–2 minutes after the download).
+## Choosing the model: benchmark
 
-The full plan, decisions and evidence live in [`odd/tasks/local-voice-dictation.md`](odd/tasks/local-voice-dictation.md).
+`bin/bench` runs each model on the same audio and reports word error rate (WER), real-time factor (RTF, lower is faster) and peak memory. Intel i7-9750H, CPU only, 3 Spanish and 3 English samples:
 
----
+| Model | WER es | WER en | RTF | Peak RAM (MiB) | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| Parakeet Ultra | 4.0 % | 6.7 % | 0.077 | 1582 | Best balance |
+| Canary 180M Flash | 4.0 % | 0.0 % | 0.113 | 788 | Fast and light; no Catalan |
+| Parakeet TDT 0.6B v3 | 4.0 % | 9.5 % | 0.113 | 1595 | Good (default) |
+| Nemotron Streaming 3.5 | 8.2 % | 8.6 % | 0.250 | 1595 | Drops the first word |
+| Whisper Small | 2.0 % | 6.7 % | 0.470 | 1682 | Borderline; useful for Catalan |
+| Whisper Large v3 Turbo | 4.0 % | 6.7 % | 0.878 | 2445 | Too slow without a GPU |
+| Whisper Medium | 2.1 % | 6.7 % | 1.909 | 3089 | Too slow (2× real time) |
+
+With six short samples, differences of a few points are noise; rerun it on your own voice with `bin/bench --record`.
 
 ## Quick start
 
@@ -54,7 +58,7 @@ pnpm install
 
 **API keys** go in **Settings → AI Providers** (turn the switch on and add your own). They are never read from environment variables, so no key ends up in a build. Cloud providers receive the audio or text you send them.
 
-**macOS permissions:** the desktop app needs two. **Microphone**: asked on the first start; without it macOS records silence instead of failing, so the app warns you. **Accessibility**: needed to read the Fn key and to paste into other apps. While you run from the repository, allow **Electron** (not dotanote) in System Settings > Privacy & Security > Accessibility, then restart the app. Settings > Shortcuts shows both and opens the right System Settings pane.
+**macOS permissions:** the desktop app needs two. **Microphone**: asked on the first start; without it macOS records silence instead of failing, so the app warns you. **Accessibility**: needed to read the Fn key and to paste into other apps. While you run from the repository, allow **Electron** (not dotanote) in System Settings > Privacy & Security > Accessibility, then restart the app. General (in the window) shows both and opens the right System Settings pane.
 
 ---
 
@@ -86,24 +90,39 @@ Built-in format instructions are in English, including **Key Points** (formerly 
 
 ![Independent language selectors on two sample transcript cards](docs/screenshots/card-language.png)
 
+### The desktop window
+
+The desktop app has its own small window (`desktop.html`, built next to the web page `index.html`), not the web app. It has five sections: **General** (shortcut, shortcut behavior, language, paste, sounds, permissions), **History** (copy, pin, delete, clear all), **Models** (the installed models and the ones to download or delete), **Advanced** (open at login, recording pill, voice detection, filler words, custom words) and **About**. The footer shows the active model and its state. The transcripts use the same storage as before, so the history of earlier versions is still there.
+
+Magic Format and the API keys are hidden by default. Turn on **Advanced > Experimental: cloud features** to get the **Cloud & Magic Format** section and the Magic Format action on every history entry. Dictation never uses them.
+
+Copy in the history goes through the main process, so it works even when the window is not the focused one. The window never takes focus by itself: after a dictation the text is pasted into the app you were using. Minimizing the window keeps the Dock icon, and **Open dotanote** in the menu bar (or a click on the Dock icon) restores it.
+
 ### Menu bar app and dictation into any app (desktop)
 
 dotanote lives in the macOS menu bar. The icon shows what it is doing (ready, recording, transcribing, loading the model). Closing the window keeps the app running and hides its Dock icon; open it again from the menu bar item (**Open dotanote**). Quit from the same menu or with `Cmd + Q`. Start it without the window with `pnpm desktop -- --hidden`.
 
-**Tap to toggle (default):**
+**Auto (default):** hold **Fn** longer than 300 ms to record while it is held and stop on release, or tap it quickly to latch the recording and tap again to stop.
 
 1. Put the cursor where you want the text (TextEdit, a browser form, Slack).
-2. Tap **Fn** to start dictating, speak, tap **Fn** again to stop.
+2. Hold **Fn**, speak, release. Or tap **Fn**, speak, tap **Fn** again.
 3. The text is transcribed on your Mac, saved to the history and pasted at the cursor. Your clipboard is put back as it was.
 
 Press **Esc** while recording to cancel: the audio is discarded and nothing is pasted. Esc is only taken from other apps while a recording is in progress.
 
-**Hold to talk (optional):** in **Settings > Shortcuts**, "Hold to talk" records while **Fn** is held and stops on release. A quick tap (under 300 ms) latches the recording and another tap stops it.
+**Shortcut behavior** (**Settings > Shortcuts**, Fn only). A mode that was saved before keeps working as chosen; only a missing value becomes Auto.
+
+| Mode                                  | Hold Fn longer than 300 ms         | Tap Fn (under 300 ms)                                     |
+| ------------------------------------- | ---------------------------------- | --------------------------------------------------------- |
+| Auto (hold to record or tap to toggle) | Records while held, stops on release | Starts a recording; the next tap stops it                |
+| Hold                                  | Records while held, stops on release | Ignored: the recording it started is discarded            |
+| Toggle                                | Starts a recording on release; the next press stops it, however long | Starts a recording; the next tap stops it |
 
 | Situation                                   | What happens                                                                              |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Fn used with another key (Fn+F1, Fn+Delete) | Ignored; in hold mode the recording it started is discarded                               |
+| Fn used with another key (Fn+F1, Fn+Delete) | Ignored; in Auto and Hold mode the recording it started is discarded                               |
 | Esc while recording                         | Recording discarded, nothing pasted                                                       |
+| Cancel in the menu bar menu                 | While recording: like Esc. While transcribing: the text is dropped and nothing is pasted |
 | dotanote itself is focused                  | Saved and copied, not pasted                                                              |
 | Accessibility not allowed                   | Fn falls back to `Cmd + Shift + Space` (toggle only); the text is copied, not pasted      |
 | "Paste into the focused app" turned off     | Saved and copied only                                                                     |
@@ -112,7 +131,7 @@ Press **Esc** while recording to cancel: the audio is discarded and nothing is p
 
 **Clipboard:** to paste, dotanote saves every item and format of the clipboard, writes the text, sends `Cmd + V`, waits about 0.6 s and restores the saved content only if the clipboard still holds the dictated text. If it cannot paste (no Accessibility, paste turned off), the text stays in the clipboard instead. The native `pasteboard-helper` keeps every format (files, images, rich text); without it, only text, HTML, RTF and an image come back.
 
-**Menu bar menu:** status line, Open dotanote, Model, Language, voice detection, remove filler words, unload after 5 minutes, show recording pill, Move recording pill…, the last 5 transcriptions (click one to copy it) and Quit.
+**Menu bar menu:** status line, Cancel (only while recording or transcribing), Copy Last Transcript (disabled until there is one), Open dotanote, Model, Language, voice detection, remove filler words, unload after 5 minutes, show recording pill, Move recording pill…, the last 5 transcriptions (click one to copy it) and Quit.
 
 **Settings** (menu bar or **Settings > Local Model**; they are saved on your Mac):
 
@@ -126,6 +145,8 @@ Press **Esc** while recording to cancel: the audio is discarded and nothing is p
 | Unload after 5 min idle  | On by default. Frees the model from memory; the next dictation shows "Loading model" and reloads it.                                                                        |
 | Show recording pill      | On by default. A small floating pill (bottom centre by default) shows Recording (with the time and an Esc hint) and Transcribing while you work in another app. It never takes focus. Also in the menu bar menu. |
 | Pill position            | Bottom, top, left, centre or right (six places). Hold the pill for half a second, use Move… here or "Move recording pill…" in the menu bar menu: sample pills appear at every position, click one to move the pill there (click anywhere else or press Esc to cancel). |
+| Open at login            | Off by default. Starts dotanote hidden in the menu bar when you log in. Works in the installed app only (the repository build would register Electron itself, so it is skipped with a note); the switch follows the real state in System Settings > General > Login Items. |
+| Sound feedback           | Off by default. A short soft blip when recording starts and when it stops (nothing on cancel). Played with `afplay` without taking focus. The two files are generated by `node electron/assets/generate-sounds.mjs`. |
 | History                  | The full history stays in the window; the menu bar keeps the last 5 transcriptions in memory only. Audio is never stored.                                                    |
 | Clear all history        | Menu bar > **Clear all history…** or Settings > General > **Clear all history**. Asks first, then deletes every transcription (pinned ones too) from the window and the menu bar. It cannot be undone; settings, custom words, models and the clipboard stay as they are. |
 

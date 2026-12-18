@@ -8,6 +8,7 @@ interface Result {
   metadata: { modelId: string; modelName: string; providerName: string };
   elapsedMs: number;
   noSpeech?: boolean;
+  cancelled?: boolean;
 }
 
 interface Settings {
@@ -28,7 +29,7 @@ const dictation = require('../../electron/dictation.cjs') as {
     };
     history: { add: (text: string) => void };
     idle?: { markBusy: () => void; markIdle: () => void };
-  }): { transcribe(buffer: ArrayBuffer): Promise<Result> };
+  }): { transcribe(buffer: ArrayBuffer): Promise<Result>; cancel(): void };
 };
 
 const METADATA = { modelId: 'm', modelName: 'model', providerName: 'Local (sherpa-onnx)' };
@@ -161,5 +162,58 @@ describe('the transcription pipeline', () => {
     const { pipeline, idle } = setup({}, { vad: { speech: false, available: true } });
     await pipeline.transcribe(recording());
     expect(idle.markIdle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('cancelling a transcription in progress', () => {
+  function slow() {
+    let finish: (result: Result) => void = () => undefined;
+    const transcribe = () =>
+      new Promise<Result>((resolve) => {
+        finish = resolve;
+      });
+    return { transcribe, finish: (text: string) => finish({ text, metadata: METADATA, elapsedMs: 5 }) };
+  }
+
+  it('drops the text: nothing is returned to paste and nothing is remembered', async () => {
+    const gate = slow();
+    const { pipeline, history, idle } = setup({}, { transcribe: gate.transcribe });
+
+    const pending = pipeline.transcribe(recording());
+    pipeline.cancel();
+    gate.finish('hola');
+    const result = await pending;
+
+    expect(result.text).toBe('');
+    expect(result.cancelled).toBe(true);
+    expect(history.add).not.toHaveBeenCalled();
+    expect(idle.markIdle).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not affect the next transcription', async () => {
+    const gate = slow();
+    const { pipeline, history } = setup({}, { transcribe: gate.transcribe });
+
+    const first = pipeline.transcribe(recording());
+    pipeline.cancel();
+    gate.finish('dropped');
+    await first;
+
+    const second = pipeline.transcribe(recording());
+    gate.finish('kept');
+    const result = await second;
+
+    expect(result.text).toBe('kept');
+    expect(history.add).toHaveBeenCalledWith('kept');
+  });
+
+  it('does nothing when no transcription is running', async () => {
+    const { pipeline, history } = setup();
+
+    pipeline.cancel();
+    const result = await pipeline.transcribe(recording());
+
+    expect(result.text).toBe('hola');
+    expect(history.add).toHaveBeenCalledWith('hola');
   });
 });

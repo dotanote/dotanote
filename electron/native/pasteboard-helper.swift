@@ -4,6 +4,11 @@ import Cocoa
 //   snapshot <dir>                 save every item and type, print the change count
 //   write-text                     replace the pasteboard with the text on stdin, print the change count
 //   restore <dir> <changeCount>    put the snapshot back only if nobody wrote since <changeCount>
+//   paste [--pid <pid>]            send Cmd+V; prints pasted | no-accessibility | error:<reason>
+//                                  exit 0 pasted, 2 no-accessibility, 1 error
+//   frontmost                      print "<pid> <bundle id>" of the frontmost app (exit 1 and "none" if there is none)
+//   activate --pid <pid>           bring that app to the front; prints active | gone | timeout
+//                                  exit 0 active, 3 gone, 4 timeout
 // DOTANOTE_PASTEBOARD selects a named pasteboard so tests never touch the real one.
 
 let environment = ProcessInfo.processInfo.environment
@@ -32,6 +37,29 @@ func discardSnapshot(_ directory: URL) {
 func fail(_ message: String, discarding directory: URL) -> Never {
     discardSnapshot(directory)
     fail(message)
+}
+
+/// The value after a flag such as --pid, if present and numeric.
+func pidArgument() -> pid_t? {
+    guard let index = arguments.firstIndex(of: "--pid"), index + 1 < arguments.count else { return nil }
+    return pid_t(arguments[index + 1])
+}
+
+func isRunning(_ pid: pid_t) -> Bool {
+    guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+    return !app.isTerminated
+}
+
+/// Lets AppKit refresh its view of the frontmost app, which a command-line
+/// process without an event loop would otherwise never see change.
+func frontmostPid(pumping seconds: TimeInterval) -> pid_t? {
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds))
+    return NSWorkspace.shared.frontmostApplication?.processIdentifier
+}
+
+func finish(_ line: String, code: Int32) -> Never {
+    print(line)
+    exit(code)
 }
 
 guard arguments.count >= 2 else { fail("missing command") }
@@ -111,6 +139,56 @@ case "restore":
         pasteboard.writeObjects(items)
     }
     print("restored")
+
+case "frontmost":
+    guard let app = NSWorkspace.shared.frontmostApplication else { finish("none", code: 1) }
+    print("\(app.processIdentifier) \(app.bundleIdentifier ?? "")")
+
+case "activate":
+    guard let pid = pidArgument() else { fail("missing --pid") }
+    guard isRunning(pid), let app = NSRunningApplication(processIdentifier: pid) else {
+        finish("gone", code: 3)
+    }
+
+    app.activate(options: [])
+    let deadline = Date(timeIntervalSinceNow: 0.3)
+    while Date() < deadline {
+        if frontmostPid(pumping: 0.02) == pid { finish("active", code: 0) }
+        if !isRunning(pid) { finish("gone", code: 3) }
+    }
+    if frontmostPid(pumping: 0) == pid { finish("active", code: 0) }
+    finish("timeout", code: 4)
+
+case "paste":
+    // Posting a key event needs only Accessibility, unlike System Events,
+    // which also asks for Automation consent and can wait on it for ever.
+    guard AXIsProcessTrusted() else { finish("no-accessibility", code: 2) }
+
+    let pid = pidArgument()
+    if let pid = pid {
+        guard isRunning(pid) else { finish("error:target-gone", code: 1) }
+        // The event goes through the HID tap, like a real key press, because
+        // some apps (Chromium, terminals) ignore events addressed to a
+        // process. The pid is only a guard so Cmd+V never lands in an app
+        // that took the focus after the caller activated its target.
+        guard frontmostPid(pumping: 0) == pid else { finish("error:target-not-frontmost", code: 1) }
+    }
+
+    let keyCodeV: CGKeyCode = 0x09
+    let source = CGEventSource(stateID: .combinedSessionState)
+    guard
+        let down = CGEvent(keyboardEventSource: source, virtualKey: keyCodeV, keyDown: true),
+        let up = CGEvent(keyboardEventSource: source, virtualKey: keyCodeV, keyDown: false)
+    else { finish("error:event-creation-failed", code: 1) }
+
+    // Explicit flags, so a key the user still holds cannot turn this into
+    // another shortcut.
+    down.flags = .maskCommand
+    up.flags = .maskCommand
+    down.post(tap: .cghidEventTap)
+    usleep(10_000)
+    up.post(tap: .cghidEventTap)
+    print("pasted")
 
 default:
     fail("unknown command \(arguments[1])")

@@ -13,6 +13,8 @@ const DEFAULTS: AppSettingsState = {
   unloadAfterIdle: true,
   showRecordingPill: true,
   pillPosition: 'bottom-center',
+  openAtLogin: false,
+  soundFeedback: false,
   vadAvailable: true,
   vadNote: null,
   languageNote: null,
@@ -128,6 +130,8 @@ describe('the dictation preferences', () => {
     ['Remove filler words', { removeFillers: false }],
     [/Unload the model after 5 minutes idle/, { unloadAfterIdle: false }],
     ['Show recording pill', { showRecordingPill: false }],
+    ['Open at login', { openAtLogin: true }],
+    ['Sound feedback', { soundFeedback: true }],
   ])('flips the %s switch', async (name, patch) => {
     const stubs = installBridge();
     render(<DesktopPreferences />);
@@ -135,6 +139,20 @@ describe('the dictation preferences', () => {
     fireEvent.click(await screen.findByRole('switch', { name }));
 
     await waitFor(() => expect(stubs.updateAppSettings).toHaveBeenCalledWith(patch));
+  });
+
+  it('shows the open at login and sound settings as they are saved', async () => {
+    installBridge({ initial: { ...DEFAULTS, openAtLogin: true, soundFeedback: false } });
+    render(<DesktopPreferences />);
+
+    expect(await screen.findByRole('switch', { name: 'Open at login' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+    expect(screen.getByRole('switch', { name: 'Sound feedback' })).toHaveAttribute(
+      'aria-checked',
+      'false'
+    );
   });
 
   describe('the pill position', () => {

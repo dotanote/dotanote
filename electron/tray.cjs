@@ -69,6 +69,9 @@ function buildTrayState({
 
   return {
     status,
+    // `status` hides the recorder while the model loads, but a recording or
+    // transcription in progress can still be cancelled.
+    canCancel: dictation === 'recording' || dictation === 'transcribing',
     note,
     vadNote,
     settings,
@@ -117,6 +120,12 @@ function buildTrayMenu(state, actions) {
   const template = [
     { label: statusText, enabled: false },
     { type: 'separator' },
+    ...(state.canCancel ? [{ label: 'Cancel', click: actions.onCancel }] : []),
+    {
+      label: 'Copy Last Transcript',
+      enabled: state.recent.length > 0,
+      click: () => actions.onCopyRecent(state.recent[0].text),
+    },
     { label: 'Open dotanote', click: actions.onOpen },
     { type: 'separator' },
     { label: 'Model', submenu: modelItems(state.models, actions.onSelectModel) },

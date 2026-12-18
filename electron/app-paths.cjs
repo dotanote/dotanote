@@ -18,7 +18,9 @@ function createAppPaths({ electronDir, isPackaged, resourcesPath }) {
   return {
     projectRoot,
     helperPath: (name) => path.join(helperDir, name),
+    // The web app's page. The desktop window loads its own small page instead.
     rendererIndex: path.join(projectRoot, 'dist', 'index.html'),
+    desktopIndex: path.join(projectRoot, 'dist', 'desktop.html'),
     assetsDir: path.join(electronDir, 'assets'),
     appIcon: path.join(electronDir, 'assets', 'icon.png'),
     preload: path.join(electronDir, 'preload.cjs'),

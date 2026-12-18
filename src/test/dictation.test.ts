@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 interface DictationSettings {
   accelerator: string;
   pasteIntoFocusedApp: boolean;
-  shortcutMode: 'hold' | 'toggle';
+  shortcutMode: 'auto' | 'hold' | 'toggle';
 }
 
 interface ShortcutResult {
@@ -21,6 +21,7 @@ interface InsertTextResult {
   copied: boolean;
   pasted: boolean;
   reason?: string;
+  notified?: boolean;
 }
 
 interface InsertTextDeps {
@@ -31,6 +32,8 @@ interface InsertTextDeps {
   isAccessibilityTrusted: () => boolean;
   sendPasteKeystroke: () => Promise<void>;
   pasteText?: (text: string) => Promise<{ restored: boolean }>;
+  notify?: (notice: { type: string; title: string; description: string }) => void;
+  accessibilityAppName?: () => string;
 }
 
 interface GlobalShortcutLike {
@@ -103,7 +106,7 @@ function writeRawSettings(scratch: string, raw: string): void {
 const DEFAULTS: DictationSettings = {
   accelerator: 'CommandOrControl+Shift+Space',
   pasteIntoFocusedApp: true,
-  shortcutMode: 'toggle',
+  shortcutMode: 'auto',
 };
 
 describe('dictation settings', () => {
@@ -122,7 +125,7 @@ describe('dictation settings', () => {
     expect(dictation.defaultSettings('darwin')).toEqual({
       accelerator: 'Fn',
       pasteIntoFocusedApp: true,
-      shortcutMode: 'toggle',
+      shortcutMode: 'auto',
     });
     expect(dictation.defaultSettings('win32')).toEqual(DEFAULTS);
   });
@@ -132,7 +135,7 @@ describe('dictation settings', () => {
       expect(dictation.readDictationSettings(scratch, 'darwin')).toEqual({
         accelerator: 'Fn',
         pasteIntoFocusedApp: true,
-        shortcutMode: 'toggle',
+        shortcutMode: 'auto',
       });
     });
   });
@@ -217,7 +220,7 @@ describe('dictation settings', () => {
       expect(dictation.readDictationSettings(scratch, 'linux')).toEqual({
         accelerator: DEFAULTS.accelerator,
         pasteIntoFocusedApp: false,
-        shortcutMode: 'toggle',
+        shortcutMode: 'auto',
       });
     });
   });
@@ -232,7 +235,7 @@ describe('dictation settings', () => {
       expect(dictation.readDictationSettings(scratch, 'linux')).toEqual({
         accelerator: 'Alt+F5',
         pasteIntoFocusedApp: true,
-        shortcutMode: 'toggle',
+        shortcutMode: 'auto',
       });
     });
   });
@@ -780,5 +783,98 @@ describe('inserting text through the clipboard-preserving paste', () => {
     });
     expect(pasteText).not.toHaveBeenCalled();
     expect(clipboard.writeText).toHaveBeenCalledWith('hello');
+  });
+});
+
+describe('telling the user why a paste failed', () => {
+  function failingPaste(reason?: string) {
+    return vi.fn(() => Promise.reject(Object.assign(new Error('The paste did not reach the app.'), { reason })));
+  }
+
+  it('names the Accessibility setting when the keystroke is not allowed, with the app that must be allowed', async () => {
+    const notify = vi.fn();
+    const { deps, clipboard } = createInsertDeps({
+      pasteText: failingPaste('no-accessibility'),
+      notify,
+      accessibilityAppName: () => 'Electron',
+    });
+
+    await expect(dictation.insertText('hello', deps)).resolves.toEqual({
+      copied: true,
+      pasted: false,
+      reason: 'failed',
+      notified: true,
+    });
+
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({
+      type: 'warning',
+      title: 'Paste not allowed',
+      description:
+        'Allow Electron in System Settings > Privacy & Security > Accessibility to paste. The text is on the clipboard.',
+    });
+    expect(clipboard.writeText).toHaveBeenCalledWith('hello');
+  });
+
+  it.each(['target-gone', 'helper-missing', 'timeout', 'error', undefined])(
+    'gives a short notice for the reason %s',
+    async (reason) => {
+      const notify = vi.fn();
+      const { deps } = createInsertDeps({ pasteText: failingPaste(reason), notify });
+
+      await dictation.insertText('hello', deps);
+
+      expect(notify).toHaveBeenCalledTimes(1);
+      expect(notify).toHaveBeenCalledWith({
+        type: 'warning',
+        title: 'Paste failed',
+        description: 'Could not paste. The text is on the clipboard (Cmd+V).',
+      });
+    }
+  );
+
+  it('does not notify when the paste worked', async () => {
+    const notify = vi.fn();
+    const { deps } = createInsertDeps({
+      pasteText: vi.fn(() => Promise.resolve({ restored: true })),
+      notify,
+    });
+
+    await expect(dictation.insertText('hello', deps)).resolves.toEqual({
+      copied: true,
+      pasted: true,
+      restored: true,
+    });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['disabled', { pasteEnabled: false }],
+    ['accessibility', { isAccessibilityTrusted: () => false }],
+  ])('leaves the %s case to the renderer', async (reason, override) => {
+    const notify = vi.fn();
+    const { deps } = createInsertDeps({ pasteText: failingPaste('error'), notify, ...override });
+
+    await expect(dictation.insertText('hello', deps)).resolves.toEqual({
+      copied: true,
+      pasted: false,
+      reason,
+    });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('survives a notifier that throws and still reports the copy', async () => {
+    const { deps } = createInsertDeps({
+      pasteText: failingPaste('error'),
+      notify: () => {
+        throw new Error('window gone');
+      },
+    });
+
+    await expect(dictation.insertText('hello', deps)).resolves.toMatchObject({
+      copied: true,
+      pasted: false,
+      reason: 'failed',
+    });
   });
 });

@@ -27,6 +27,7 @@ interface TrayState {
   languages: string[];
   recent: { text: string }[];
   historyCount?: number;
+  canCancel?: boolean;
 }
 
 interface Actions {
@@ -35,6 +36,7 @@ interface Actions {
   onSelectLanguage: (code: string) => void;
   onToggle: (key: string, value: boolean) => void;
   onCopyRecent: (text: string) => void;
+  onCancel: () => void;
   onClearHistory: () => void;
   onMovePill: () => void;
   onQuit: () => void;
@@ -111,6 +113,7 @@ function actions(): Actions {
     onSelectLanguage: vi.fn(),
     onToggle: vi.fn(),
     onCopyRecent: vi.fn(),
+    onCancel: vi.fn(),
     onClearHistory: vi.fn(),
     onMovePill: vi.fn(),
     onQuit: vi.fn(),
@@ -486,5 +489,86 @@ describe('the tray item', () => {
 
     item.refresh();
     expect(instances).toHaveLength(2);
+  });
+});
+
+describe('the tray menu extras', () => {
+  it('offers Copy Last Transcript right after Open, disabled when there is no transcript', () => {
+    const menu = tray.buildTrayMenu(baseState(), actions());
+    const labels = menu.map((entry) => entry.label);
+
+    expect(find(menu, 'Copy Last Transcript').enabled).toBe(false);
+    expect(labels.indexOf('Copy Last Transcript')).toBeLessThan(labels.indexOf('Model'));
+  });
+
+  it('copies the newest transcript, in full, when there is one', () => {
+    const handlers = actions();
+    const long = 'a very long transcript '.repeat(10).trim();
+    const menu = tray.buildTrayMenu(
+      baseState({ recent: [{ text: long }, { text: 'older' }] }),
+      handlers
+    );
+    const item = find(menu, 'Copy Last Transcript');
+
+    expect(item.enabled).not.toBe(false);
+    item.click?.({ checked: false });
+
+    expect(handlers.onCopyRecent).toHaveBeenCalledTimes(1);
+    expect(handlers.onCopyRecent).toHaveBeenCalledWith(long);
+  });
+
+  it.each(['recording', 'transcribing'] as const)('shows Cancel while %s', (status) => {
+    const handlers = actions();
+    const menu = tray.buildTrayMenu(baseState({ status, canCancel: true }), handlers);
+
+    find(menu, 'Cancel').click?.({ checked: false });
+
+    expect(handlers.onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides Cancel when nothing is recording or transcribing', () => {
+    const menu = tray.buildTrayMenu(baseState({ canCancel: false }), actions());
+    expect(menu.some((entry) => entry.label === 'Cancel')).toBe(false);
+    expect(menu.some((entry) => entry.label === 'Cancel')).toBe(false);
+  });
+
+  it('keeps Cancel while busy even if the model icon shows loading', () => {
+    const state = tray.buildTrayState({
+      dictation: 'recording',
+      modelStatus: 'loading',
+      catalog: { activeModelId: 'a', models: [] },
+      settings: baseState().settings,
+      vadNote: null,
+      recent: [],
+      accessibilityMissing: false,
+    });
+
+    expect(state.status).toBe('loading');
+    expect(state.canCancel).toBe(true);
+  });
+
+  it.each([
+    ['idle', false],
+    ['recording', true],
+    ['transcribing', true],
+  ])('derives canCancel for %s', (dictation, expected) => {
+    const state = tray.buildTrayState({
+      dictation,
+      modelStatus: 'ready',
+      catalog: { activeModelId: 'a', models: [] },
+      settings: baseState().settings,
+      vadNote: null,
+      recent: [],
+      accessibilityMissing: false,
+    });
+
+    expect(state.canCancel).toBe(expected);
+  });
+
+  it('keeps the existing items', () => {
+    const menu = tray.buildTrayMenu(baseState({ recent: [{ text: 'hola' }] }), actions());
+    for (const label of ['Open dotanote', 'Model', 'Language', 'Recent transcriptions', 'Quit dotanote']) {
+      expect(find(menu, label)).toBeTruthy();
+    }
   });
 });

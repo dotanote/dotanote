@@ -49,17 +49,19 @@ const monotonicNow = () => performance.now();
 /**
  * Decides what a Fn press means for dictation.
  *
- * `hold` mode records while Fn is down and stops on release, but a tap
- * shorter than the threshold latches the recording so the next tap stops it.
- * `toggle` mode only reacts to a released press. In both modes a press that
- * is used with another key or modifier (Fn+F1) is never a dictation gesture:
- * a recording that press started is cancelled.
+ * `auto` records while Fn is down and stops on release, but a tap shorter
+ * than the threshold latches the recording so the next tap stops it. `hold`
+ * is the strict form: a tap shorter than the threshold is a slip, so the
+ * recording it started is discarded instead of latched. `toggle` only reacts
+ * to a released press. In every mode a press that is used with another key
+ * or modifier (Fn+F1) is never a dictation gesture: a recording that press
+ * started is cancelled.
  *
  * `sync` tells the machine what the recorder is really doing, so a start that
  * failed or a recording stopped from the window cannot leave it out of step.
  */
 function createFnShortcutMachine({
-  getMode = () => 'toggle',
+  getMode = () => 'auto',
   now = monotonicNow,
   tapThresholdMs = TAP_THRESHOLD_MS,
   onStart = () => undefined,
@@ -70,7 +72,7 @@ function createFnShortcutMachine({
   let down = false;
   let dirty = false;
   let startedByPress = false;
-  let pressMode = 'toggle';
+  let pressMode = 'auto';
   let downAt = 0;
 
   function feed(event) {
@@ -82,7 +84,7 @@ function createFnShortcutMachine({
         downAt = now();
         pressMode = getMode();
         startedByPress = false;
-        if (pressMode === 'hold' && !recording) {
+        if (pressMode !== 'toggle' && !recording) {
           recording = true;
           startedByPress = true;
           onStart();
@@ -111,7 +113,13 @@ function createFnShortcutMachine({
         }
 
         if (startedByPress && now() - downAt < tapThresholdMs) {
-          // A tap: the recording stays on until the next tap.
+          if (pressMode === 'auto') {
+            // A tap: the recording stays on until the next tap.
+            return;
+          }
+          recording = false;
+          startedByPress = false;
+          onCancel();
           return;
         }
         recording = false;

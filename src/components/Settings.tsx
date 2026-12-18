@@ -419,7 +419,7 @@ function Slider({
   );
 }
 
-function MagicFormatsSettings({
+export function MagicFormatsSettings({
   formats,
   setFormats,
 }: {
@@ -515,7 +515,7 @@ function MagicFormatsSettings({
   );
 }
 
-function AIProvidersSettings({
+export function AIProvidersSettings({
   config,
   setConfig,
 }: {

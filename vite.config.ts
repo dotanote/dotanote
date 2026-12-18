@@ -32,6 +32,15 @@ export default defineConfig(({ mode }) => {
       globals: true,
       setupFiles: './src/test/setup.ts',
     },
+    build: {
+      rollupOptions: {
+        // The web app and the small window of the desktop app are separate pages.
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          desktop: path.resolve(__dirname, 'desktop.html'),
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
