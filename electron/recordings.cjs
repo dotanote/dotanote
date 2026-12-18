@@ -180,6 +180,19 @@ function createRecordings({ directory }) {
  * payload is checked here, whatever the preload already did.
  */
 function registerRecordingHandlers({ ipcMain, recordings, channels, isTrustedUrl }) {
+  const names = {
+    save: channels?.saveRecording,
+    list: channels?.listRecordings,
+    read: channels?.readRecording,
+    remove: channels?.removeRecording,
+  };
+  // A missing name would register `undefined` and crash the app at start.
+  for (const [role, name] of Object.entries(names)) {
+    if (typeof name !== 'string' || name === '') {
+      throw new Error(`The ${role} recording channel is not defined.`);
+    }
+  }
+
   function handle(channel, work) {
     ipcMain.handle(channel, async (event, ...args) => {
       if (!isTrustedUrl(event?.senderFrame?.url ?? '')) {
@@ -194,15 +207,15 @@ function registerRecordingHandlers({ ipcMain, recordings, channels, isTrustedUrl
     });
   }
 
-  handle(channels.save, (payload) => {
+  handle(names.save, (payload) => {
     if (payload === null || typeof payload !== 'object') {
       throw new TypeError('The audio payload is missing.');
     }
     recordings.save(payload.id, payload.samples);
   });
-  handle(channels.list, () => recordings.list());
-  handle(channels.read, (id) => recordings.read(id));
-  handle(channels.remove, (id) => {
+  handle(names.list, () => recordings.list());
+  handle(names.read, (id) => recordings.read(id));
+  handle(names.remove, (id) => {
     recordings.remove(id);
   });
 }
