@@ -287,6 +287,20 @@ export interface DesktopBridge {
   onHistoryCleared?(listener: () => void): () => void;
   /** Writes a new transcript into the export folder (General → Auto-Export). */
   exportTranscript(request: DesktopExportRequest): Promise<{ path: string }>;
+  /** Keeps the 16 kHz samples of a dictation as the audio of a history entry. */
+  saveRecording?(id: string, samples: Float32Array): Promise<void>;
+  /** The entries that have audio, with its length. */
+  listRecordings?(): Promise<DesktopRecording[]>;
+  /** The wav file of an entry, or null when it has none. */
+  readRecording?(id: string): Promise<Uint8Array | null>;
+  /** Deletes the audio of one entry. */
+  removeRecording?(id: string): Promise<void>;
+}
+
+/** The audio kept for one history entry. */
+export interface DesktopRecording {
+  id: string;
+  durationMs: number;
 }
 
 /** What the renderer sends to export a transcript; the main process picks the file. */

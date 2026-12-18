@@ -6,10 +6,11 @@ const STORAGE_KEY = 'vozia-history';
 export function addHistoryEntry(
   history: TranscriptionResult[],
   text: string,
-  metadata?: ModelMetadata
+  metadata?: ModelMetadata,
+  id: string = crypto.randomUUID()
 ): TranscriptionResult[] {
   const newResult: TranscriptionResult = {
-    id: crypto.randomUUID(),
+    id,
     text,
     metadata,
     timestamp: Date.now(),

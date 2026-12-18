@@ -38,6 +38,10 @@ const CHANNELS = {
   historyCount: 'dotanote:history-count',
   exportTranscript: 'dotanote:export-transcript',
   openPillChooser: 'dotanote:open-pill-chooser',
+  saveRecording: 'dotanote:save-recording',
+  listRecordings: 'dotanote:list-recordings',
+  readRecording: 'dotanote:read-recording',
+  removeRecording: 'dotanote:remove-recording',
 };
 
 function subscribe(channel, listener) {
@@ -213,6 +217,28 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
       text: request?.text,
       timestamp: request?.timestamp,
     });
+  },
+
+  /** Keeps the 16 kHz samples of a dictation as the audio of a history entry. */
+  saveRecording(id, samples) {
+    const copy = new Float32Array(samples.length);
+    copy.set(samples);
+    return ipcRenderer.invoke(CHANNELS.saveRecording, { id, samples: copy.buffer });
+  },
+
+  /** The entries that have audio, with its length. */
+  listRecordings() {
+    return ipcRenderer.invoke(CHANNELS.listRecordings);
+  },
+
+  /** The wav file of an entry, or null when it has none. */
+  readRecording(id) {
+    return ipcRenderer.invoke(CHANNELS.readRecording, id);
+  },
+
+  /** Deletes the audio of one entry. */
+  removeRecording(id) {
+    return ipcRenderer.invoke(CHANNELS.removeRecording, id);
   },
 
   /** Subscribes to notices from the main process. */

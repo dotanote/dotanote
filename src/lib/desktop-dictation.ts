@@ -32,15 +32,17 @@ export type DictationNotice = DesktopNotice;
 
 /** The part of the preload bridge the flow talks to. */
 export type DictationBridge = Pick<DesktopBridge, 'transcribe' | 'getModelStatus'> &
-  Partial<Pick<DesktopBridge, 'insertText' | 'reportDictationState'>>;
+  Partial<Pick<DesktopBridge, 'insertText' | 'reportDictationState' | 'saveRecording'>>;
 
 export interface DictationFlowDeps {
   bridge: DictationBridge;
   createRecorder: () => DictationRecorder;
   /** Mono 16 kHz samples of a recording; the Web Audio decoder by default. */
   decode?: (blob: Blob) => Promise<Float32Array>;
-  /** Called with every transcript that must be kept in the history. */
-  addEntry: (text: string, metadata: ModelMetadata) => void;
+  /** Called with every transcript that must be kept in the history; returns the id of the entry. */
+  addEntry: (text: string, metadata: ModelMetadata) => string | void;
+  /** The audio of an entry reached the disk, so the history can offer it. */
+  onRecordingSaved?: (id: string) => void;
   notify: (notice: DictationNotice) => void;
   onStateChange?: (state: DictationState) => void;
   /** The renderer's own clipboard, used when the main process cannot insert. */
@@ -55,6 +57,13 @@ export interface DictationFlow {
   toggle(): Promise<void>;
   /** Releases the microphone without transcribing anything. */
   dispose(): void;
+}
+
+/** A transcript worth keeping, with the samples it came from. */
+interface Outcome {
+  text: string;
+  metadata: ModelMetadata;
+  samples: Float32Array;
 }
 
 function failureMessage(failure: unknown): string {
@@ -128,7 +137,7 @@ export function createDictationFlow(deps: DictationFlowDeps): DictationFlow {
     }
   }
 
-  async function transcribe(audio: RecordedAudio): Promise<{ text: string; metadata: ModelMetadata } | null> {
+  async function transcribe(audio: RecordedAudio): Promise<Outcome | null> {
     if (audio.silent) {
       deps.notify({
         type: 'error',
@@ -161,14 +170,25 @@ export function createDictationFlow(deps: DictationFlowDeps): DictationFlow {
       return null;
     }
 
-    return { text: result.text, metadata: result.metadata };
+    return { text: result.text, metadata: result.metadata, samples };
+  }
+
+  async function keepAudio(id: string, samples: Float32Array) {
+    if (typeof deps.bridge.saveRecording !== 'function') return;
+    try {
+      await deps.bridge.saveRecording(id, samples);
+      deps.onRecordingSaved?.(id);
+    } catch (failure) {
+      // The note and the paste do not depend on its audio.
+      console.error('Saving the audio failed:', failure);
+    }
   }
 
   async function finish(active: DictationRecorder) {
     transcribing += 1;
     publish();
 
-    let outcome: { text: string; metadata: ModelMetadata } | null = null;
+    let outcome: Outcome | null = null;
     try {
       outcome = await transcribe(await active.stop());
     } catch (failure) {
@@ -182,11 +202,15 @@ export function createDictationFlow(deps: DictationFlowDeps): DictationFlow {
       });
     }
 
-    if (outcome) deps.addEntry(outcome.text, outcome.metadata);
+    const entryId = outcome ? deps.addEntry(outcome.text, outcome.metadata) : undefined;
     transcribing -= 1;
     publish();
 
-    if (outcome) await insert(outcome.text).catch(() => undefined);
+    if (!outcome) return;
+    // The paste does not wait for the disk.
+    const saving = typeof entryId === 'string' ? keepAudio(entryId, outcome.samples) : undefined;
+    await insert(outcome.text).catch(() => undefined);
+    await saving;
   }
 
   async function stop(discard = false): Promise<void> {

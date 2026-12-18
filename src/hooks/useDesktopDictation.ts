@@ -11,7 +11,8 @@ import { getDesktopBridge } from '../services/engines/desktopBridge';
 import { DictationState, ModelMetadata } from '../types';
 
 interface DesktopDictationOptions {
-  addEntry: (text: string, metadata: ModelMetadata) => void;
+  addEntry: (text: string, metadata: ModelMetadata) => string | void;
+  onRecordingSaved?: (id: string) => void;
   notify: (notice: DictationNotice) => void;
   /** The microphone; the real one unless a test provides another. */
   createRecorder?: () => DictationRecorder;
@@ -43,6 +44,7 @@ export function useDesktopDictation(options: DesktopDictationOptions): { state: 
         createMicRecorder(undefined, { onLevel: (level) => bridge.reportDictationLevel?.(level) }),
       decode: (blob) => (latest.current.decode ?? decodeBlobToMono16k)(blob),
       addEntry: (text, metadata) => latest.current.addEntry(text, metadata),
+      onRecordingSaved: (id) => latest.current.onRecordingSaved?.(id),
       notify: (notice) => latest.current.notify(notice),
       onStateChange: setState,
     });

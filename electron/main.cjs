@@ -90,6 +90,7 @@ const { getDefaultModel } = require('./model-catalog.cjs');
 const { sherpaVersion } = require('./recognizer.cjs');
 const { createAppPaths } = require('./app-paths.cjs');
 const { exportTranscript } = require('./export-service.cjs');
+const { createRecordings, registerRecordingHandlers } = require('./recordings.cjs');
 
 const appPaths = createAppPaths({
   electronDir: __dirname,
@@ -132,6 +133,10 @@ const CHANNELS = {
   historyCount: 'dotanote:history-count',
   exportTranscript: 'dotanote:export-transcript',
   openPillChooser: 'dotanote:open-pill-chooser',
+  saveRecording: 'dotanote:save-recording',
+  listRecordings: 'dotanote:list-recordings',
+  readRecording: 'dotanote:read-recording',
+  removeRecording: 'dotanote:remove-recording',
 };
 
 const DICTATION_STATES = ['idle', 'recording', 'transcribing'];
@@ -278,6 +283,11 @@ const loginItem = createLoginItem({
   isPackaged: app.isPackaged,
 });
 
+/** The audio of the history entries, one wav per entry. */
+const recordings = createRecordings({
+  directory: path.join(app.getPath('userData'), 'recordings'),
+});
+
 const historyControl = createHistoryControl({
   recent: recentHistory,
   confirm: createClearConfirm({
@@ -286,7 +296,15 @@ const historyControl = createHistoryControl({
   }),
   // The window keeps the full history, so a clear from the menu bar reaches it.
   notifyWindow: () => sendToWindow(CHANNELS.clearHistory),
-  onCleared: refreshTray,
+  onCleared: () => {
+    // The window and the menu bar both clear through here, so the audio always goes with the text.
+    try {
+      recordings.removeAll();
+    } catch (error) {
+      console.error('RECORDINGS_CLEAR_FAILED', error);
+    }
+    refreshTray();
+  },
 });
 
 /** The window stays alive while hidden, so the hotkey works with it closed. */
@@ -671,6 +689,12 @@ function registerIpcHandlers() {
   registerDictationHandlers();
   registerAppSettingsHandlers();
   registerOverlayHandlers();
+  registerRecordingHandlers({
+    ipcMain,
+    recordings,
+    channels: CHANNELS,
+    isTrustedUrl,
+  });
 
   ipcMain.handle(CHANNELS.transcribe, async (_event, buffer) => {
     try {

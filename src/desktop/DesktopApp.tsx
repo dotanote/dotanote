@@ -1,4 +1,4 @@
-import { Boxes, Clock, Cloud, Info, Settings, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, Boxes, ChevronDown, ChevronRight, Cloud, Home, Info, Settings, SlidersHorizontal } from 'lucide-react';
 import { ComponentType, memo, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { ToastContainer, ToastMessage } from '../components/Toast';
@@ -15,15 +15,17 @@ import { useDesktopModelCatalog } from '../services/engines/desktopCatalog';
 import { getDesktopBridge } from '../services/engines/desktopBridge';
 import { AIConfig, DesktopAppInfo, DesktopNotice, MagicFormat } from '../types';
 import { loadExperimentalCloud, saveExperimentalCloud } from './experimental';
+import { loadSettingsOpen, saveSettingsOpen } from './sidebar-state';
 import { footerStatus, hasNoModel, isTransient } from './model-status';
 import { AboutPage } from './pages/AboutPage';
 import { AdvancedPage } from './pages/AdvancedPage';
 import { CloudPage } from './pages/CloudPage';
 import { GeneralPage } from './pages/GeneralPage';
+import { DictionaryPage } from './pages/DictionaryPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { ModelsPage } from './pages/ModelsPage';
 
-type SectionId = 'general' | 'history' | 'models' | 'advanced' | 'about' | 'cloud';
+type SectionId = 'home' | 'dictionary' | 'general' | 'models' | 'advanced' | 'about' | 'cloud';
 
 interface NavItem {
   id: SectionId;
@@ -31,9 +33,13 @@ interface NavItem {
   icon: ComponentType<{ size?: number }>;
 }
 
-const NAV: NavItem[] = [
+const TOP_NAV: NavItem[] = [
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'dictionary', label: 'Dictionary', icon: BookOpen },
+];
+
+const SETTINGS_NAV: NavItem[] = [
   { id: 'general', label: 'General', icon: Settings },
-  { id: 'history', label: 'History', icon: Clock },
   { id: 'models', label: 'Models', icon: Boxes },
   { id: 'advanced', label: 'Advanced', icon: SlidersHorizontal },
 ];
@@ -56,7 +62,35 @@ function Wordmark() {
   );
 }
 
-/** The window of the desktop app: five sections, plus the cloud one when it is turned on. */
+function NavButton({
+  item,
+  active,
+  onSelect,
+}: {
+  item: NavItem;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  const Icon = item.icon;
+  return (
+    <li>
+      <button
+        type="button"
+        aria-current={active ? 'page' : undefined}
+        onClick={onSelect}
+        className={cn(
+          'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm',
+          active ? 'bg-accent-soft font-medium text-accent' : 'text-muted hover:bg-canvas hover:text-ink'
+        )}
+      >
+        <Icon size={16} />
+        {item.label}
+      </button>
+    </li>
+  );
+}
+
+/** The window of the desktop app: Home, Dictionary and the Settings sections. */
 export function DesktopApp() {
   if (!getDesktopBridge()) {
     return (
@@ -70,7 +104,8 @@ export function DesktopApp() {
 }
 
 function DesktopShell() {
-  const [section, setSection] = useState<SectionId>('general');
+  const [section, setSection] = useState<SectionId>('home')
+  const [settingsOpen, setSettingsOpen] = useState(loadSettingsOpen);
   const [experimental, setExperimental] = useState(loadExperimentalCloud);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [info, setInfo] = useState<DesktopAppInfo | null>(null);
@@ -113,7 +148,11 @@ function DesktopShell() {
     setToasts((previous) => previous.filter((toast) => toast.id !== id));
   }, []);
 
-  useDesktopDictation({ addEntry: history.add, notify });
+  useDesktopDictation({
+    addEntry: history.add,
+    onRecordingSaved: history.refreshAudio,
+    notify,
+  });
 
   useEffect(() => {
     const bridge = getDesktopBridge();
@@ -182,8 +221,15 @@ function DesktopShell() {
   };
 
   const bridge = getDesktopBridge();
-  const nav = [...NAV, ...(experimental ? [CLOUD_NAV] : []), ABOUT_NAV];
-  const active = nav.some((item) => item.id === section) ? section : 'general';
+  const settingsNav = [...SETTINGS_NAV, ...(experimental ? [CLOUD_NAV] : []), ABOUT_NAV];
+  const active = [...TOP_NAV, ...settingsNav].some((item) => item.id === section)
+    ? section
+    : 'general';
+
+  const changeSettingsOpen = (open: boolean) => {
+    saveSettingsOpen(open);
+    setSettingsOpen(open);
+  };
   const footer = footerStatus(catalog);
   const noModel = hasNoModel(catalog);
 
@@ -193,28 +239,52 @@ function DesktopShell() {
         <nav aria-label="Sections" className="w-48 shrink-0 border-r border-line bg-sidebar px-2">
           <Wordmark />
           <ul className="space-y-0.5">
-            {nav.map((item) => {
-              const Icon = item.icon;
-              return (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    aria-current={active === item.id ? 'page' : undefined}
-                    onClick={() => setSection(item.id)}
-                    className={cn(
-                      'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors',
-                      active === item.id
-                        ? 'bg-accent-soft font-medium text-accent'
-                        : 'text-muted hover:bg-canvas hover:text-ink'
-                    )}
-                  >
-                    <Icon size={16} />
-                    {item.label}
-                  </button>
-                </li>
-              );
-            })}
+            {TOP_NAV.map((item) => (
+              <NavButton
+                key={item.id}
+                item={item}
+                active={active === item.id}
+                onSelect={() => setSection(item.id)}
+              />
+            ))}
           </ul>
+
+          <div role="separator" className="mx-3 my-3 border-t border-line" />
+
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setSection('general');
+                changeSettingsOpen(true);
+              }}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-muted hover:bg-canvas hover:text-ink"
+            >
+              <Settings size={16} />
+              Settings
+            </button>
+            <button
+              type="button"
+              aria-expanded={settingsOpen}
+              aria-label={settingsOpen ? 'Collapse settings' : 'Expand settings'}
+              onClick={() => changeSettingsOpen(!settingsOpen)}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-canvas hover:text-ink"
+            >
+              {settingsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            </button>
+          </div>
+          {settingsOpen && (
+            <ul className="ml-4 mt-0.5 space-y-0.5 border-l border-line pl-1.5">
+              {settingsNav.map((item) => (
+                <NavButton
+                  key={item.id}
+                  item={item}
+                  active={active === item.id}
+                  onSelect={() => setSection(item.id)}
+                />
+              ))}
+            </ul>
+          )}
         </nav>
 
         <main className="min-w-0 flex-1 overflow-y-auto p-6">
@@ -227,13 +297,14 @@ function DesktopShell() {
               onOpenModels={() => setSection('models')}
             />
           )}
-          {active === 'history' && (
+          {active === 'home' && (
             <HistoryPage
               entries={history.entries}
               modelNames={modelNames}
               onDelete={history.remove}
               onPin={history.pin}
               onClear={history.clearAll}
+              audio={history.audio}
               magicFormat={
                 experimental
                   ? { formats: magicFormats, onEnhance: (id, formatId) => void enhance(id, formatId) }
@@ -241,6 +312,7 @@ function DesktopShell() {
               }
             />
           )}
+          {active === 'dictionary' && <DictionaryPage app={app} />}
           {active === 'models' && (
             <ModelsPage
               catalog={catalog}

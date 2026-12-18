@@ -58,30 +58,24 @@ afterEach(() => {
 });
 
 describe('desktop window shell', () => {
-  it('shows the five sections and the wordmark, and starts on General', () => {
+  it('shows the wordmark and starts on Home', () => {
     render(<DesktopApp />);
 
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByText('dotanote')).toBeInTheDocument();
-    expect(within(nav).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'General',
-      'History',
-      'Models',
-      'Advanced',
-      'About',
-    ]);
-    expect(screen.getByRole('heading', { name: 'General' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'General' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('moves between sections', async () => {
     render(<DesktopApp />);
 
-    await open('History');
-    expect(screen.getByRole('button', { name: 'History' })).toHaveAttribute('aria-current', 'page');
+    await open('Dictionary');
+    expect(screen.getByRole('button', { name: 'Dictionary' })).toHaveAttribute('aria-current', 'page');
     await open('Models');
     await open('Advanced');
     await open('About');
+    await open('Home');
     expect(screen.queryByRole('heading', { name: 'General' })).not.toBeInTheDocument();
   });
 
@@ -112,6 +106,7 @@ describe('desktop window shell', () => {
       ]),
     });
     render(<DesktopApp />);
+    await open('General');
 
     await waitFor(
       () => expect(screen.getAllByText('No model yet. Download one in Models.')).toHaveLength(2),
@@ -159,11 +154,11 @@ describe('experimental cloud features', () => {
     render(<DesktopApp />);
 
     expect(screen.queryByRole('button', { name: 'Cloud & Magic Format' })).not.toBeInTheDocument();
-    await open('History');
+    await open('Home');
     expect(screen.queryByRole('button', { name: 'Magic Format' })).not.toBeInTheDocument();
   });
 
-  it('adds the sixth section, and the action, once the toggle is on', async () => {
+  it('adds the cloud section, and the action, once the toggle is on', async () => {
     saveHistory(history());
     render(<DesktopApp />);
     await open('Advanced');
@@ -174,21 +169,13 @@ describe('experimental cloud features', () => {
 
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     expect(localStorage.getItem('dotanote_experimental_cloud')).toBe('true');
-    const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'General',
-      'History',
-      'Models',
-      'Advanced',
-      'Cloud & Magic Format',
-      'About',
-    ]);
+    expect(screen.getByRole('button', { name: 'Cloud & Magic Format' })).toBeInTheDocument();
 
     await open('Cloud & Magic Format');
     expect(screen.getByText('AI providers')).toBeInTheDocument();
     expect(screen.getByText('What is the Magic Format?')).toBeInTheDocument();
 
-    await open('History');
+    await open('Home');
     expect(screen.getAllByRole('button', { name: 'Magic Format' })).toHaveLength(2);
   });
 
@@ -208,6 +195,7 @@ describe('experimental cloud features', () => {
 describe('General', () => {
   it('sends the right patch for every control', async () => {
     render(<DesktopApp />);
+    await open('General');
     await screen.findByRole('switch', { name: 'Sound feedback' });
     await screen.findByDisplayValue('Auto (hold to record or tap to toggle)');
 
@@ -240,6 +228,7 @@ describe('General', () => {
 
   it('offers only the languages of the active model', async () => {
     render(<DesktopApp />);
+    await open('General');
     const select = await screen.findByRole('combobox', { name: 'Language' });
 
     await waitFor(() =>
@@ -253,6 +242,7 @@ describe('General', () => {
 
   it('shows the shortcut, the read-only cancel key and changes the shortcut by pressing keys', async () => {
     render(<DesktopApp />);
+    await open('General');
     const shortcut = await screen.findByRole('button', { name: 'Change transcribe shortcut' });
     expect(shortcut).toHaveTextContent('Fn');
     expect(screen.getByText('Esc')).toBeInTheDocument();
@@ -274,6 +264,7 @@ describe('General', () => {
       dictation: { accelerator: 'Command+Shift+Space', pasteIntoFocusedApp: true, shortcutMode: 'auto', shortcutActive: true },
     });
     render(<DesktopApp />);
+    await open('General');
 
     await screen.findByText('Cmd + Shift + Space');
     expect(screen.getByRole('combobox', { name: 'Shortcut behavior' })).toBeDisabled();
@@ -283,6 +274,7 @@ describe('General', () => {
     removeDesktop();
     desktop = installDesktop({ permissions: { microphone: 'granted', accessibility: false } });
     render(<DesktopApp />);
+    await open('General');
 
     await screen.findByText('Not granted');
     expect(screen.getByText('Granted')).toBeInTheDocument();
@@ -302,6 +294,7 @@ describe('General', () => {
       error: 'That shortcut is taken.',
     });
     render(<DesktopApp />);
+    await open('General');
     await screen.findByDisplayValue('Auto (hold to record or tap to toggle)');
 
     fireEvent.click(screen.getByRole('switch', { name: 'Paste into the app you are using' }));
@@ -314,7 +307,8 @@ describe('Advanced', () => {
   it('sends the right patch for every app and transcription control', async () => {
     render(<DesktopApp />);
     await open('Advanced');
-    await screen.findByDisplayValue(/Kubernetes/);
+    await screen.findByRole('switch', { name: 'Open at login' });
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Voice detection (VAD)' })).not.toBeDisabled());
 
     const cases: [string, Record<string, boolean>][] = [
       ['Open at login', { openAtLogin: true }],
@@ -337,23 +331,6 @@ describe('Advanced', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Move…' }));
     expect(desktop.bridge.openPillChooser).toHaveBeenCalledTimes(1);
-  });
-
-  it('saves the custom words, one per line, when the field loses focus', async () => {
-    render(<DesktopApp />);
-    await open('Advanced');
-    const words = await screen.findByRole('textbox', { name: 'Custom words' });
-    await waitFor(() => expect(words).toHaveValue('Kubernetes'));
-
-    fireEvent.change(words, { target: { value: 'Kubernetes\ndota note -> dotanote' } });
-    expect(desktop.bridge.updateAppSettings).not.toHaveBeenCalled();
-    fireEvent.blur(words);
-
-    await waitFor(() =>
-      expect(desktop.bridge.updateAppSettings).toHaveBeenCalledWith({
-        customWords: ['Kubernetes', 'dota note -> dotanote'],
-      })
-    );
   });
 
   it('shows the note under voice detection when its model is missing', async () => {
@@ -399,11 +376,11 @@ describe('About', () => {
   });
 });
 
-describe('History', () => {
+describe('Home', () => {
   it('lists the stored entries newest first with their time and model name', async () => {
     saveHistory(history());
     render(<DesktopApp />);
-    await open('History');
+    await open('Home');
 
     const items = entries();
     expect(items).toHaveLength(2);
@@ -415,7 +392,7 @@ describe('History', () => {
 
   it('shows the empty state', async () => {
     render(<DesktopApp />);
-    await open('History');
+    await open('Home');
 
     expect(
       screen.getByText('No transcriptions yet. Tap fn in any app to start.')
@@ -431,7 +408,7 @@ describe('History', () => {
       value: { writeText: browserClipboard },
     });
     render(<DesktopApp />);
-    await open('History');
+    await open('Home');
 
     fireEvent.click(within(entries()[0]).getByRole('button', { name: 'Copy' }));
 
@@ -444,7 +421,7 @@ describe('History', () => {
     saveHistory(history());
     (desktop.bridge.copyText as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('no'));
     render(<DesktopApp />);
-    await open('History');
+    await open('Home');
 
     fireEvent.click(within(entries()[0]).getByRole('button', { name: 'Copy' }));
 
@@ -455,7 +432,7 @@ describe('History', () => {
   it('deletes one entry and keeps the other', async () => {
     saveHistory(history());
     render(<DesktopApp />);
-    await open('History');
+    await open('Home');
 
     fireEvent.click(within(entries()[0]).getByRole('button', { name: 'Delete' }));
 
@@ -467,7 +444,7 @@ describe('History', () => {
   it('pins an entry to the top', async () => {
     saveHistory(history());
     render(<DesktopApp />);
-    await open('History');
+    await open('Home');
 
     fireEvent.click(within(entries()[1]).getByRole('button', { name: 'Pin' }));
 
@@ -477,7 +454,7 @@ describe('History', () => {
   it('clears everything after a confirmation, here and in the menu bar', async () => {
     saveHistory(history());
     render(<DesktopApp />);
-    await open('History');
+    await open('Home');
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear all history' }));
     const dialog = screen.getByRole('alertdialog');
@@ -505,7 +482,7 @@ describe('History', () => {
   it('clamps a long text behind Show more', async () => {
     saveHistory([{ ...history()[0], text: 'word '.repeat(100) }]);
     render(<DesktopApp />);
-    await open('History');
+    await open('Home');
 
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
 
