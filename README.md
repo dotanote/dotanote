@@ -28,7 +28,15 @@ dotanote is free: no accounts, no subscriptions, no plan tiers. The desktop app 
 
 ## Install and use (desktop)
 
-Requires macOS (Intel), Node.js, pnpm and the Xcode Command Line Tools (`swiftc` builds the Fn and clipboard helpers).
+**Prerequisites**
+
+- macOS on **Intel (x86_64) only for now**. Apple Silicon is not supported yet.
+- Node 24 (see `.node-version`) and pnpm 12.6.0 through Corepack: `corepack enable`.
+- Xcode Command Line Tools: `xcode-select --install` (`swiftc` builds the Fn and clipboard helpers).
+- Optional: ffmpeg, for `bin/bench --record` and `pnpm bench:fleurs`.
+- Access to the private repository.
+
+`pnpm desktop:package` adds a self-signed "dotanote Local Signing" certificate to your login keychain and replaces `~/Applications/dotanote.app`.
 
 ```bash
 git clone https://github.com/dotanote/dotanote.git
@@ -95,7 +103,7 @@ bin/bench                   # every samples/*.wav with every installed model
 bin/bench --record --name es-mine
 ```
 
-Options, output and exit codes: [tools/bench/README.md](tools/bench/README.md). The larger FLEURS benchmark (`pnpm bench`) is in [tools/benchmark/README.md](tools/benchmark/README.md).
+Options, output and exit codes: [tools/bench/README.md](tools/bench/README.md). The larger FLEURS benchmark (`pnpm bench:fleurs`) is in [tools/benchmark/README.md](tools/benchmark/README.md).
 
 ## Screenshots
 
@@ -132,9 +140,8 @@ Environment variables for the desktop app: `DOTANOTE_MODEL_DIR` (use an existing
 electron/    Main process: window, tray, Fn, paste, models, recordings, IPC
 src/desktop/ Desktop window: pages and first-run assistant (desktop.html)
 src/         Web app (index.html) and code shared with the desktop window; tests in src/test/
-tools/       bench, benchmark, package, screenshots, openproject
+tools/       bench, benchmark, package, screenshots
 docs/        Screenshots
-odd/tasks/   Feature plans: specs, tasks and decision log
 ```
 
 Stack: TypeScript, React 19, Vite 6, Tailwind CSS 4, Electron, `sherpa-onnx-node`, Vitest, ESLint, Prettier.
@@ -145,7 +152,7 @@ Audio, transcripts, history and settings stay on your Mac. The network is used t
 
 ## License
 
-Copyright © Sebastian Lopez. All rights reserved. The source is shared by invitation for review only; no license to use, copy, modify, or distribute it is granted.
+MIT, Copyright (c) 2026 Sebastian Lopez. See [LICENSE](LICENSE).
 
 `sherpa-onnx` is Apache-2.0. The speech models are third-party works, downloaded at runtime and never bundled here; Settings > About lists each one's attribution and license.
 

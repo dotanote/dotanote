@@ -1,6 +1,6 @@
 # Bench CLI
 
-`bin/bench` transcribes WAV files with every installed local model (the app's own sherpa-onnx adapter) and prints a table of time, real-time factor (RTF), peak RAM and word error rate (WER). It is separate from `pnpm bench`, which scores the FLEURS dataset ([tools/benchmark](../benchmark/README.md)).
+`bin/bench` transcribes WAV files with every installed local model (the app's own sherpa-onnx adapter) and prints a table of time, real-time factor (RTF), peak RAM and word error rate (WER). It is separate from `pnpm bench:fleurs`, which scores the FLEURS dataset ([tools/benchmark](../benchmark/README.md)).
 
 ```sh
 bin/bench                                  # every samples/*.wav with every installed model

@@ -7,20 +7,14 @@ coverage/
 .env*
 !.env.example
 
-# Agent / AI tool config (not part of the app)
-AGENTS.md
+# Personal tool config (not part of the app)
 CLAUDE.md
-memory.md
-implementation_plan*.md
+.claude/
+.impeccable/
 docs/research/
 
 # Compiled native helpers
 electron/native/bin/
-
-# Temp / tool-generated directories
-.uipro-temp/
-.gemini/
-.atl/
 
 # Benchmark dataset (downloaded, untrusted) and results
 bench/data/

@@ -4,7 +4,6 @@ import {
   Volume2,
   Keyboard,
   ChevronLeft,
-  Mic,
   Edit2,
   Sparkles,
   Pin,
@@ -25,9 +24,6 @@ import {
   GeneralSettings as GeneralSettingsType,
 } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
-import { ModelSelector } from './ModelSelector';
-import { DictationSettings } from './DictationSettings';
-import { DesktopPreferences } from './DesktopPreferences';
 import { ClearHistory } from './ClearHistory';
 import { isDesktopApp } from '../services/engines/desktopBridge';
 
@@ -44,8 +40,6 @@ interface SettingsProps {
   initialCategory?: string;
   /** Reports the category the user opened, so shortcuts can toggle it. */
   onCategoryChange?: (category: string) => void;
-  /** The user is recording or dictating, so the model cannot change. */
-  isBusy?: boolean;
   historyCount?: number;
   /** Deletes the whole history; the section is hidden when the app does not provide it. */
   onClearHistory?: () => void;
@@ -66,7 +60,6 @@ export function SettingsWindow({
   setAiConfig,
   initialCategory = 'Audio',
   onCategoryChange,
-  isBusy = false,
   historyCount = 0,
   onClearHistory,
   shortcuts,
@@ -91,8 +84,6 @@ export function SettingsWindow({
   const categories = [
     { name: 'General', icon: <Settings size={18} /> },
     { name: 'Audio', icon: <Volume2 size={18} /> },
-    // The local models only exist in the desktop build.
-    ...(isDesktop ? [{ name: 'Local Model', icon: <Mic size={18} /> }] : []),
     { name: 'Magic Formats', icon: <Sparkles size={18} /> },
     { name: 'AI Providers', icon: <Cpu size={18} /> },
     { name: 'Shortcuts', icon: <Keyboard size={18} /> },
@@ -147,20 +138,12 @@ export function SettingsWindow({
             </>
           ) : activeCategory === 'Audio' ? (
             <AudioSettings settings={audioSettings} onUpdate={setAudioSettings} />
-          ) : activeCategory === 'Local Model' ? (
-            <>
-              <ModelSelector disabled={isBusy} />
-              <DesktopPreferences />
-            </>
           ) : activeCategory === 'Magic Formats' ? (
             <MagicFormatsSettings formats={magicFormats} setFormats={setMagicFormats} />
           ) : activeCategory === 'AI Providers' ? (
             <AIProvidersSettings config={aiConfig} setConfig={setAiConfig} />
           ) : activeCategory === 'Shortcuts' ? (
-            <>
-              {isDesktop && <DictationSettings />}
-              <ShortcutSettings shortcuts={shortcuts} setShortcuts={setShortcuts} isMac={isMac} />
-            </>
+            <ShortcutSettings shortcuts={shortcuts} setShortcuts={setShortcuts} isMac={isMac} />
           ) : (
             <div className="text-white/50">{activeCategory} settings content will go here.</div>
           )}

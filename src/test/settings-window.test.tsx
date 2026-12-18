@@ -42,21 +42,12 @@ beforeEach(() => {
 });
 
 describe('settings window', () => {
-  it('hides the local model section in the web build', () => {
+  it('lists only the sections of the web app', () => {
     render(<SettingsWindow {...PROPS} />);
 
-    expect(screen.queryByText('Local Model')).not.toBeInTheDocument();
-  });
+    const nav = screen.getByRole('navigation');
+    const names = Array.from(nav.querySelectorAll('button')).map((button) => button.textContent);
 
-  it('shows the local model section in the desktop app', () => {
-    (window as unknown as { dotanoteDesktop?: unknown }).dotanoteDesktop = {
-      isDesktop: true,
-      getModelCatalog: vi.fn(),
-      selectModel: vi.fn(),
-    };
-
-    render(<SettingsWindow {...PROPS} />);
-
-    expect(screen.getByText('Local Model')).toBeInTheDocument();
+    expect(names).toEqual(['General', 'Audio', 'Magic Formats', 'AI Providers', 'Shortcuts']);
   });
 });
