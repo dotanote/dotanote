@@ -181,8 +181,51 @@ function createPasteTarget({ runHelper, ownPid, timeoutMs = DEFAULT_TIMEOUT_MS, 
   return { remember, forget, pasteInto };
 }
 
+/**
+ * Decides when the paste target is remembered or dropped.
+ *
+ * The shortcut and the menu bar ask for a recording before the renderer has
+ * started it, which is the last moment the app the user is in is certainly
+ * frontmost. A recording started from the window reports only its state, so
+ * that report is the fallback; a recording already remembered is not
+ * remembered twice.
+ */
+function createPasteTargetTracker(pasteTarget) {
+  let remembered = false;
+
+  function remember() {
+    remembered = true;
+    try {
+      Promise.resolve(pasteTarget.remember()).catch(() => undefined);
+    } catch {
+      // Without a remembered app the paste goes to whatever is frontmost.
+    }
+  }
+
+  return {
+    /** A start or stop was requested; only a start remembers. */
+    recordingRequested(state) {
+      if (state !== 'recording') remember();
+    },
+
+    stateChanged(state) {
+      if (state !== 'recording') {
+        remembered = false;
+      } else if (!remembered) {
+        remember();
+      }
+    },
+
+    cancelled() {
+      remembered = false;
+      pasteTarget.forget();
+    },
+  };
+}
+
 module.exports = {
   DEFAULT_TIMEOUT_MS,
   createHelperRunner,
   createPasteTarget,
+  createPasteTargetTracker,
 };

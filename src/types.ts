@@ -198,6 +198,8 @@ export interface InsertTextResult {
   pasted: boolean;
   /** Why the text was not pasted. */
   reason?: 'empty' | 'disabled' | 'app-focused' | 'accessibility' | 'unsupported' | 'failed';
+  /** The main process already told the user why the paste failed. */
+  notified?: boolean;
 }
 
 /** The operating system permissions dictation depends on. */
@@ -265,6 +267,8 @@ export interface DesktopBridge {
   onDictationCancel?(listener: () => void): () => void;
   /** Tells the menu bar item what the recorder is doing. */
   reportDictationState?(state: DictationState): void;
+  /** The input level of the microphone (0 to 1) while recording, for the floating pill. */
+  reportDictationLevel?(level: number): void;
   /** The language, voice detection, filler, custom word and unload settings. */
   getAppSettings?(): Promise<AppSettingsState>;
   /** Changes those settings; `error` explains a rejected change, `warning` a partial one. */

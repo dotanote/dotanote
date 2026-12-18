@@ -20,7 +20,14 @@ interface PasteTarget {
   forget(): void;
 }
 
+interface PasteTargetTracker {
+  recordingRequested(state: string): void;
+  stateChanged(state: string): void;
+  cancelled(): void;
+}
+
 interface PasteTargetModule {
+  createPasteTargetTracker(pasteTarget: Pick<PasteTarget, 'remember' | 'forget'>): PasteTargetTracker;
   createPasteTarget(deps: {
     runHelper: RunHelper;
     ownPid: number;
@@ -404,5 +411,83 @@ describe('the helper runner', () => {
       callback(Object.assign(new Error('killed'), { killed: true, code: undefined }), '')
     );
     await expect(slow.run(['paste'], { timeoutMs: 800 })).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+  });
+});
+
+describe('the paste target tracker', () => {
+  function tracked() {
+    const target = {
+      remember: vi.fn(() => Promise.resolve(null)),
+      forget: vi.fn(),
+    };
+    return { target, tracker: pasteTargetModule.createPasteTargetTracker(target) };
+  }
+
+  it.each(['idle', 'transcribing'])('remembers the app when a recording is requested while %s', (state) => {
+    const { target, tracker } = tracked();
+
+    tracker.recordingRequested(state);
+
+    expect(target.remember).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not remember when the request is the one that stops a recording', () => {
+    const { target, tracker } = tracked();
+
+    tracker.recordingRequested('recording');
+
+    expect(target.remember).not.toHaveBeenCalled();
+  });
+
+  it('does not remember again when the recording reports its state after the request', () => {
+    const { target, tracker } = tracked();
+
+    tracker.recordingRequested('idle');
+    tracker.stateChanged('recording');
+
+    expect(target.remember).toHaveBeenCalledTimes(1);
+  });
+
+  it('remembers a recording that started from the window, which had no request', () => {
+    const { target, tracker } = tracked();
+
+    tracker.stateChanged('recording');
+
+    expect(target.remember).toHaveBeenCalledTimes(1);
+  });
+
+  it('remembers every new recording, and never when the state leaves recording', () => {
+    const { target, tracker } = tracked();
+
+    tracker.recordingRequested('idle');
+    tracker.stateChanged('recording');
+    tracker.stateChanged('transcribing');
+    tracker.stateChanged('idle');
+    expect(target.remember).toHaveBeenCalledTimes(1);
+
+    tracker.recordingRequested('idle');
+    tracker.stateChanged('recording');
+    expect(target.remember).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgets the app on cancel, and remembers again for the next recording', () => {
+    const { target, tracker } = tracked();
+    tracker.recordingRequested('idle');
+    tracker.stateChanged('recording');
+
+    tracker.cancelled();
+    tracker.stateChanged('idle');
+    tracker.recordingRequested('idle');
+
+    expect(target.forget).toHaveBeenCalledTimes(1);
+    expect(target.remember).toHaveBeenCalledTimes(2);
+  });
+
+  it('never throws when the remembering fails', async () => {
+    const target = { remember: vi.fn(() => Promise.reject(new Error('boom'))), forget: vi.fn() };
+    const tracker = pasteTargetModule.createPasteTargetTracker(target);
+
+    expect(() => tracker.recordingRequested('idle')).not.toThrow();
+    await Promise.resolve();
   });
 });

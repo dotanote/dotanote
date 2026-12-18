@@ -342,6 +342,15 @@ describe('dictation flow insert result', () => {
     ]);
   });
 
+  it('adds no notice of its own when the main process already explained the failed paste', async () => {
+    const run = setup({ insert: { copied: true, pasted: false, reason: 'failed', notified: true } });
+
+    await run.flow.start();
+    await run.flow.stop();
+
+    expect(run.notices).toEqual([]);
+  });
+
   it.each(['disabled', 'app-focused', 'unsupported'] as const)(
     'shows nothing when the paste is skipped because of %s',
     async (reason) => {

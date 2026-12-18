@@ -24,8 +24,15 @@ interface Slot extends Bounds {
   position: PillPosition;
 }
 
+interface CapsuleSample {
+  language: string;
+  timer: string;
+  bars: number[];
+  hint: string;
+}
+
 interface Layout {
-  sample: string;
+  sample: CapsuleSample;
   current: PillPosition;
   slots: Slot[];
 }
@@ -54,9 +61,8 @@ interface ChooserModule {
   CHOOSER_LAYOUT_CHANNEL: string;
   CHOOSER_CHOOSE_CHANNEL: string;
   CHOOSER_CANCEL_CHANNEL: string;
-  CHOOSER_SAMPLE_TEXT: string;
   CHOOSER_TIMEOUT_MS: number;
-  buildChooserLayout(workArea: Bounds, current: unknown): Layout;
+  buildChooserLayout(workArea: Bounds, current: unknown, language?: string): Layout;
   parseChooserChoice(payload: unknown): { ok: true; position: PillPosition } | { ok: false };
   buildChooserWindowOptions(input: { platform: string; preload: string }): Record<string, unknown>;
   createChooserWindow(input: {
@@ -69,6 +75,7 @@ interface ChooserModule {
     createWindow: () => ChooserWindow;
     getWorkArea: () => Bounds;
     getPosition: () => PillPosition;
+    getLanguage?: () => string;
     getDictationState: () => string;
     onChoose: (position: PillPosition) => void;
     registerEscape?: (onEscape: () => void) => () => void;
@@ -84,6 +91,13 @@ interface ChooserModule {
 }
 
 interface PillModule {
+  PILL_BAR_COUNT: number;
+  PILL_BAR_MIN_PX: number;
+  PILL_BAR_MAX_PX: number;
+  buildPillView(input: { state: string; elapsedMs?: number; language?: string }): {
+    language: string;
+    timer: string;
+  };
   PILL_POSITIONS: PillPosition[];
   DEFAULT_PILL_POSITION: PillPosition;
   computePillBounds(workArea: Bounds, position?: string): Bounds;
@@ -111,12 +125,26 @@ describe('buildChooserLayout', () => {
     }
   });
 
-  it('marks the current position and carries the sample text', () => {
-    const layout = chooser.buildChooserLayout(workArea, 'bottom-right');
+  it('marks the current position', () => {
+    expect(chooser.buildChooserLayout(workArea, 'bottom-right').current).toBe('bottom-right');
+  });
 
-    expect(layout.current).toBe('bottom-right');
-    expect(layout.sample).toBe('Recording 0:03');
-    expect(chooser.CHOOSER_SAMPLE_TEXT).toBe('Recording 0:03');
+  it('carries a sample that looks like the recording pill: language, timer, level bars and Esc', () => {
+    const layout = chooser.buildChooserLayout(workArea, 'bottom-right', 'es');
+    const recording = pill.buildPillView({ state: 'recording', elapsedMs: 3000, language: 'es' });
+
+    expect(layout.sample).toMatchObject({ language: 'ES', timer: '0:03', hint: 'Esc' });
+    expect(layout.sample.bars).toHaveLength(pill.PILL_BAR_COUNT);
+    expect(layout.sample.language).toBe(recording.language);
+    expect(layout.sample.timer).toBe(recording.timer);
+    for (const height of layout.sample.bars) {
+      expect(height).toBeGreaterThanOrEqual(pill.PILL_BAR_MIN_PX);
+      expect(height).toBeLessThanOrEqual(pill.PILL_BAR_MAX_PX);
+    }
+  });
+
+  it('shows AUTO when no language is given', () => {
+    expect(chooser.buildChooserLayout(workArea, 'top-left').sample.language).toBe('AUTO');
   });
 
   it('falls back to the default position when the current one is unknown', () => {
@@ -383,6 +411,23 @@ describe('the pill chooser', () => {
     expect(controller.isOpen()).toBe(false);
   });
 
+  it('draws the samples with the language of the settings', () => {
+    controller.destroy();
+    controller = chooser.createPillChooser({
+      createWindow,
+      getWorkArea: () => workArea,
+      getPosition: () => position,
+      getLanguage: () => 'en',
+      getDictationState: () => dictation,
+      onChoose,
+      registerEscape,
+    });
+
+    controller.open();
+
+    expect(current.layouts[0].sample.language).toBe('EN');
+  });
+
   it('opens one window over the work area with the six samples and the current one marked', () => {
     position = 'top-right';
 
@@ -639,6 +684,9 @@ describe('the chooser page', () => {
     expect(html).not.toMatch(/<style/i);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(html).toContain('chooser.css');
+    expect(html).toContain('capsule.css');
+    expect(html).toContain('capsule.js');
+    expect(html.indexOf('capsule.js')).toBeLessThan(html.indexOf('chooser.js'));
     expect(html).toContain('chooser.js');
   });
 

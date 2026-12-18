@@ -43,6 +43,7 @@ const {
 const { createAppSettingsStore } = require('./app-settings.cjs');
 const {
   DEFAULT_PILL_POSITION,
+  PILL_DRAG_CHANNEL,
   PILL_LONG_PRESS_CHANNEL,
   PILL_POINTER_CHANNEL,
   createPillWindow,
@@ -61,6 +62,11 @@ const {
   pasteWithoutClobbering,
   sweepStaleSnapshots,
 } = require('./clipboard-paste.cjs');
+const {
+  createHelperRunner,
+  createPasteTarget,
+  createPasteTargetTracker,
+} = require('./paste-target.cjs');
 const { createIdleUnloader } = require('./idle-unload.cjs');
 const { downloadToFile } = require('./model-download.cjs');
 const { defaultHashFile } = require('./model-files.cjs');
@@ -118,6 +124,7 @@ const CHANNELS = {
   dictationStop: 'dotanote:dictation-stop',
   dictationCancel: 'dotanote:dictation-cancel',
   dictationState: 'dotanote:dictation-state',
+  dictationLevel: 'dotanote:dictation-level',
   appSettings: 'dotanote:app-settings',
   updateAppSettings: 'dotanote:update-app-settings',
   appSettingsChanged: 'dotanote:app-settings-changed',
@@ -159,8 +166,18 @@ function getPointerWorkArea() {
   return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
 }
 
+/** The pill is dropped on whichever display holds the point, not the one the pointer started on. */
+function getWorkAreaAt(point) {
+  const { screen } = electron;
+  return screen.getDisplayNearestPoint({ x: Math.round(point.x), y: Math.round(point.y) }).workArea;
+}
+
 function getPillPosition() {
   return appSettings?.pillPosition ?? DEFAULT_PILL_POSITION;
+}
+
+function getPillLanguage() {
+  return appSettings?.language ?? 'auto';
 }
 
 /**
@@ -180,9 +197,12 @@ const recordingPill = createRecordingPill({
       page: appPaths.overlayPage,
     }),
   getWorkArea: getPointerWorkArea,
+  getWorkAreaAt,
   getPosition: getPillPosition,
+  getLanguage: getPillLanguage,
   isEnabled: () => appSettings?.showRecordingPill === true,
   onLongPress: () => openPillChooser(),
+  onMoved: (pillPosition) => void applyAppSettings({ pillPosition }),
 });
 
 /** Escape closes the chooser only while it is open and nothing is recording. */
@@ -216,6 +236,7 @@ const pillChooser = createPillChooser({
     }),
   getWorkArea: getPointerWorkArea,
   getPosition: getPillPosition,
+  getLanguage: getPillLanguage,
   getDictationState: () => dictationState,
   onChoose: (pillPosition) => void applyAppSettings({ pillPosition }),
   registerEscape: registerChooserEscape,
@@ -231,6 +252,14 @@ function openPillChooser() {
 }
 
 /** A broken overlay must never get in the way of dictation. */
+function previewRecordingPill() {
+  try {
+    recordingPill.preview();
+  } catch (error) {
+    console.error('RECORDING_PILL_FAILED', error);
+  }
+}
+
 function syncRecordingPill() {
   try {
     recordingPill.sync(dictationState);
@@ -271,7 +300,9 @@ function sendToWindow(channel, payload) {
   }
 }
 
+/** A toggle that starts a recording remembers the app first; one that stops it does not. */
 function toggleDictation() {
+  pasteTracker.recordingRequested(dictationState);
   sendToWindow(CHANNELS.dictationToggle);
 }
 
@@ -287,6 +318,7 @@ const soundCues = createSoundCues({
 
 /** Discards the recording; the stop sound is skipped because nothing will be transcribed. */
 function cancelRecording() {
+  pasteTracker.cancelled();
   soundCues.markCancel();
   sendToWindow(CHANNELS.dictationCancel);
 }
@@ -297,6 +329,7 @@ function cancelRecording() {
  */
 function cancelDictation() {
   if (dictationState === 'transcribing') {
+    pasteTracker.cancelled();
     transcriptionPipeline.cancel();
     return;
   }
@@ -313,7 +346,11 @@ const escapeCancel = createEscapeCancel({
 /** What a Fn press means: auto, strict hold or plain toggle. */
 const fnShortcutMachine = createFnShortcutMachine({
   getMode: () => dictationSettings?.shortcutMode ?? 'auto',
-  onStart: () => sendToWindow(CHANNELS.dictationStart),
+  onStart: () => {
+    // The app is remembered before the renderer starts, while it is still frontmost.
+    pasteTracker.recordingRequested('idle');
+    sendToWindow(CHANNELS.dictationStart);
+  },
   onStop: () => sendToWindow(CHANNELS.dictationStop),
   onCancel: cancelRecording,
 });
@@ -502,8 +539,20 @@ function createPasteboard() {
 
 const pasteboard = createPasteboard();
 
+/**
+ * The paste goes to the app remembered when the recording began; the osascript
+ * keystroke is only used when the helper binary is not built.
+ */
+const pasteTarget = createPasteTarget({
+  runHelper: createHelperRunner({ helperPath: PASTEBOARD_HELPER, execFile }),
+  ownPid: process.pid,
+  fallbackPaste: sendPasteKeystroke,
+});
+
+const pasteTracker = createPasteTargetTracker(pasteTarget);
+
 function pasteText(text) {
-  return pasteWithoutClobbering(text, { pasteboard, sendPaste: sendPasteKeystroke });
+  return pasteWithoutClobbering(text, { pasteboard, sendPaste: pasteTarget.pasteInto });
 }
 
 async function openPermissionSettings(kind) {
@@ -564,6 +613,8 @@ function registerDictationHandlers() {
       isAccessibilityTrusted,
       sendPasteKeystroke,
       pasteText,
+      notify: sendNotice,
+      accessibilityAppName,
     });
   });
 
@@ -874,7 +925,7 @@ async function applyAppSettings(patch, { fellBack = false } = {}) {
     if (!applied.applied) warning = warning ?? applied.note;
   }
   if (appSettings.pillPosition !== previous.pillPosition) {
-    recordingPill.reposition();
+    previewRecordingPill();
   }
   if (appSettings.vad && !previous.vad) {
     void ensureVadModel();
@@ -928,6 +979,13 @@ function registerOverlayHandlers() {
   ipcMain.on(PILL_LONG_PRESS_CHANNEL, (event, ...extra) => {
     recordingPill.handleLongPress(event.sender, ...extra);
   });
+  ipcMain.on(PILL_DRAG_CHANNEL, (event, payload) => {
+    recordingPill.handleDrag(event.sender, payload);
+  });
+  ipcMain.on(CHANNELS.dictationLevel, (event, level) => {
+    if (!isTrustedUrl(event.senderFrame?.url ?? '')) return;
+    recordingPill.setLevel(level);
+  });
   ipcMain.on(CHOOSER_CHOOSE_CHANNEL, (event, payload) => {
     pillChooser.handleChoose(event.sender, payload);
   });
@@ -958,6 +1016,7 @@ function registerAppSettingsHandlers() {
     }
 
     dictationState = state;
+    pasteTracker.stateChanged(state);
     soundCues.onState(state);
     fnShortcutMachine.sync(state === 'recording');
     // Closes first, so the chooser lets go of Escape before a recording takes it.

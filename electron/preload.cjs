@@ -30,6 +30,7 @@ const CHANNELS = {
   dictationStop: 'dotanote:dictation-stop',
   dictationCancel: 'dotanote:dictation-cancel',
   dictationState: 'dotanote:dictation-state',
+  dictationLevel: 'dotanote:dictation-level',
   appSettings: 'dotanote:app-settings',
   updateAppSettings: 'dotanote:update-app-settings',
   appSettingsChanged: 'dotanote:app-settings-changed',
@@ -161,6 +162,11 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
   /** Tells the menu bar item what the recorder is doing. */
   reportDictationState(state) {
     ipcRenderer.send(CHANNELS.dictationState, state);
+  },
+
+  /** One input level (0 to 1) for the meter of the floating pill; the main process checks it. */
+  reportDictationLevel(level) {
+    ipcRenderer.send(CHANNELS.dictationLevel, level);
   },
 
   /** Language, voice detection, filler words, custom words and unload settings. */

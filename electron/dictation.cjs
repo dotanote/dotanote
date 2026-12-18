@@ -302,6 +302,39 @@ function createDictationController({
   return { apply, start, handleFnExit, isActive, dispose };
 }
 
+const PASTE_NOT_ALLOWED_REASON = 'no-accessibility';
+
+/** What the user is told when the paste did not reach the app; the text is in the clipboard either way. */
+function describePasteFailure(reason, appName) {
+  if (reason === PASTE_NOT_ALLOWED_REASON) {
+    return {
+      type: 'warning',
+      title: 'Paste not allowed',
+      description:
+        `Allow ${appName} in System Settings > Privacy & Security > Accessibility to paste. ` +
+        'The text is on the clipboard.',
+    };
+  }
+
+  return {
+    type: 'warning',
+    title: 'Paste failed',
+    description: 'Could not paste. The text is on the clipboard (Cmd+V).',
+  };
+}
+
+/** The notice must never turn a copied transcript into an error. */
+function notifyPasteFailure(error, deps) {
+  if (typeof deps.notify !== 'function') return false;
+
+  try {
+    deps.notify(describePasteFailure(error?.reason, deps.accessibilityAppName?.() ?? 'dotanote'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Puts the transcript in the clipboard and, when allowed, pastes it into the
  * app that has the cursor.
@@ -326,9 +359,10 @@ async function insertText(text, deps) {
     try {
       const { restored } = await deps.pasteText(text);
       return { copied: true, pasted: true, restored };
-    } catch {
+    } catch (error) {
       deps.clipboard.writeText(text);
-      return { copied: true, pasted: false, reason: 'failed' };
+      const notified = notifyPasteFailure(error, deps);
+      return { copied: true, pasted: false, reason: 'failed', ...(notified ? { notified } : {}) };
     }
   }
 
@@ -433,6 +467,7 @@ module.exports = {
   createEscapeCancel,
   defaultAccelerator,
   defaultSettings,
+  describePasteFailure,
   insertText,
   isValidAccelerator,
   parseSettingsPatch,

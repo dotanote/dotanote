@@ -116,7 +116,7 @@ export function createDictationFlow(deps: DictationFlowDeps): DictationFlow {
           description:
             'Allow dotanote in System Settings > Privacy & Security > Accessibility to paste into other apps. While running from the repository, allow Electron.',
         });
-      } else if (result.reason === 'failed') {
+      } else if (result.reason === 'failed' && !result.notified) {
         deps.notify({
           type: 'error',
           title: 'Paste failed',

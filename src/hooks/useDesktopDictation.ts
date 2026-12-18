@@ -38,7 +38,9 @@ export function useDesktopDictation(options: DesktopDictationOptions): { state: 
 
     const flow = createDictationFlow({
       bridge,
-      createRecorder: () => (latest.current.createRecorder ?? createMicRecorder)(),
+      createRecorder: () =>
+        latest.current.createRecorder?.() ??
+        createMicRecorder(undefined, { onLevel: (level) => bridge.reportDictationLevel?.(level) }),
       decode: (blob) => (latest.current.decode ?? decodeBlobToMono16k)(blob),
       addEntry: (text, metadata) => latest.current.addEntry(text, metadata),
       notify: (notice) => latest.current.notify(notice),

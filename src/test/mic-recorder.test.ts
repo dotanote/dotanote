@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createMicRecorder } from '../lib/mic-recorder';
+import {
+  LEVEL_REPORT_INTERVAL_MS,
+  createLevelReporter,
+  createMicRecorder,
+  levelMeter,
+} from '../lib/mic-recorder';
 import { AudioSettings } from '../types';
 
 const SETTINGS: AudioSettings = {
@@ -171,5 +176,154 @@ describe('microphone recorder', () => {
 
     await expect(recorder.start()).rejects.toThrow('unsupported');
     expect(stopTrack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('levelMeter', () => {
+  it('maps silence to zero and loud speech close to one', () => {
+    expect(levelMeter(0)).toBe(0);
+    expect(levelMeter(0.2)).toBeGreaterThan(0.7);
+    expect(levelMeter(1)).toBe(1);
+  });
+
+  it('rises with the input and stays between zero and one', () => {
+    let previous = -1;
+    for (const rms of [0, 0.001, 0.01, 0.05, 0.1, 0.3, 0.6, 1, 4]) {
+      const level = levelMeter(rms);
+      expect(level).toBeGreaterThanOrEqual(previous);
+      expect(level).toBeLessThanOrEqual(1);
+      previous = level;
+    }
+  });
+
+  it.each([-1, Number.NaN, Infinity, -Infinity])('treats %s as silence', (rms) => {
+    expect(levelMeter(rms)).toBe(0);
+  });
+});
+
+describe('level reporter', () => {
+  function reporter(interval = 100) {
+    let clock = 0;
+    const emit = vi.fn<(level: number) => void>();
+    const report = createLevelReporter(emit, interval, () => clock);
+    return {
+      emit,
+      report,
+      at(time: number, level: number) {
+        clock = time;
+        report(level);
+      },
+    };
+  }
+
+  it('reports the first level at once', () => {
+    const run = reporter();
+
+    run.at(0, 0.3);
+
+    expect(run.emit).toHaveBeenCalledWith(0.3);
+  });
+
+  it('holds back levels that come sooner than the interval and reports the loudest of them', () => {
+    const run = reporter();
+    run.at(0, 0.1);
+
+    run.at(30, 0.4);
+    run.at(60, 0.2);
+    expect(run.emit).toHaveBeenCalledTimes(1);
+
+    run.at(100, 0.1);
+    expect(run.emit).toHaveBeenCalledTimes(2);
+    expect(run.emit).toHaveBeenLastCalledWith(0.4);
+  });
+
+  it('starts the next window from silence', () => {
+    const run = reporter();
+    run.at(0, 0.9);
+    run.at(100, 0.1);
+
+    expect(run.emit).toHaveBeenLastCalledWith(0.1);
+  });
+
+  it('reports no more than fifteen times a second by default', () => {
+    expect(LEVEL_REPORT_INTERVAL_MS).toBeGreaterThanOrEqual(66);
+  });
+});
+
+describe('microphone recorder level reports', () => {
+  it('sends the input level while recording, at most fifteen times a second', async () => {
+    stubAudioContext(0.1);
+    const onLevel = vi.fn<(level: number) => void>();
+    const recorder = createMicRecorder(SETTINGS, { onLevel });
+    await recorder.start();
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(onLevel.mock.calls.length).toBeGreaterThan(5);
+    expect(onLevel.mock.calls.length).toBeLessThanOrEqual(15);
+    for (const [level] of onLevel.mock.calls) {
+      expect(level).toBeCloseTo(levelMeter(0.1));
+      expect(level).toBeGreaterThanOrEqual(0);
+      expect(level).toBeLessThanOrEqual(1);
+    }
+    await recorder.stop();
+  });
+
+  it('stops reporting after stop and after cancel', async () => {
+    stubAudioContext(0.1);
+    const onLevel = vi.fn<(level: number) => void>();
+    const recorder = createMicRecorder(SETTINGS, { onLevel });
+    await recorder.start();
+    await vi.advanceTimersByTimeAsync(300);
+    await recorder.stop();
+    const stopped = onLevel.mock.calls.length;
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onLevel).toHaveBeenCalledTimes(stopped);
+
+    await recorder.start();
+    await vi.advanceTimersByTimeAsync(300);
+    recorder.cancel();
+    const cancelled = onLevel.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onLevel).toHaveBeenCalledTimes(cancelled);
+  });
+
+  it('keeps recording without Web Audio and reports nothing', async () => {
+    const onLevel = vi.fn<(level: number) => void>();
+    const recorder = createMicRecorder(SETTINGS, { onLevel });
+
+    await recorder.start();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(onLevel).not.toHaveBeenCalled();
+    await recorder.stop();
+  });
+
+  it('does not report from a suspended context, which reads silence', async () => {
+    stubAudioContext(0.1, 'suspended');
+    const onLevel = vi.fn<(level: number) => void>();
+    const recorder = createMicRecorder(SETTINGS, { onLevel });
+    await recorder.start();
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(onLevel).not.toHaveBeenCalled();
+    await recorder.stop();
+  });
+
+  it('still works when the level callback throws', async () => {
+    stubAudioContext(0.1);
+    const recorder = createMicRecorder(SETTINGS, {
+      onLevel: () => {
+        throw new Error('window gone');
+      },
+    });
+    await recorder.start();
+
+    await vi.advanceTimersByTimeAsync(500);
+    const audio = await recorder.stop();
+
+    expect(audio.silent).toBe(false);
   });
 });

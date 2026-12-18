@@ -3,6 +3,8 @@
 const {
   DEFAULT_PILL_POSITION,
   PILL_POSITIONS,
+  buildBarHeights,
+  buildPillView,
   buildPillWindowOptions,
   computePillBounds,
   isPillPosition,
@@ -17,7 +19,18 @@ const CHOOSER_CHOOSE_CHANNEL = 'dotanote:chooser-choose';
 /** Chooser page -> main: the click landed outside every sample. */
 const CHOOSER_CANCEL_CHANNEL = 'dotanote:chooser-cancel';
 
-const CHOOSER_SAMPLE_TEXT = 'Recording 0:03';
+/** A frozen moment of a recording, so a sample reads as the pill itself and not as a label. */
+const CHOOSER_SAMPLE_ELAPSED_MS = 3000;
+const CHOOSER_SAMPLE_LEVELS = Object.freeze([0.2, 0.45, 0.8, 0.55, 1, 0.7, 0.4, 0.6, 0.25]);
+
+function buildChooserSample(language) {
+  const { language: chip, timer, hint } = buildPillView({
+    state: 'recording',
+    elapsedMs: CHOOSER_SAMPLE_ELAPSED_MS,
+    language,
+  });
+  return { language: chip, timer, bars: buildBarHeights([...CHOOSER_SAMPLE_LEVELS]), hint };
+}
 
 /**
  * The overlay covers the screen and cannot take the keyboard, so something has
@@ -26,9 +39,9 @@ const CHOOSER_SAMPLE_TEXT = 'Recording 0:03';
 const CHOOSER_TIMEOUT_MS = 20000;
 
 /** Where each sample goes, relative to the chooser window, which covers the work area. */
-function buildChooserLayout(workArea, current) {
+function buildChooserLayout(workArea, current, language = 'auto') {
   return {
-    sample: CHOOSER_SAMPLE_TEXT,
+    sample: buildChooserSample(language),
     current: isPillPosition(current) ? current : DEFAULT_PILL_POSITION,
     slots: PILL_POSITIONS.map((position) => {
       const bounds = computePillBounds(workArea, position);
@@ -108,6 +121,7 @@ function createPillChooser({
   createWindow,
   getWorkArea,
   getPosition,
+  getLanguage = () => 'auto',
   getDictationState,
   onChoose,
   registerEscape = () => () => undefined,
@@ -153,7 +167,7 @@ function createPillChooser({
       window = createWindow();
       openedIn = getDictationState();
       window.setBounds(workArea);
-      window.send(buildChooserLayout(workArea, getPosition()));
+      window.send(buildChooserLayout(workArea, getPosition(), getLanguage()));
       window.showInactive();
 
       timer = setTimeout(close, timeoutMs);
@@ -188,7 +202,6 @@ module.exports = {
   CHOOSER_CANCEL_CHANNEL,
   CHOOSER_CHOOSE_CHANNEL,
   CHOOSER_LAYOUT_CHANNEL,
-  CHOOSER_SAMPLE_TEXT,
   CHOOSER_TIMEOUT_MS,
   buildChooserLayout,
   buildChooserWindowOptions,
