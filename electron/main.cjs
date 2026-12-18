@@ -17,6 +17,7 @@ const {
   ipcMain,
   Menu,
   nativeImage,
+  nativeTheme,
   session,
   shell,
   systemPreferences,
@@ -102,10 +103,14 @@ const CHANNELS = {
   modelStatusChanged: 'dotanote:model-status-changed',
   modelCatalog: 'dotanote:model-catalog',
   selectModel: 'dotanote:select-model',
+  deleteModel: 'dotanote:delete-model',
+  appInfo: 'dotanote:app-info',
+  openDataFolder: 'dotanote:open-data-folder',
   notice: 'dotanote:notice',
   dictationSettings: 'dotanote:dictation-settings',
   updateDictationSettings: 'dotanote:update-dictation-settings',
   insertText: 'dotanote:insert-text',
+  copyText: 'dotanote:copy-text',
   permissions: 'dotanote:permissions',
   openPermissionSettings: 'dotanote:open-permission-settings',
   dictationToggle: 'dotanote:dictation-toggle',
@@ -562,6 +567,15 @@ function registerDictationHandlers() {
     });
   });
 
+  // The window is a web page: its own clipboard API fails when the page is not
+  // the focused one, so the copy goes through the main process.
+  ipcMain.handle(CHANNELS.copyText, (_event, text) => {
+    if (typeof text !== 'string' || text.length > MAX_INSERT_TEXT_LENGTH) {
+      throw new Error('The text cannot be copied.');
+    }
+    clipboard.writeText(text);
+  });
+
   ipcMain.handle(CHANNELS.permissions, () => getPermissions());
 
   ipcMain.handle(CHANNELS.openPermissionSettings, async (_event, kind) => {
@@ -629,7 +643,30 @@ function registerIpcHandlers() {
     }
   });
 
+  ipcMain.handle(CHANNELS.deleteModel, async (_event, modelId) => {
+    try {
+      const catalog = await modelService.deleteModel(modelId);
+      refreshTray();
+      return catalog;
+    } catch (error) {
+      console.error('MODEL_DELETE_FAILED', error);
+      throw new Error(error?.message ?? 'The model could not be deleted.', { cause: error });
+    }
+  });
+
   ipcMain.handle(CHANNELS.modelDownload, async () => modelService.download());
+
+  ipcMain.handle(CHANNELS.appInfo, () => ({
+    version: app.getVersion(),
+    dataPath: app.getPath('userData'),
+  }));
+
+  ipcMain.handle(CHANNELS.openDataFolder, async () => {
+    const failure = await shell.openPath(app.getPath('userData'));
+    if (failure) {
+      throw new Error(failure);
+    }
+  });
 
   ipcMain.handle(CHANNELS.exportTranscript, async (event, request) => {
     // Writing files is reserved to the app's own page.
@@ -673,8 +710,8 @@ async function renderPdf(html) {
   }
 }
 
-/** The production page, loaded from disk. */
-const PRODUCTION_INDEX_URL = pathToFileURL(appPaths.rendererIndex).href;
+/** The production page of the window, loaded from disk. */
+const PRODUCTION_PAGE_URL = pathToFileURL(appPaths.desktopIndex).href;
 
 /**
  * Only the app's own page may navigate or ask for the microphone.
@@ -693,7 +730,7 @@ function isTrustedUrl(url) {
     }
     parsed.hash = '';
     parsed.search = '';
-    return parsed.href === PRODUCTION_INDEX_URL;
+    return parsed.href === PRODUCTION_PAGE_URL;
   } catch {
     return false;
   }
@@ -993,12 +1030,12 @@ function createMenuBarItem() {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 820,
-    minWidth: 880,
+    width: 720,
+    height: 600,
+    minWidth: 720,
     minHeight: 600,
     show: false,
-    backgroundColor: '#0a0a0a',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#09090b' : '#fdfdfc',
     title: 'dotanote',
     webPreferences: {
       preload: appPaths.preload,
@@ -1050,10 +1087,13 @@ function createWindow() {
     }
   });
 
-  // A menu bar app has no Dock icon while its window is away.
+  // A menu bar app has no Dock icon while its window is closed. A minimized
+  // window is still on screen in the Dock, so its icon must stay to restore it.
   mainWindow.on('show', () => void app.dock?.show());
+  mainWindow.on('minimize', () => void app.dock?.show());
+  mainWindow.on('restore', () => void app.dock?.show());
   mainWindow.on('hide', () => {
-    if (!isQuitting) app.dock?.hide();
+    if (!isQuitting && !mainWindow?.isMinimized()) app.dock?.hide();
   });
 
   mainWindow.on('closed', () => {
@@ -1134,13 +1174,14 @@ async function loadRenderer() {
 
   if (isDevMode()) {
     await ensureDevServer();
-    await mainWindow.loadURL(DEV_SERVER_URL);
-    console.log(`RENDERER_READY url=${DEV_SERVER_URL}`);
+    const pageUrl = new URL('desktop.html', DEV_SERVER_URL).href;
+    await mainWindow.loadURL(pageUrl);
+    console.log(`RENDERER_READY url=${pageUrl}`);
     return;
   }
 
-  await mainWindow.loadFile(appPaths.rendererIndex);
-  console.log('RENDERER_READY file=dist/index.html');
+  await mainWindow.loadFile(appPaths.desktopIndex);
+  console.log('RENDERER_READY file=dist/desktop.html');
 }
 
 /** Headless check: transcribes a WAV through the production code path. */

@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('node:path');
 
 const { installModel } = require('./model-download.cjs');
@@ -97,6 +98,7 @@ function createModelService({
   installModel: installModelFn = installModel,
   createRecognizer = createSherpaRecognizer,
   verifyModel = verifyAndMarkModelDirectory,
+  removeDirectory = (directory) => fs.rmSync(directory, { recursive: true, force: true }),
   readSelectedModelId = readSelectedModelFromDisk,
   writeSelectedModelId = writeSelectedModelToDisk,
   initialLanguage = AUTO_LANGUAGE,
@@ -448,6 +450,29 @@ function createModelService({
   }
 
   /**
+   * Deletes the files of a model that is not in use.
+   *
+   * Only the folder dotanote itself created under userData/models is removed:
+   * a developer override points at a folder the user owns.
+   */
+  function deleteModel(modelId) {
+    return runExclusive(() => {
+      const model = models.find((entry) => entry.id === modelId);
+      if (!model) {
+        throw new Error(`Unknown model: ${modelId}.`);
+      }
+      if (model.id === activeModelId || model.id === focusModelId) {
+        throw new Error('The model in use cannot be deleted.');
+      }
+
+      removeDirectory(path.join(getUserDataPath(), 'models', model.directoryName));
+      setStatus(model, { status: 'not-installed', progress: undefined, message: undefined });
+
+      return getModelCatalog();
+    });
+  }
+
+  /**
    * Runs the recognizer over the samples sent by the renderer.
    *
    * The renderer sends an `ArrayBuffer`; the samples are copied into a buffer
@@ -604,6 +629,7 @@ function createModelService({
     directory: () => directoryFor(getModelById(activeModelId) ?? catalogDefault),
     directoryFor,
     download,
+    deleteModel,
     ensureRecognizer,
     getActiveMetadata,
     getActiveModel,

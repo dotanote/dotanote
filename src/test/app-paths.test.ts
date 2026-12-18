@@ -5,6 +5,7 @@ interface AppPaths {
   projectRoot: string;
   helperPath: (name: string) => string;
   rendererIndex: string;
+  desktopIndex: string;
   assetsDir: string;
   appIcon: string;
   preload: string;
@@ -41,6 +42,7 @@ describe('app paths', () => {
     it('finds the renderer, the tray icons and the preload script', () => {
       expect(paths.projectRoot).toBe('/repo');
       expect(paths.rendererIndex).toBe('/repo/dist/index.html');
+      expect(paths.desktopIndex).toBe('/repo/dist/desktop.html');
       expect(paths.assetsDir).toBe('/repo/electron/assets');
       expect(paths.appIcon).toBe('/repo/electron/assets/icon.png');
       expect(paths.preload).toBe('/repo/electron/preload.cjs');
@@ -69,6 +71,7 @@ describe('app paths', () => {
 
     it('reads the renderer, the tray icons and the preload script from the archive', () => {
       expect(paths.rendererIndex).toBe(`${resourcesPath}/app.asar/dist/index.html`);
+      expect(paths.desktopIndex).toBe(`${resourcesPath}/app.asar/dist/desktop.html`);
       expect(paths.assetsDir).toBe(`${resourcesPath}/app.asar/electron/assets`);
       expect(paths.preload).toBe(`${resourcesPath}/app.asar/electron/preload.cjs`);
       expect(paths.overlayPage).toBe(`${resourcesPath}/app.asar/electron/overlay/overlay.html`);

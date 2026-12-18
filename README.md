@@ -54,7 +54,7 @@ pnpm install
 
 **API keys** go in **Settings → AI Providers** (turn the switch on and add your own). They are never read from environment variables, so no key ends up in a build. Cloud providers receive the audio or text you send them.
 
-**macOS permissions:** the desktop app needs two. **Microphone**: asked on the first start; without it macOS records silence instead of failing, so the app warns you. **Accessibility**: needed to read the Fn key and to paste into other apps. While you run from the repository, allow **Electron** (not dotanote) in System Settings > Privacy & Security > Accessibility, then restart the app. Settings > Shortcuts shows both and opens the right System Settings pane.
+**macOS permissions:** the desktop app needs two. **Microphone**: asked on the first start; without it macOS records silence instead of failing, so the app warns you. **Accessibility**: needed to read the Fn key and to paste into other apps. While you run from the repository, allow **Electron** (not dotanote) in System Settings > Privacy & Security > Accessibility, then restart the app. General (in the window) shows both and opens the right System Settings pane.
 
 ---
 
@@ -85,6 +85,14 @@ Each transcript card has an independent circular language button next to Magic F
 Built-in format instructions are in English, including **Key Points** (formerly **Puntual**). Existing unmodified built-in instructions update automatically; custom prompts and custom names are preserved.
 
 ![Independent language selectors on two sample transcript cards](docs/screenshots/card-language.png)
+
+### The desktop window
+
+The desktop app has its own small window (`desktop.html`, built next to the web page `index.html`), not the web app. It has five sections: **General** (shortcut, shortcut behavior, language, paste, sounds, permissions), **History** (copy, pin, delete, clear all), **Models** (the installed models and the ones to download or delete), **Advanced** (open at login, recording pill, voice detection, filler words, custom words) and **About**. The footer shows the active model and its state. The transcripts use the same storage as before, so the history of earlier versions is still there.
+
+Magic Format and the API keys are hidden by default. Turn on **Advanced > Experimental: cloud features** to get the **Cloud & Magic Format** section and the Magic Format action on every history entry. Dictation never uses them.
+
+Copy in the history goes through the main process, so it works even when the window is not the focused one. The window never takes focus by itself: after a dictation the text is pasted into the app you were using. Minimizing the window keeps the Dock icon, and **Open dotanote** in the menu bar (or a click on the Dock icon) restores it.
 
 ### Menu bar app and dictation into any app (desktop)
 

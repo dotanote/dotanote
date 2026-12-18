@@ -15,10 +15,14 @@ const CHANNELS = {
   modelStatusChanged: 'dotanote:model-status-changed',
   modelCatalog: 'dotanote:model-catalog',
   selectModel: 'dotanote:select-model',
+  deleteModel: 'dotanote:delete-model',
+  appInfo: 'dotanote:app-info',
+  openDataFolder: 'dotanote:open-data-folder',
   notice: 'dotanote:notice',
   dictationSettings: 'dotanote:dictation-settings',
   updateDictationSettings: 'dotanote:update-dictation-settings',
   insertText: 'dotanote:insert-text',
+  copyText: 'dotanote:copy-text',
   permissions: 'dotanote:permissions',
   openPermissionSettings: 'dotanote:open-permission-settings',
   dictationToggle: 'dotanote:dictation-toggle',
@@ -80,6 +84,21 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
     return ipcRenderer.invoke(CHANNELS.selectModel, modelId);
   },
 
+  /** Deletes the files of an installed model that is not in use. */
+  deleteModel(modelId) {
+    return ipcRenderer.invoke(CHANNELS.deleteModel, modelId);
+  },
+
+  /** The app version and the folder that holds its data. */
+  getAppInfo() {
+    return ipcRenderer.invoke(CHANNELS.appInfo);
+  },
+
+  /** Opens the data folder in Finder. */
+  openDataFolder() {
+    return ipcRenderer.invoke(CHANNELS.openDataFolder);
+  },
+
   /** Subscribes to model state changes. Returns an unsubscribe function. */
   onModelStatus(listener) {
     const handler = (_event, status) => listener(status);
@@ -100,6 +119,11 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
   /** Copies the text to the clipboard and pastes it into the focused app when allowed. */
   insertText(text) {
     return ipcRenderer.invoke(CHANNELS.insertText, text);
+  },
+
+  /** Puts text on the clipboard through the main process. */
+  copyText(text) {
+    return ipcRenderer.invoke(CHANNELS.copyText, text);
   },
 
   /** The Microphone and Accessibility permission state. */

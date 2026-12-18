@@ -8,6 +8,9 @@ import { DesktopModelStatus } from '../../types';
  */
 export const MODEL_STILL_LOADING_MESSAGE = 'Model still loading — try again in a few seconds';
 
+/** Shown when no model is installed and none is on its way. */
+export const NO_MODEL_MESSAGE = 'No model yet. Download one in Models.';
+
 export type DesktopModelMessageType = 'info' | 'success' | 'warning' | 'error';
 
 /**

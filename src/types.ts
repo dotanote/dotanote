@@ -75,6 +75,8 @@ export interface DesktopModelCatalogEntry {
   modelId: string;
   displayName: string;
   kind: 'offline' | 'streaming';
+  /** `auto` plus the offered dictation languages the model can transcribe. */
+  languages?: string[];
   status: DesktopModelState;
   /** Size of the runtime files of the model, in bytes. */
   sizeBytes?: number;
@@ -96,6 +98,17 @@ export interface DesktopTranscriptionResult {
   text: string;
   metadata: ModelMetadata;
   elapsedMs?: number;
+  /** The user cancelled while transcribing: the text is empty and must not be used. */
+  cancelled?: boolean;
+  /** Voice detection found no speech, so the model never ran. */
+  noSpeech?: boolean;
+}
+
+/** What the About page shows about the installed app. */
+export interface DesktopAppInfo {
+  version: string;
+  /** The folder where models and settings live. */
+  dataPath: string;
 }
 
 /**
@@ -213,6 +226,12 @@ export interface DesktopBridge {
   getModelCatalog(): Promise<DesktopModelCatalog>;
   /** Switches to another model of the catalog. */
   selectModel(modelId: string): Promise<DesktopModelCatalog>;
+  /** Deletes the files of an installed model that is not in use. */
+  deleteModel?(modelId: string): Promise<DesktopModelCatalog>;
+  /** The app version and its data folder. */
+  getAppInfo?(): Promise<DesktopAppInfo>;
+  /** Opens the data folder in Finder. */
+  openDataFolder?(): Promise<void>;
   /** Subscribes to model state changes; returns an unsubscribe function. */
   onModelStatus(listener: (status: DesktopModelStatus) => void): () => void;
   /** Subscribes to notices from the main process. */
@@ -230,6 +249,8 @@ export interface DesktopBridge {
   }): Promise<{ settings: DictationSettingsState; error?: string }>;
   /** Copies the transcript to the clipboard and pastes it into the focused app when allowed. */
   insertText?(text: string): Promise<InsertTextResult>;
+  /** Puts text on the clipboard; the page's own clipboard API fails when it is not focused. */
+  copyText?(text: string): Promise<void>;
   /** The state of the microphone and Accessibility permissions. */
   getPermissions?(): Promise<DesktopPermissions>;
   /** Opens the system settings (or the permission prompt) for one permission. */

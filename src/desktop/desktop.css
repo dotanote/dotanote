@@ -1,0 +1,67 @@
+@import 'tailwindcss';
+
+/* The colors of the window. They follow the system appearance; the accent is
+   the violet of the dotanote site, lighter on a dark window. */
+:root {
+  color-scheme: light dark;
+  --dn-canvas: #fdfdfc;
+  --dn-sidebar: #f7f7f5;
+  --dn-surface: #ffffff;
+  --dn-line: #e4e4e7;
+  --dn-ink: #18181b;
+  --dn-muted: #71717a;
+  --dn-accent: #7c3aed;
+  --dn-accent-ink: #ffffff;
+  --dn-accent-soft: #f3eefe;
+  --dn-danger: #dc2626;
+  --dn-ok: #15803d;
+  --dn-warn: #b45309;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --dn-canvas: #09090b;
+    --dn-sidebar: #0f0f12;
+    --dn-surface: #18181b;
+    --dn-line: #27272a;
+    --dn-ink: #fafafa;
+    --dn-muted: #a1a1aa;
+    --dn-accent: #c4b5fd;
+    --dn-accent-ink: #1e1b4b;
+    --dn-accent-soft: rgba(196, 181, 253, 0.12);
+    --dn-danger: #f87171;
+    --dn-ok: #4ade80;
+    --dn-warn: #fbbf24;
+  }
+}
+
+@theme inline {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', ui-sans-serif, system-ui,
+    sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --color-canvas: var(--dn-canvas);
+  --color-sidebar: var(--dn-sidebar);
+  --color-surface: var(--dn-surface);
+  --color-line: var(--dn-line);
+  --color-ink: var(--dn-ink);
+  --color-muted: var(--dn-muted);
+  --color-accent: var(--dn-accent);
+  --color-accent-ink: var(--dn-accent-ink);
+  --color-accent-soft: var(--dn-accent-soft);
+  --color-danger: var(--dn-danger);
+  --color-ok: var(--dn-ok);
+  --color-warn: var(--dn-warn);
+}
+
+@layer base {
+  body {
+    @apply antialiased bg-canvas text-ink font-sans overflow-hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  select {
+    cursor: default;
+  }
+}
