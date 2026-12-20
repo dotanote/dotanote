@@ -33,11 +33,11 @@ Then follow [Using dotanote](usage.md) for the first launch and the permissions.
 
 ## Publish a beta
 
-The beta is signed ad hoc, without an Apple Developer ID. So macOS blocks the first launch until the user allows it, asks for Microphone and Accessibility again after every update, and there are no automatic updates.
+The beta is signed ad hoc, without an Apple Developer ID. So macOS blocks the first launch until the user allows it, the Microphone and Accessibility grants stop working after every update (Accessibility can still look allowed), and there are no automatic updates.
 
 1. Set `version` in `package.json` (for example `0.1.0`).
 2. On an Intel Mac, run `pnpm desktop:release`. It builds `release/dotanote-<version>-x64.dmg` and prints its SHA-256. Nothing is installed on your Mac.
-3. Test it in a new macOS user account: open the `.dmg`, drag dotanote to Applications, open it, allow it, grant the permissions, let the model download, and dictate into another app.
+3. Test it in a new macOS user account, or first delete `~/Applications/dotanote.app` (installed by `pnpm desktop:package`) and remove dotanote from Accessibility. Both copies share the bundle ID but not the signature, so macOS applies the old grant to the wrong one and Fn does nothing. Then open the `.dmg`, drag dotanote to Applications, open it, allow it, grant the permissions, let the model download, and dictate into another app.
 4. Tag the commit `v<version>` and create a GitHub Release for that tag, marked as a pre-release. Attach the `.dmg` and paste the SHA-256 and the notes below.
 
 Release notes for users:
@@ -50,8 +50,11 @@ Beta for Intel Macs. Apple Silicon is planned.
 3. Go to System Settings > Privacy & Security and click Open Anyway.
 4. Allow Microphone and Accessibility when asked.
 
-Every new version asks for these permissions again. Updates are manual:
-download the new .dmg and replace the app.
+Updates are manual: download the new .dmg and replace the app.
+
+After an update, Accessibility can show dotanote as allowed while Fn does
+nothing. Go to System Settings > Privacy & Security > Accessibility, select
+dotanote, click the minus button, then open dotanote and allow it again.
 ```
 
 ## Commands
