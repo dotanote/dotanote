@@ -7,11 +7,13 @@
 
 import { spawnSync } from 'node:child_process';
 import console from 'node:console';
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+
+import { signApp } from './sign.mjs';
 
 const IDENTITY = 'dotanote Local Signing';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -41,30 +43,12 @@ if (!hasIdentity()) {
   run('bash', ['tools/package/create-signing-identity.sh'], { optional: true });
 }
 
-// The bundle must be signed as a whole: macOS ties the Microphone and
-// Accessibility grants to this signature, so it has to stay the same across builds.
-function sign(identity) {
-  // --deep skips plain executables in Resources, and the Fn helper needs the
-  // same identity as the app to be trusted for Accessibility.
-  const helperDir = join(builtApp, 'Contents', 'Resources', 'native', 'bin');
-  const helpers = existsSync(helperDir) ? readdirSync(helperDir) : [];
-  if (helpers.length === 0) {
-    // Without the helpers the app loses Fn and the full clipboard restore.
-    console.error(`No native helpers in ${helperDir}; run node electron/native/build-fn-monitor.mjs first.`);
-    process.exit(1);
-  }
-  const signedHelpers = helpers.every((name) =>
-    run('codesign', ['--force', '-s', identity, join(helperDir, name)], { optional: true })
-  );
-  return signedHelpers && run('codesign', ['--force', '--deep', '-s', identity, builtApp], { optional: true });
-}
-
-if (!(hasIdentity() && sign(IDENTITY))) {
+if (!(hasIdentity() && signApp(builtApp, IDENTITY))) {
   console.warn(
     `Signing identity "${IDENTITY}" is unusable: the app is signed ad hoc, so macOS asks for ` +
       'Microphone and Accessibility again after every rebuild.'
   );
-  if (!sign('-')) {
+  if (!signApp(builtApp, '-')) {
     process.exit(1);
   }
 }
