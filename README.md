@@ -21,8 +21,18 @@ The speech model runs on your Mac, so your voice never leaves it.
 
 ## Get it
 
-Intel Macs for now; Apple Silicon is planned.
-No installer yet: build it from source (see [docs/development.md](docs/development.md)).
+Beta for Intel Macs. Apple Silicon is planned.
+
+1. Download the .dmg from the [latest release](https://github.com/dotanote/dotanote/releases/latest).
+2. Open it and drag dotanote to Applications.
+3. Open dotanote. macOS blocks it the first time: go to System Settings >
+   Privacy & Security and click Open Anyway.
+4. Allow Microphone and Accessibility when asked.
+
+After an update, if Fn does nothing: in Privacy & Security > Accessibility,
+select dotanote, click −, then open dotanote and allow it again.
+
+To build it yourself, see [docs/development.md](docs/development.md).
 
 ## More
 
