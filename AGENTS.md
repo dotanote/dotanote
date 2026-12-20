@@ -9,4 +9,4 @@
 
 ## Checks
 
-Before handing a change over, run `pnpm test`, `pnpm type-check`, `pnpm lint` and `pnpm build`. The README lists what each command does.
+Before handing a change over, run `pnpm test`, `pnpm type-check`, `pnpm lint` and `pnpm build`. `docs/development.md` lists what each command does.

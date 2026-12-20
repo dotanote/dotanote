@@ -7,7 +7,7 @@ import { StatsDashboard } from '../components/StatsDashboard';
 import { AIConfig, AudioSettings, GeneralSettings, MagicFormat } from '../types';
 import { DEFAULT_SHORTCUTS } from '../lib/shortcuts';
 
-const README_URL = 'https://github.com/dotanote/dotanote#readme';
+const HELP_URL = 'https://github.com/dotanote/dotanote/blob/main/docs/usage.md';
 
 const SETTINGS_PROPS = {
   onClose: () => undefined,
@@ -115,11 +115,11 @@ describe('the free app without accounts', () => {
     expect(screen.queryByText('Personal Keys')).not.toBeInTheDocument();
   });
 
-  it('opens the readme from the help item', () => {
+  it('opens the usage guide from the help item', () => {
     renderSidebar();
 
     const help = screen.getByRole('link', { name: 'Help' });
-    expect(help).toHaveAttribute('href', README_URL);
+    expect(help).toHaveAttribute('href', HELP_URL);
     expect(help).toHaveAttribute('target', '_blank');
   });
 

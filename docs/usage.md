@@ -1,0 +1,72 @@
+# Using dotanote
+
+## What it does
+
+- **On-device speech-to-text.** NVIDIA Parakeet TDT 0.6B v3 runs locally through sherpa-onnx, offline, and detects the language on its own. Parakeet Ultra, Nemotron, Whisper and Canary are available in Settings > Models.
+- **Dictate into any app.** dotanote lives in the menu bar. Press **Fn**, speak, and the text is pasted at the cursor. Your clipboard is restored afterwards.
+- **Clean transcripts.** Silero voice detection trims silence and skips the paste when nobody spoke; filler words are removed; a dictionary fixes names and terms.
+- **History with audio.** Every dictation is kept on Home with its audio: one 16 kHz mono WAV per note in `~/Library/Application Support/dotanote/recordings/`. Deleting a note, or **Clear all history**, deletes its audio.
+- **Magic Format (optional).** Rewrites a note with an LLM and can translate it to English, Spanish, French or Portuguese. Off by default: turn on **Settings > Advanced > Experimental** and add your own API key.
+- **Export.** Automatic export to Markdown, plain text or PDF exists only in the web app. The desktop window does not use it.
+
+## First launch
+
+A five-step assistant asks for your languages, the permissions, a model (recommended, faster or more accurate), a try-out dictation, and whether to open dotanote at login. Settings > About > Run setup again reopens it. The default model downloads once (about 487 MB).
+
+## Permissions
+
+System Settings > Privacy & Security. When you run from the repository, allow **Electron** instead of dotanote.
+
+| Permission | Why |
+| --- | --- |
+| Microphone | Recording. Without it macOS records silence. |
+| Accessibility | Reading the Fn key and pasting into other apps. Without it Fn falls back to `Cmd + Shift + Space` (toggle only) and the text is copied, not pasted. |
+
+If macOS also reacts to Fn (emoji picker, its own dictation), set System Settings > Keyboard > "Press fn key to" to **Do Nothing**.
+
+## Dictate
+
+Put the cursor where the text should go, then use Fn. The text is transcribed on your Mac, saved to Home and pasted; the clipboard is put back as it was (if it still holds the dictated text after about 0.6 s).
+
+| Shortcut behavior (Settings > General) | Hold Fn over 300 ms | Tap Fn |
+| --- | --- | --- |
+| Auto (default) | Records while held | Starts; the next tap stops |
+| Hold | Records while held | Ignored; the recording is discarded |
+| Toggle | Starts on release; the next press stops | Starts; the next tap stops |
+
+**Esc** cancels a recording: nothing is saved or pasted. Fn used with another key (Fn+F1) is never a dictation. If dotanote itself is focused, or "Paste into the app you are using" is off, the text is saved and copied only. A floating pill shows Recording and Transcribing; hold it for half a second, or use Settings > Advanced > Move, to drag it to one of six positions.
+
+## Menu bar
+
+Status, Cancel (while recording or transcribing), Copy Last Transcript, Open dotanote, Model, Language, voice detection, filler words, unload after 5 minutes, recording pill, Move recording pill, Recent transcriptions, Clear all history, Quit. Closing the window keeps the app running in the menu bar.
+
+## Window
+
+Sidebar: Home, Dictionary, then a collapsible Settings group.
+
+| Section | Contents |
+| --- | --- |
+| Home | Transcripts with audio player; copy, pin, delete, clear all; Magic Format when Experimental is on |
+| Dictionary | One entry per line: `Kubernetes` fixes spelling, `dota note -> dotanote` replaces a phrase |
+| General | Shortcut, shortcut behavior, language, paste, sound feedback, permissions |
+| Models | Installed and available models: download, use, delete |
+| Advanced | Open at login, recording pill and position, unload model, voice detection, filler words, Experimental |
+| About | Version, data folder, Run setup again, credits and model licenses |
+
+## Screenshots
+
+| Dictionary | General settings |
+| --- | --- |
+| ![Dictionary with custom words and replacements](screenshots/dictionary.png) | ![General settings](screenshots/settings-general.png) |
+| **Models** | **Advanced** |
+| ![Local speech models: active, installed and available](screenshots/models.png) | ![Advanced settings](screenshots/advanced.png) |
+
+The pill while recording and while transcribing:
+
+![Recording pill](screenshots/pill-recording.png) ![Transcribing pill](screenshots/pill-transcribing.png)
+
+All use sample data. To capture them again: `pnpm build`, then `./node_modules/.bin/electron tools/screenshots/capture.mjs`.
+
+## Privacy
+
+Audio, transcripts, history and settings stay on your Mac. The network is used to download models (GitHub and Hugging Face) and, only if you turn on Experimental and add a key, to send the text of a note to the provider you chose for Magic Format. Dictation never uses the cloud on the desktop.
