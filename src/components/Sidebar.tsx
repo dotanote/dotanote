@@ -15,8 +15,8 @@ import { hasApiKeys } from '../lib/settings';
 import { describeTranscriptionSource } from '../lib/transcription-source';
 import { AIConfig } from '../types';
 
-/** The project README, opened by the Help item of the sidebar. */
-export const README_URL = 'https://github.com/dotanote/dotanote#readme';
+/** The usage guide, opened by the Help item of the sidebar. */
+export const HELP_URL = 'https://github.com/dotanote/dotanote/blob/main/docs/usage.md';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -91,7 +91,7 @@ export function Sidebar({
           isOpen={isOpen}
           onClick={() => onNavigate('settings')}
         />
-        <NavItem icon={<HelpCircle size={18} />} label="Help" isOpen={isOpen} href={README_URL} />
+        <NavItem icon={<HelpCircle size={18} />} label="Help" isOpen={isOpen} href={HELP_URL} />
       </div>
 
       <div className={cn('mt-auto border-t border-white/5', isOpen ? 'p-4' : 'p-2')}>
