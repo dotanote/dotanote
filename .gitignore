@@ -7,10 +7,7 @@ coverage/
 .env*
 !.env.example
 
-# Personal tool config (not part of the app)
-CLAUDE.md
-.claude/
-.impeccable/
+# Personal notes (not part of the app)
 docs/research/
 
 # Compiled native helpers
