@@ -31,6 +31,29 @@ Run the same command to rebuild; it replaces only that bundle. The first run cre
 
 Then follow [Using dotanote](usage.md) for the first launch and the permissions.
 
+## Publish a beta
+
+The beta is signed ad hoc, without an Apple Developer ID. So macOS blocks the first launch until the user allows it, asks for Microphone and Accessibility again after every update, and there are no automatic updates.
+
+1. Set `version` in `package.json` (for example `0.1.0`).
+2. On an Intel Mac, run `pnpm desktop:release`. It builds `release/dotanote-<version>-x64.dmg` and prints its SHA-256. Nothing is installed on your Mac.
+3. Test it in a new macOS user account: open the `.dmg`, drag dotanote to Applications, open it, allow it, grant the permissions, let the model download, and dictate into another app.
+4. Tag the commit `v<version>` and create a GitHub Release for that tag, marked as a pre-release. Attach the `.dmg` and paste the SHA-256 and the notes below.
+
+Release notes for users:
+
+```markdown
+Beta for Intel Macs. Apple Silicon is planned.
+
+1. Open the .dmg and drag dotanote to Applications.
+2. Open dotanote. macOS blocks it because the app is not signed by Apple.
+3. Go to System Settings > Privacy & Security and click Open Anyway.
+4. Allow Microphone and Accessibility when asked.
+
+Every new version asks for these permissions again. Updates are manual:
+download the new .dmg and replace the app.
+```
+
 ## Commands
 
 | Command | What it does |
@@ -39,6 +62,7 @@ Then follow [Using dotanote](usage.md) for the first launch and the permissions.
 | `pnpm desktop:dev` | Desktop app with hot reload (needs `pnpm dev` running) |
 | `pnpm desktop:smoke <wav>` | Transcribe a WAV through the real main-process path, no window |
 | `pnpm desktop:package` | Build, sign and install `~/Applications/dotanote.app` |
+| `pnpm desktop:release` | Build the beta installer `release/dotanote-<version>-x64.dmg`, signed ad hoc |
 | `pnpm dev` / `pnpm build` | Web app dev server / production build of both pages |
 | `pnpm test` / `pnpm type-check` / `pnpm lint` | Vitest, TypeScript, ESLint |
 

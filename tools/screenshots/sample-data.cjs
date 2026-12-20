@@ -79,7 +79,7 @@ const DICTATION_SETTINGS = {
 };
 
 const APP_INFO = {
-  version: '1.0.0',
+  version: '0.1.0',
   dataPath: '/Users/you/Library/Application Support/dotanote',
 };
 

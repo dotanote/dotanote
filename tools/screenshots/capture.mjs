@@ -115,7 +115,7 @@ async function neededHeight(win) {
 async function captureWindow(win) {
   win.setContentSize(WINDOW.width, WINDOW.height);
   await win.loadFile(path.join(root, 'dist', 'desktop.html'));
-  await waitFor(win, `document.body.innerText.includes('v1.0.0')`, 'the footer');
+  await waitFor(win, `document.body.innerText.includes('v0.1.0')`, 'the footer');
 
   const pages = [
     { file: 'home.png', section: 'Home', ready: `document.body.innerText.includes('Meeting notes')` },
