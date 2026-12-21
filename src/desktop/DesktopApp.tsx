@@ -29,6 +29,7 @@ import { PermissionsScreen } from './onboarding/PermissionsScreen';
 import { clearStep } from './onboarding/progress';
 import { createTryItChannel, isRecordingFailure } from './onboarding/try-it';
 import { useGate } from './onboarding/useGate';
+import { StatsPanel } from './StatsPanel';
 import { Wordmark } from './ui';
 
 type SectionId = 'home' | 'dictionary' | 'general' | 'models' | 'advanced' | 'about' | 'cloud';
@@ -396,6 +397,8 @@ function DesktopShell() {
             <AboutPage info={info} catalog={catalog} onRunSetup={() => void runSetupAgain()} />
           )}
         </main>
+
+        <StatsPanel entries={history.entries} />
       </div>
 
       <footer className="flex items-center justify-between gap-4 border-t border-line bg-sidebar px-4 py-1.5 text-xs text-muted">
