@@ -83,9 +83,23 @@ Sidebar: Home, Dictionary, Transcript, then a collapsible Settings group.
 
 ## Screenshots
 
-| Transcript | General settings |
+| Home | Export menu of a note |
 | --- | --- |
-| ![Transcript page: drop an audio file to transcribe it](screenshots/transcript.png) | ![General settings with the dictation and window shortcuts](screenshots/settings-general.png) |
+| ![Home: notes with their audio and the statistics panel](screenshots/home.png) | ![Export menu of a note: Markdown, plain text or PDF](screenshots/home-export-note.png) |
+| **Export all** | **Dictionary** |
+| ![Export all menu](screenshots/home-export-all.png) | ![Dictionary with custom words and replacements](screenshots/dictionary.png) |
+| **Transcript** | **Transcript, while a file is read** |
+| ![Transcript page: drop an audio file to transcribe it](screenshots/transcript.png) | ![A dropped file while it is transcribed](screenshots/transcript-progress.png) |
+| **Transcript, done** | **General settings** |
+| ![The file is now a note on Home](screenshots/transcript-done.png) | ![General settings with the dictation and window shortcuts](screenshots/settings-general.png) |
+| **Changing the shortcut** | **Models** |
+| ![The shortcut button waits for the new keys](screenshots/settings-shortcut-capture.png) | ![Local speech models: active, installed and available](screenshots/models.png) |
+| **Advanced** | **About** |
+| ![Advanced settings](screenshots/advanced.png) | ![About: version, credits and model licenses](screenshots/about.png) |
+
+The pill while recording and while transcribing:
+
+![Recording pill](screenshots/pill-recording.png) ![Transcribing pill](screenshots/pill-transcribing.png)
 
 The notes are four English bench recordings from `samples/` (synthetic voices) with their audio; the settings are sample data. To capture them again: `pnpm build`, then `./node_modules/.bin/electron tools/screenshots/capture.mjs`.
 

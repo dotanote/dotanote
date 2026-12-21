@@ -57,6 +57,11 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
   onHistoryCleared: none,
   exportTranscript: async () => ({ path: '' }),
   exportNotes: async () => ({ saved: false }),
+  // Slow enough that the capture can show the Transcript page while it works.
+  transcribe: async () => {
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 1500));
+    return { text: data.TRANSCRIBED_FILE_TEXT, metadata: { modelName: catalog.activeModelName, providerName: 'On-device' } };
+  },
   saveRecording: async () => undefined,
   listRecordings: async () => data.RECORDINGS,
   readRecording: async (id) => {

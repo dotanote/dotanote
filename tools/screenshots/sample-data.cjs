@@ -69,6 +69,10 @@ const RECORDINGS = HISTORY.map((entry) => ({
   durationMs: Math.round(wavDataBytes(wavPath(entry.id)) / WAV_BYTES_PER_MS),
 }));
 
+/** What the Transcript page gets back for the dropped file. */
+const TRANSCRIBED_FILE_TEXT =
+  'Interview with the design team about the new onboarding flow and what ships in the next release.';
+
 const CUSTOM_WORDS = ['dotanote', 'sherpa-onnx', 'Kubernetes', 'Parakeet', 'para que Eti -> Parakeet'];
 
 const APP_SETTINGS = {
@@ -135,6 +139,7 @@ module.exports = {
   DICTATION_SETTINGS,
   HISTORY,
   RECORDINGS,
+  TRANSCRIBED_FILE_TEXT,
   buildCatalog,
   wavPath,
   repoRoot: path.resolve(__dirname, '..', '..'),
