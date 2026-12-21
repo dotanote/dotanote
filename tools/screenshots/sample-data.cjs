@@ -99,7 +99,8 @@ const DICTATION_SETTINGS = {
 };
 
 const APP_INFO = {
-  version: '0.1.0',
+  // The footer shows the version of the build that is captured.
+  version: require('../../package.json').version,
   dataPath: '/Users/you/Library/Application Support/dotanote',
 };
 

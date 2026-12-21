@@ -38,7 +38,7 @@ Then follow [Using dotanote](usage.md) for the first launch and the permissions.
 
 The beta is signed ad hoc, without an Apple Developer ID. So macOS blocks the first launch until the user allows it, the Microphone and Accessibility grants stop working after every update (Accessibility can still look allowed), and there are no automatic updates.
 
-1. Set `version` in `package.json` (for example `0.1.0`).
+1. Set `version` in `package.json` (for example `0.2.0`).
 2. On an Intel Mac, run `pnpm desktop:release`. It builds `release/dotanote-<version>-x64.dmg` and prints its SHA-256. Nothing is installed on your Mac.
 3. Test it in a new macOS user account, or first delete `~/Applications/dotanote.app` (installed by `pnpm desktop:package`) and remove dotanote from Accessibility. Both copies share the bundle ID but not the signature, so macOS applies the old grant to the wrong one and Fn does nothing. Then open the `.dmg`, drag dotanote to Applications, open it, allow it, grant the permissions, let the model download, and dictate into another app.
 4. Tag the commit `v<version>` and create a GitHub Release for that tag, marked as a pre-release. Attach the `.dmg` and paste the SHA-256 and the notes below.
@@ -46,7 +46,7 @@ The beta is signed ad hoc, without an Apple Developer ID. So macOS blocks the fi
 Release notes for users:
 
 ```markdown
-Beta for Intel Macs. Apple Silicon is planned.
+Beta for Intel Macs. Apple Silicon and Windows are planned.
 
 1. Open the .dmg and drag dotanote to Applications.
 2. Open dotanote. macOS blocks it because the app is not signed by Apple.

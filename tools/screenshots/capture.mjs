@@ -28,6 +28,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
 const { buildPillView } = require(path.join(root, 'electron', 'recording-pill.cjs'));
+const { version } = require(path.join(root, 'package.json'));
 
 const WINDOW = { width: 1040, height: 640 };
 const SCALE = 2;
@@ -175,7 +176,7 @@ const dropAudioFile = `(() => {
 async function captureWindow(win) {
   win.setContentSize(WINDOW.width, WINDOW.height);
   await win.loadFile(path.join(root, 'dist', 'desktop.html'));
-  await waitFor(win, `document.body.innerText.includes('v0.1.0')`, 'the footer');
+  await waitFor(win, `document.body.innerText.includes('v${version}')`, 'the footer');
 
   const pages = [
     { file: 'pages/home.png', section: 'Home', ready: `document.body.innerText.includes('Thursday at ten thirty')` },
