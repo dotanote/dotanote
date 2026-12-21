@@ -90,25 +90,25 @@ Sidebar: Home, Dictionary, Transcript, then a collapsible Settings group.
 
 | Home | Export menu of a note |
 | --- | --- |
-| ![Home: notes with their audio and the statistics panel](screenshots/home.png) | ![Export menu of a note: Markdown, plain text or PDF](screenshots/home-export-note.png) |
+| ![Home: notes with their audio and the statistics panel](assets/screenshots/pages/home.png) | ![Export menu of a note: Markdown, plain text or PDF](assets/screenshots/states/home-export-note.png) |
 | **Export all** | **Dictionary** |
-| ![Export all menu](screenshots/home-export-all.png) | ![Dictionary with custom words and replacements](screenshots/dictionary.png) |
+| ![Export all menu](assets/screenshots/states/home-export-all.png) | ![Dictionary with custom words and replacements](assets/screenshots/pages/dictionary.png) |
 | **Transcript** | **Transcript, while a file is read** |
-| ![Transcript page: drop an audio file to transcribe it](screenshots/transcript.png) | ![A dropped file while it is transcribed](screenshots/transcript-progress.png) |
+| ![Transcript page: drop an audio file to transcribe it](assets/screenshots/pages/transcript.png) | ![A dropped file while it is transcribed](assets/screenshots/states/transcript-progress.png) |
 | **Transcript, done** | **General settings** |
-| ![The file is now a note on Home](screenshots/transcript-done.png) | ![General settings with the dictation and window shortcuts](screenshots/settings-general.png) |
+| ![The file is now a note on Home](assets/screenshots/states/transcript-done.png) | ![General settings with the dictation and window shortcuts](assets/screenshots/pages/settings-general.png) |
 | **Changing the shortcut** | **Models** |
-| ![The shortcut button waits for the new keys](screenshots/settings-shortcut-capture.png) | ![Local speech models: active, installed and available](screenshots/models.png) |
+| ![The shortcut button waits for the new keys](assets/screenshots/states/settings-shortcut-capture.png) | ![Local speech models: active, installed and available](assets/screenshots/pages/models.png) |
 | **Advanced** | **About** |
-| ![Advanced settings](screenshots/advanced.png) | ![About: version, credits and model licenses](screenshots/about.png) |
+| ![Advanced settings](assets/screenshots/pages/advanced.png) | ![About: version, credits and model licenses](assets/screenshots/pages/about.png) |
 | **Panels closed** | |
-| ![Home with the sidebar folded into icons and the statistics hidden](screenshots/panels-collapsed.png) | |
+| ![Home with the sidebar folded into icons and the statistics hidden](assets/screenshots/states/panels-collapsed.png) | |
 
 The pill while recording and while transcribing:
 
-![Recording pill](screenshots/pill-recording.png) ![Transcribing pill](screenshots/pill-transcribing.png)
+![Recording pill](assets/screenshots/pill/recording.png) ![Transcribing pill](assets/screenshots/pill/transcribing.png)
 
-The notes are four English bench recordings from `samples/` (synthetic voices) with their audio; the settings are sample data. To capture them again: `pnpm build`, then `./node_modules/.bin/electron tools/screenshots/capture.mjs`.
+The notes are four English bench recordings from `samples/` (synthetic voices) with their audio; the settings are sample data. To capture them again: `pnpm build`, then `./node_modules/.bin/electron tools/screenshots/capture.mjs`. [The index](assets/screenshots/README.md) lists every picture.
 
 ## Privacy
 

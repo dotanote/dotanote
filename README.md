@@ -10,7 +10,7 @@ The speech model runs on your Mac, so your voice never leaves it.
 - **Simple**: one key, one job.
 - **Open source**: MIT licensed.
 
-![dotanote home view: notes with their audio and the statistics panel](docs/screenshots/home.png)
+![dotanote home view: notes with their audio and the statistics panel](docs/assets/screenshots/pages/home.png)
 
 ## How it works
 

@@ -9,7 +9,8 @@
  * no model, no microphone, no real history. The app's own
  * data folder is never touched; Electron's userData points to a temp folder
  * that is removed at the end. The pictures are saved at 2x (2080 px wide for the
- * window) into docs/screenshots/, or into outputDir.
+ * window) into docs/assets/screenshots/ (pages/, states/ and pill/), or into
+ * outputDir, then compressed without loss by oxipng when it is installed.
  */
 
 /* global process, setTimeout, console -- runs in Electron's main process (Node) */
@@ -33,7 +34,7 @@ const SCALE = 2;
 const PILL_PADDING = 16;
 const PILL = { width: 224, height: 32 };
 
-const outputDir = path.resolve(process.argv[2] ?? path.join(root, 'docs', 'screenshots'));
+const outputDir = path.resolve(process.argv[2] ?? path.join(root, 'docs', 'assets', 'screenshots'));
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dotanote-shots-'));
 
 // Before ready: keep every Electron folder out of the user's app data.
@@ -48,7 +49,8 @@ async function save(win, name, size) {
   await sleep(450);
   const image = await win.webContents.capturePage();
   const target = path.join(outputDir, name);
-  const raw = path.join(scratch, `raw-${name}`);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const raw = path.join(scratch, `raw-${name.replaceAll('/', '-')}`);
   fs.writeFileSync(raw, image.toPNG());
   const pixelWidth = size.width * SCALE;
   const pixelHeight = size.height * SCALE;
@@ -176,13 +178,13 @@ async function captureWindow(win) {
   await waitFor(win, `document.body.innerText.includes('v0.1.0')`, 'the footer');
 
   const pages = [
-    { file: 'home.png', section: 'Home', ready: `document.body.innerText.includes('Thursday at ten thirty')` },
-    { file: 'dictionary.png', section: 'Dictionary', ready: `document.querySelector('textarea')?.value.includes('Parakeet')` },
-    { file: 'transcript.png', section: 'Transcript', ready: `!!document.querySelector('[aria-label="Audio file drop zone"]')` },
-    { file: 'settings-general.png', section: 'General', ready: mainText('/window shortcuts/i') },
-    { file: 'models.png', section: 'Models', ready: mainText('/available/i') },
-    { file: 'advanced.png', section: 'Advanced', ready: mainText('/experimental/i') },
-    { file: 'about.png', section: 'About', ready: mainText('/about/i') },
+    { file: 'pages/home.png', section: 'Home', ready: `document.body.innerText.includes('Thursday at ten thirty')` },
+    { file: 'pages/dictionary.png', section: 'Dictionary', ready: `document.querySelector('textarea')?.value.includes('Parakeet')` },
+    { file: 'pages/transcript.png', section: 'Transcript', ready: `!!document.querySelector('[aria-label="Audio file drop zone"]')` },
+    { file: 'pages/settings-general.png', section: 'General', ready: mainText('/window shortcuts/i') },
+    { file: 'pages/models.png', section: 'Models', ready: mainText('/available/i') },
+    { file: 'pages/advanced.png', section: 'Advanced', ready: mainText('/experimental/i') },
+    { file: 'pages/about.png', section: 'About', ready: mainText('/about/i') },
   ];
   for (const page of pages) {
     await openPage(win, page.section, page.ready);
@@ -193,18 +195,18 @@ async function captureWindow(win) {
   await openPage(win, 'Home', pages[0].ready);
   await evaluate(win, clickButton(`(item) => item.getAttribute('aria-label') === 'Export'`));
   await waitFor(win, `!!document.querySelector('[role=menu]')`, 'the export menu of a note');
-  await save(win, 'home-export-note.png', WINDOW_SIZE);
+  await save(win, 'states/home-export-note.png', WINDOW_SIZE);
   await evaluate(win, clickOutside);
   await evaluate(win, clickButton(`(item) => item.textContent.trim() === 'Export all'`));
   await waitFor(win, `!!document.querySelector('[role=menu]')`, 'the Export all menu');
-  await save(win, 'home-export-all.png', WINDOW_SIZE);
+  await save(win, 'states/home-export-all.png', WINDOW_SIZE);
   await evaluate(win, clickOutside);
 
   // Changing the dictation shortcut: the button waits for the new keys.
   await openPage(win, 'General', pages[3].ready);
   await evaluate(win, `document.querySelector('[aria-label="Change transcribe shortcut"]').click()`);
   await waitFor(win, mainText('/press new keys/i'), 'the shortcut capture');
-  await save(win, 'settings-shortcut-capture.png', WINDOW_SIZE);
+  await save(win, 'states/settings-shortcut-capture.png', WINDOW_SIZE);
   await evaluate(win, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 
   // Before the dropped file, so Home shows the same notes as home.png. The
@@ -221,7 +223,7 @@ async function captureWindow(win) {
       'the collapsed panels'
     );
     await evaluate(win, 'document.activeElement?.blur()');
-    await save(win, 'panels-collapsed.png', WINDOW_SIZE);
+    await save(win, 'states/panels-collapsed.png', WINDOW_SIZE);
   } finally {
     for (const label of ['Expand sidebar', 'Show statistics']) await evaluate(win, clickLabeled(label));
   }
@@ -230,9 +232,9 @@ async function captureWindow(win) {
   await openPage(win, 'Transcript', pages[2].ready);
   await evaluate(win, dropAudioFile);
   await waitFor(win, mainText('/reading|decoding|transcribing/i'), 'the file progress');
-  await save(win, 'transcript-progress.png', WINDOW_SIZE);
+  await save(win, 'states/transcript-progress.png', WINDOW_SIZE);
   await waitFor(win, mainText('/done/i'), 'the transcribed file');
-  await save(win, 'transcript-done.png', WINDOW_SIZE);
+  await save(win, 'states/transcript-done.png', WINDOW_SIZE);
 }
 
 /** The pill page on a backdrop, driven by the same message the app sends it. */
@@ -268,9 +270,23 @@ async function main() {
 
   const levels = [0.15, 0.35, 0.7, 0.45, 0.9, 0.6, 0.3, 0.75, 0.5];
   await capturePills(win, [
-    { name: 'pill-recording.png', view: buildPillView({ state: 'recording', elapsedMs: 7000, language: 'en', levels }) },
-    { name: 'pill-transcribing.png', view: buildPillView({ state: 'transcribing', language: 'en' }) },
+    { name: 'pill/recording.png', view: buildPillView({ state: 'recording', elapsedMs: 7000, language: 'en', levels }) },
+    { name: 'pill/transcribing.png', view: buildPillView({ state: 'transcribing', language: 'en' }) },
   ]);
+
+  compressScreenshots();
+}
+
+/** Lossless, so the pictures look the same; a capture without oxipng only weighs more. */
+function compressScreenshots() {
+  try {
+    execFileSync('oxipng', ['--version'], { stdio: 'ignore' });
+  } catch {
+    console.warn('oxipng is not installed, so the screenshots are not compressed: brew install oxipng');
+    return;
+  }
+  execFileSync('oxipng', ['--opt', '4', '--strip', 'safe', '--recursive', outputDir], { stdio: 'ignore' });
+  console.log(`Compressed the screenshots in ${outputDir}`);
 }
 
 app
