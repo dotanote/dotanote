@@ -1,4 +1,4 @@
-import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DesktopApp } from '../desktop/DesktopApp';
@@ -19,7 +19,7 @@ type Init = Partial<Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' |
 const KEYS: Record<string, Init> = {
   O: { key: 'o', code: 'KeyO' },
   E: { key: 'e', code: 'KeyE' },
-  K: { key: 'k', code: 'KeyK' },
+  H: { key: 'h', code: 'KeyH' },
   '1': { key: '1', code: 'Digit1' },
   '2': { key: '2', code: 'Digit2' },
   ',': { key: ',', code: 'Comma' },
@@ -42,6 +42,8 @@ function nav() {
 async function renderApp() {
   const view = render(<DesktopApp />);
   await screen.findByRole('navigation', { name: 'Sections' });
+  // The key listener is a passive effect; under load it can lag behind the first paint of the window.
+  await act(() => Promise.resolve());
   return view;
 }
 
@@ -304,8 +306,9 @@ describe('Window shortcuts in General', () => {
     expect(shortcutRow('Go to Home')).toHaveTextContent('Cmd + 1');
     expect(shortcutRow('Go to Dictionary')).toHaveTextContent('Cmd + 2');
     expect(shortcutRow('Go to Settings')).toHaveTextContent('Cmd + ,');
-    expect(shortcutRow('Toggle sidebar')).toHaveTextContent('Cmd + B');
-    expect(shortcutRow('Toggle statistics')).toHaveTextContent('Cmd + I');
+    expect(shortcutRow('Toggle sidebar')).toHaveTextContent('Cmd + J');
+    expect(shortcutRow('Toggle both panels')).toHaveTextContent('Cmd + K');
+    expect(shortcutRow('Toggle statistics')).toHaveTextContent('Cmd + L');
     expect(screen.queryByRole('button', { name: /^Reset / })).not.toBeInTheDocument();
   });
 
@@ -323,6 +326,7 @@ describe('Window shortcuts in General', () => {
 
     expect(shortcutRow('Transcribe a file')).toHaveTextContent('Ctrl + O');
     expect(shortcutRow('Go to Settings')).toHaveTextContent('Ctrl + ,');
+    expect(shortcutRow('Toggle both panels')).toHaveTextContent('Ctrl + K');
     expect(await screen.findByText('Ctrl + Alt + Space')).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/Cmd|Option/);
   });
@@ -347,15 +351,15 @@ describe('Window shortcuts in General', () => {
 
     fireEvent.click(shortcutRow('Go to Dictionary'));
     expect(shortcutRow('Go to Dictionary')).toHaveTextContent('Press new keys...');
-    fireEvent.keyDown(window, { ...KEYS.K, metaKey: true });
+    fireEvent.keyDown(window, { ...KEYS.H, metaKey: true });
 
-    expect(shortcutRow('Go to Dictionary')).toHaveTextContent('Cmd + K');
+    expect(shortcutRow('Go to Dictionary')).toHaveTextContent('Cmd + H');
     expect(screen.getByRole('heading', { name: 'General' })).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem(WINDOW_SHORTCUTS_KEY) ?? '{}')).toEqual({ 'go-dictionary': 'Cmd + K' });
+    expect(JSON.parse(localStorage.getItem(WINDOW_SHORTCUTS_KEY) ?? '{}')).toEqual({ 'go-dictionary': 'Cmd + H' });
 
     chord('2');
     expect(screen.getByRole('heading', { name: 'General' })).toBeInTheDocument();
-    chord('K');
+    chord('H');
     expect(await screen.findByRole('heading', { name: 'Dictionary' })).toBeInTheDocument();
   });
 
@@ -363,13 +367,13 @@ describe('Window shortcuts in General', () => {
     const view = await start();
     await openGeneral();
     fireEvent.click(shortcutRow('Export all'));
-    fireEvent.keyDown(window, { ...KEYS.K, metaKey: true });
+    fireEvent.keyDown(window, { ...KEYS.H, metaKey: true });
     view.unmount();
 
     await renderApp();
     await openGeneral();
 
-    expect(shortcutRow('Export all')).toHaveTextContent('Cmd + K');
+    expect(shortcutRow('Export all')).toHaveTextContent('Cmd + H');
     chord('2');
     await screen.findByRole('heading', { name: 'Dictionary' });
   });
@@ -410,7 +414,7 @@ describe('Window shortcuts in General', () => {
     await openGeneral();
 
     fireEvent.click(shortcutRow('Go to Home'));
-    fireEvent.keyDown(window, { ...KEYS.K });
+    fireEvent.keyDown(window, { ...KEYS.H });
 
     expect(screen.getByRole('alert')).toHaveTextContent(/Cmd or Ctrl/);
     expect(shortcutRow('Go to Home')).toHaveTextContent('Press new keys...');
@@ -432,8 +436,8 @@ describe('Window shortcuts in General', () => {
     await start();
     await openGeneral();
     fireEvent.click(shortcutRow('Go to Home'));
-    fireEvent.keyDown(window, { ...KEYS.K, metaKey: true });
-    expect(shortcutRow('Go to Home')).toHaveTextContent('Cmd + K');
+    fireEvent.keyDown(window, { ...KEYS.H, metaKey: true });
+    expect(shortcutRow('Go to Home')).toHaveTextContent('Cmd + H');
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset Go to Home shortcut' }));
 

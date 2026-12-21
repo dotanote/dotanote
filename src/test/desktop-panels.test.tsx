@@ -1,4 +1,4 @@
-import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DesktopApp } from '../desktop/DesktopApp';
@@ -15,9 +15,10 @@ let desktop: FakeDesktop;
 
 type Init = Partial<Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>>;
 
-const B: Init = { key: 'b', code: 'KeyB' };
-const I: Init = { key: 'i', code: 'KeyI' };
+const J: Init = { key: 'j', code: 'KeyJ' };
 const K: Init = { key: 'k', code: 'KeyK' };
+const L: Init = { key: 'l', code: 'KeyL' };
+const B: Init = { key: 'b', code: 'KeyB' };
 
 function chord(init: Init, mac = true) {
   return fireEvent.keyDown(window, { ...init, ...(mac ? { metaKey: true } : { ctrlKey: true }) });
@@ -36,6 +37,8 @@ async function start(options: Parameters<typeof installDesktop>[0] = {}) {
   desktop = installDesktop(options);
   const view = render(<DesktopApp />);
   await screen.findByRole('navigation', { name: 'Sections' });
+  // The key listener is a passive effect; under load it can lag behind the first paint of the window.
+  await act(() => Promise.resolve());
   return view;
 }
 
@@ -161,21 +164,30 @@ describe('sidebar', () => {
     expect(within(nav()).getByRole('button', { name: 'Dictionary' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('toggles with Cmd+B on a Mac and Ctrl+B elsewhere', async () => {
+  it('toggles with Cmd+J on a Mac', async () => {
     await start();
 
-    chord(B);
+    chord(J);
     expect(within(nav()).getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
-    chord(B);
+    chord(J);
     expect(within(nav()).getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
   });
 
-  it('toggles with Ctrl+B off macOS and ignores Cmd+B there', async () => {
+  it('no longer toggles with Cmd+B, the old default', async () => {
+    await start();
+
+    chord(B);
+
+    expect(within(nav()).getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+    expect(localStorage.getItem(SIDEBAR_KEY)).toBeNull();
+  });
+
+  it('toggles with Ctrl+J off macOS and ignores Cmd+J there', async () => {
     await start({ platform: 'Win32' });
 
-    chord(B, true);
+    chord(J, true);
     expect(within(nav()).getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
-    chord(B, false);
+    chord(J, false);
     expect(within(nav()).getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
   });
 
@@ -220,14 +232,23 @@ describe('statistics panel', () => {
     expect(localStorage.getItem(STATS_KEY)).toBe('true');
   });
 
-  it('toggles with Cmd+I', async () => {
+  it('toggles with Cmd+L on a Mac', async () => {
     await start();
 
-    chord(I);
+    chord(L);
     expect(stats()).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show statistics' })).toBeInTheDocument();
-    chord(I);
+    chord(L);
     expect(stats()).toBeInTheDocument();
+  });
+
+  it('toggles with Ctrl+L off macOS and ignores Cmd+L there', async () => {
+    await start({ platform: 'Win32' });
+
+    chord(L, true);
+    expect(stats()).toBeInTheDocument();
+    chord(L, false);
+    expect(stats()).not.toBeInTheDocument();
   });
 
   it('survives a remount', async () => {
@@ -244,10 +265,88 @@ describe('statistics panel', () => {
   it('is independent of the sidebar', async () => {
     await start();
 
-    chord(I);
+    chord(L);
 
     expect(within(nav()).getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
     expect(localStorage.getItem(SIDEBAR_KEY)).toBeNull();
+  });
+});
+
+describe('both panels together', () => {
+  function sidebarIsOpen() {
+    return within(nav()).queryByRole('button', { name: 'Collapse sidebar' }) !== null;
+  }
+
+  it('closes both with Cmd+K when both are open, and opens both when both are closed', async () => {
+    await start();
+
+    chord(K);
+    expect(sidebarIsOpen()).toBe(false);
+    expect(stats()).not.toBeInTheDocument();
+    expect(localStorage.getItem(SIDEBAR_KEY)).toBe('false');
+    expect(localStorage.getItem(STATS_KEY)).toBe('false');
+
+    chord(K);
+    expect(sidebarIsOpen()).toBe(true);
+    expect(stats()).toBeInTheDocument();
+    expect(localStorage.getItem(SIDEBAR_KEY)).toBe('true');
+    expect(localStorage.getItem(STATS_KEY)).toBe('true');
+  });
+
+  it('closes both when only the sidebar is open', async () => {
+    localStorage.setItem(STATS_KEY, 'false');
+    await start();
+
+    chord(K);
+
+    expect(sidebarIsOpen()).toBe(false);
+    expect(stats()).not.toBeInTheDocument();
+    expect(localStorage.getItem(SIDEBAR_KEY)).toBe('false');
+    expect(localStorage.getItem(STATS_KEY)).toBe('false');
+  });
+
+  it('closes both when only the statistics are open', async () => {
+    localStorage.setItem(SIDEBAR_KEY, 'false');
+    await start();
+
+    chord(K);
+
+    expect(sidebarIsOpen()).toBe(false);
+    expect(stats()).not.toBeInTheDocument();
+    expect(localStorage.getItem(SIDEBAR_KEY)).toBe('false');
+    expect(localStorage.getItem(STATS_KEY)).toBe('false');
+  });
+
+  it('follows the panels closed by their own buttons: closed one by one, it opens both', async () => {
+    await start();
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Collapse sidebar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide statistics' }));
+
+    chord(K);
+
+    expect(sidebarIsOpen()).toBe(true);
+    expect(stats()).toBeInTheDocument();
+  });
+
+  it('works with Ctrl+K off macOS and ignores Cmd+K there', async () => {
+    await start({ platform: 'Win32' });
+
+    chord(K, true);
+    expect(sidebarIsOpen()).toBe(true);
+    chord(K, false);
+    expect(sidebarIsOpen()).toBe(false);
+    expect(stats()).not.toBeInTheDocument();
+  });
+
+  it('survives a remount', async () => {
+    const first = await start();
+    chord(K);
+    first.unmount();
+
+    await start();
+
+    expect(sidebarIsOpen()).toBe(false);
+    expect(stats()).not.toBeInTheDocument();
   });
 });
 
@@ -266,22 +365,34 @@ describe('both panels closed', () => {
 });
 
 describe('panel shortcuts in Settings', () => {
-  it('lists both in General with their default keys', async () => {
+  it('lists the three in General with their default keys', async () => {
     await start();
     chord({ key: ',', code: 'Comma' });
     await screen.findByRole('heading', { name: 'General' });
 
-    expect(screen.getByRole('button', { name: 'Change Toggle sidebar shortcut' })).toHaveTextContent('Cmd + B');
-    expect(screen.getByRole('button', { name: 'Change Toggle statistics shortcut' })).toHaveTextContent('Cmd + I');
+    expect(screen.getByRole('button', { name: 'Change Toggle sidebar shortcut' })).toHaveTextContent('Cmd + J');
+    expect(screen.getByRole('button', { name: 'Change Toggle both panels shortcut' })).toHaveTextContent('Cmd + K');
+    expect(screen.getByRole('button', { name: 'Change Toggle statistics shortcut' })).toHaveTextContent('Cmd + L');
   });
 
   it('rebinds the sidebar key and the old one stops working', async () => {
-    localStorage.setItem(WINDOW_SHORTCUTS_KEY, JSON.stringify({ 'toggle-sidebar': 'Cmd + K' }));
+    localStorage.setItem(WINDOW_SHORTCUTS_KEY, JSON.stringify({ 'toggle-sidebar': 'Cmd + B' }));
     await start();
 
-    chord(B);
+    chord(J);
     expect(within(nav()).getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
-    chord(K);
+    chord(B);
+    expect(within(nav()).getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
+  });
+
+  it('drops a stored binding that now collides with a default and keeps the default working', async () => {
+    localStorage.setItem(WINDOW_SHORTCUTS_KEY, JSON.stringify({ 'toggle-sidebar': 'Cmd + L' }));
+    await start();
+
+    chord(L);
+    expect(stats()).not.toBeInTheDocument();
+    expect(within(nav()).getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+    chord(J);
     expect(within(nav()).getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
   });
 
@@ -292,8 +403,9 @@ describe('panel shortcuts in Settings', () => {
     render(<DesktopApp />);
     await screen.findByText('Step 1 of 5');
 
-    chord(B);
-    chord(I);
+    chord(J);
+    chord(K);
+    chord(L);
 
     expect(localStorage.getItem(SIDEBAR_KEY)).toBeNull();
     expect(localStorage.getItem(STATS_KEY)).toBeNull();
@@ -305,8 +417,9 @@ describe('panel shortcuts in Settings', () => {
     dialog.setAttribute('aria-modal', 'true');
     document.body.append(dialog);
 
-    chord(B);
-    chord(I);
+    chord(J);
+    chord(K);
+    chord(L);
     dialog.remove();
 
     expect(localStorage.getItem(SIDEBAR_KEY)).toBeNull();
@@ -321,7 +434,7 @@ describe('panel shortcuts in Settings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Change Go to Home shortcut' }));
     await waitFor(() => expect(screen.getByText(/press new keys/i)).toBeInTheDocument());
-    chord(B);
+    chord(J);
 
     expect(localStorage.getItem(SIDEBAR_KEY)).toBeNull();
     expect(within(nav()).getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();

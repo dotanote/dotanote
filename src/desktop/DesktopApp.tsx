@@ -321,6 +321,13 @@ function DesktopShell() {
       case 'toggle-sidebar':
         changePanelOpen('sidebar', !sidebarOpen);
         break;
+      case 'toggle-panels': {
+        // Either one open means the user wants the room back; only with both closed does it open them.
+        const open = !(sidebarOpen || statsOpen);
+        changePanelOpen('sidebar', open);
+        changePanelOpen('stats', open);
+        break;
+      }
       case 'toggle-stats':
         changePanelOpen('stats', !statsOpen);
         break;

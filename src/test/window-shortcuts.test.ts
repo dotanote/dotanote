@@ -43,8 +43,9 @@ describe('defaults', () => {
       ['go-home', 'Cmd + 1'],
       ['go-dictionary', 'Cmd + 2'],
       ['go-settings', 'Cmd + ,'],
-      ['toggle-sidebar', 'Cmd + B'],
-      ['toggle-stats', 'Cmd + I'],
+      ['toggle-sidebar', 'Cmd + J'],
+      ['toggle-panels', 'Cmd + K'],
+      ['toggle-stats', 'Cmd + L'],
     ]);
   });
 
@@ -56,6 +57,7 @@ describe('defaults', () => {
       'Go to Dictionary',
       'Go to Settings',
       'Toggle sidebar',
+      'Toggle both panels',
       'Toggle statistics',
     ]);
   });
@@ -110,12 +112,19 @@ describe('windowActionFor', () => {
       [{ code: 'Digit1', key: '1' }, 'go-home'],
       [{ code: 'Digit2', key: '2' }, 'go-dictionary'],
       [{ code: 'Comma', key: ',' }, 'go-settings'],
-      [{ code: 'KeyB', key: 'b' }, 'toggle-sidebar'],
-      [{ code: 'KeyI', key: 'i' }, 'toggle-stats'],
+      [{ code: 'KeyJ', key: 'j' }, 'toggle-sidebar'],
+      [{ code: 'KeyK', key: 'k' }, 'toggle-panels'],
+      [{ code: 'KeyL', key: 'l' }, 'toggle-stats'],
     ];
 
     for (const [init, id] of cases) {
       expect(windowActionFor(press({ ...init, ctrlKey: true }), DEFAULT_WINDOW_SHORTCUTS, false)).toBe(id);
+    }
+  });
+
+  it('no longer matches Cmd + B or Cmd + I, the old panel defaults', () => {
+    for (const init of [{ code: 'KeyB', key: 'b' }, { code: 'KeyI', key: 'i' }]) {
+      expect(windowActionFor(press({ ...init, metaKey: true }), DEFAULT_WINDOW_SHORTCUTS, true)).toBeNull();
     }
   });
 
@@ -128,9 +137,9 @@ describe('windowActionFor', () => {
   });
 
   it('follows a rebound action and no longer matches the old keys', () => {
-    const rebound = ok(rebindWindowShortcut(DEFAULT_WINDOW_SHORTCUTS, 'export-all', 'Cmd + K', false)).shortcuts;
+    const rebound = ok(rebindWindowShortcut(DEFAULT_WINDOW_SHORTCUTS, 'export-all', 'Cmd + H', false)).shortcuts;
 
-    expect(windowActionFor(press({ code: 'KeyK', key: 'k', ctrlKey: true }), rebound, false)).toBe('export-all');
+    expect(windowActionFor(press({ code: 'KeyH', key: 'h', ctrlKey: true }), rebound, false)).toBe('export-all');
     expect(windowActionFor(press({ code: 'KeyE', key: 'e', ctrlKey: true }), rebound, false)).toBeNull();
   });
 });
@@ -247,14 +256,14 @@ describe('persistence', () => {
   });
 
   it('keeps a saved change under its own key, apart from the web shortcuts', () => {
-    const changed = ok(rebindWindowShortcut(DEFAULT_WINDOW_SHORTCUTS, 'export-all', 'Cmd + K', false)).shortcuts;
+    const changed = ok(rebindWindowShortcut(DEFAULT_WINDOW_SHORTCUTS, 'export-all', 'Cmd + H', false)).shortcuts;
 
     saveWindowShortcuts(changed);
 
     expect(WINDOW_SHORTCUTS_KEY).toBe('dotanote_window_shortcuts');
     expect(WINDOW_SHORTCUTS_KEY).not.toBe('vnote_shortcuts');
     expect(localStorage.getItem('vnote_shortcuts')).toBeNull();
-    expect(keysOf(loadWindowShortcuts(false), 'export-all')).toBe('Cmd + K');
+    expect(keysOf(loadWindowShortcuts(false), 'export-all')).toBe('Cmd + H');
     expect(keysOf(loadWindowShortcuts(false), 'open-file')).toBe('Cmd + O');
   });
 
@@ -267,7 +276,7 @@ describe('persistence', () => {
   it('ignores a saved entry that is unknown, unreadable or has no Cmd or Ctrl', () => {
     localStorage.setItem(
       WINDOW_SHORTCUTS_KEY,
-      JSON.stringify({ 'go-home': 'H', 'go-dictionary': 7, 'go-settings': 'Cmd + V', nothing: 'Cmd + J', 'open-file': 'Cmd + J' })
+      JSON.stringify({ 'go-home': 'H', 'go-dictionary': 7, 'go-settings': 'Cmd + V', nothing: 'Cmd + H', 'open-file': 'Cmd + H' })
     );
 
     const loaded = loadWindowShortcuts(false);
@@ -275,7 +284,7 @@ describe('persistence', () => {
     expect(keysOf(loaded, 'go-home')).toBe('Cmd + 1');
     expect(keysOf(loaded, 'go-dictionary')).toBe('Cmd + 2');
     expect(keysOf(loaded, 'go-settings')).toBe('Cmd + ,');
-    expect(keysOf(loaded, 'open-file')).toBe('Cmd + J');
+    expect(keysOf(loaded, 'open-file')).toBe('Cmd + H');
     expect(loaded).toHaveLength(DEFAULT_WINDOW_SHORTCUTS.length);
   });
 
@@ -287,5 +296,39 @@ describe('persistence', () => {
 
     expect(new Set(keys).size).toBe(keys.length);
     expect(keysOf(loaded, 'go-dictionary')).toBe('Cmd + 2');
+  });
+
+  it('keeps the new default of a panel action over an old stored binding on the same keys', () => {
+    // Cmd + J is now the sidebar default; a stored binding of another action on it is the one dropped.
+    localStorage.setItem(WINDOW_SHORTCUTS_KEY, JSON.stringify({ 'open-file': 'Cmd + J', 'export-all': 'Cmd + K' }));
+
+    const loaded = loadWindowShortcuts(false);
+
+    expect(keysOf(loaded, 'open-file')).toBe('Cmd + O');
+    expect(keysOf(loaded, 'export-all')).toBe('Cmd + E');
+    expect(keysOf(loaded, 'toggle-sidebar')).toBe('Cmd + J');
+    expect(keysOf(loaded, 'toggle-panels')).toBe('Cmd + K');
+  });
+
+  it('keeps a stored binding that is free and lets the freed default stay unused', () => {
+    // The old defaults B and I are plain keys now: a user who kept them stored still gets them.
+    localStorage.setItem(WINDOW_SHORTCUTS_KEY, JSON.stringify({ 'toggle-sidebar': 'Cmd + B', 'toggle-stats': 'Cmd + I' }));
+
+    const loaded = loadWindowShortcuts(false);
+
+    expect(keysOf(loaded, 'toggle-sidebar')).toBe('Cmd + B');
+    expect(keysOf(loaded, 'toggle-stats')).toBe('Cmd + I');
+    expect(keysOf(loaded, 'toggle-panels')).toBe('Cmd + K');
+  });
+
+  it('refuses a stored swap of the panel keys, which would take a default another action holds', () => {
+    localStorage.setItem(WINDOW_SHORTCUTS_KEY, JSON.stringify({ 'toggle-sidebar': 'Cmd + L', 'toggle-stats': 'Cmd + J' }));
+
+    const loaded = loadWindowShortcuts(false);
+    const keys = loaded.map((shortcut) => shortcut.keys);
+
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keysOf(loaded, 'toggle-sidebar')).toBe('Cmd + J');
+    expect(keysOf(loaded, 'toggle-stats')).toBe('Cmd + L');
   });
 });

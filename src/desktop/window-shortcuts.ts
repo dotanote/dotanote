@@ -16,6 +16,7 @@ export type WindowActionId =
   | 'go-dictionary'
   | 'go-settings'
   | 'toggle-sidebar'
+  | 'toggle-panels'
   | 'toggle-stats';
 
 export interface WindowShortcut {
@@ -30,8 +31,9 @@ export const DEFAULT_WINDOW_SHORTCUTS: WindowShortcut[] = [
   { id: 'go-home', label: 'Go to Home', keys: 'Cmd + 1' },
   { id: 'go-dictionary', label: 'Go to Dictionary', keys: 'Cmd + 2' },
   { id: 'go-settings', label: 'Go to Settings', keys: 'Cmd + ,' },
-  { id: 'toggle-sidebar', label: 'Toggle sidebar', keys: 'Cmd + B' },
-  { id: 'toggle-stats', label: 'Toggle statistics', keys: 'Cmd + I' },
+  { id: 'toggle-sidebar', label: 'Toggle sidebar', keys: 'Cmd + J' },
+  { id: 'toggle-panels', label: 'Toggle both panels', keys: 'Cmd + K' },
+  { id: 'toggle-stats', label: 'Toggle statistics', keys: 'Cmd + L' },
 ];
 
 export const WINDOW_SHORTCUTS_KEY = 'dotanote_window_shortcuts';
