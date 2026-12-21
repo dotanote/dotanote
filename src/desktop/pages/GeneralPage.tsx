@@ -1,4 +1,4 @@
-import { Pencil } from 'lucide-react';
+import { Pencil, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { AppSettings } from '../../hooks/useAppSettings';
@@ -11,7 +11,16 @@ import {
 import { cn } from '../../lib/utils';
 import { NO_MODEL_MESSAGE } from '../../services/engines/desktopStatus';
 import { DesktopPermissions, DictationLanguage, ShortcutMode } from '../../types';
+import { isMac, isWindows } from '../platform';
 import { Banner, Button, PageTitle, Row, Section, Select, Switch } from '../ui';
+import {
+  WindowActionId,
+  WindowShortcut,
+  bindingFromEvent,
+  defaultKeysOf,
+  displayWindowKeys,
+  useWindowShortcuts,
+} from '../window-shortcuts';
 
 const FN_ACCELERATOR = 'Fn';
 
@@ -34,16 +43,6 @@ const BEHAVIOR_HELP: Record<ShortcutMode, string> = {
   toggle: 'Press once to start and once more to stop.',
 };
 
-/** Fn is reported by a macOS-only helper, so the choice is only offered there. */
-function isMac(): boolean {
-  return /Mac/i.test(navigator.platform ?? '') || /Mac/i.test(navigator.userAgent ?? '');
-}
-
-/** Right Alt is reported by a Windows-only helper, so the choice is only offered there. */
-function isWindows(): boolean {
-  return /Win/i.test(navigator.platform ?? '') || /Windows/i.test(navigator.userAgent ?? '');
-}
-
 function microphoneGranted(permissions: DesktopPermissions): boolean {
   return permissions.microphone === 'granted' || permissions.microphone === 'not-applicable';
 }
@@ -54,10 +53,23 @@ interface GeneralPageProps {
   permissions: Permissions;
   noModel: boolean;
   onOpenModels: () => void;
+  windowShortcuts: ReturnType<typeof useWindowShortcuts>;
 }
 
-export function GeneralPage({ app, dictation, permissions, noModel, onOpenModels }: GeneralPageProps) {
-  const [capturing, setCapturing] = useState(false);
+/** The shortcut waiting for keys: the global dictation one, or one of the window. */
+type Capturing = 'dictation' | WindowActionId | null;
+
+export function GeneralPage({
+  app,
+  dictation,
+  permissions,
+  noModel,
+  onOpenModels,
+  windowShortcuts,
+}: GeneralPageProps) {
+  const [capturing, setCapturing] = useState<Capturing>(null);
+  const [windowMessage, setWindowMessage] = useState<string | null>(null);
+  const { rebind: rebindWindow, reset: resetWindow } = windowShortcuts;
   const { settings: shortcut, update: updateShortcut, clearError } = dictation;
   const { settings, update } = app;
 
@@ -70,20 +82,39 @@ export function GeneralPage({ app, dictation, permissions, noModel, onOpenModels
       event.stopPropagation();
 
       if (event.code === 'Escape') {
-        setCapturing(false);
+        setCapturing(null);
+        setWindowMessage(null);
         return;
       }
 
-      const accelerator = acceleratorFromKeyEvent(event);
-      if (!accelerator) return;
+      if (capturing === 'dictation') {
+        const accelerator = acceleratorFromKeyEvent(event);
+        if (!accelerator) return;
 
-      setCapturing(false);
-      void updateShortcut({ accelerator });
+        setCapturing(null);
+        void updateShortcut({ accelerator });
+        return;
+      }
+
+      const binding = bindingFromEvent(event, isMac());
+      if (!binding) return;
+      if (!binding.ok) {
+        setWindowMessage(binding.reason);
+        return;
+      }
+
+      const result = rebindWindow(capturing, binding.keys);
+      if (result.ok) {
+        setCapturing(null);
+        setWindowMessage(null);
+      } else {
+        setWindowMessage(result.reason);
+      }
     };
 
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [capturing, updateShortcut]);
+  }, [capturing, updateShortcut, rebindWindow]);
 
   const usesFn = shortcut?.accelerator === FN_ACCELERATOR;
   const usesRightAlt = shortcut?.accelerator === RIGHT_ALT_ACCELERATOR;
@@ -125,7 +156,7 @@ export function GeneralPage({ app, dictation, permissions, noModel, onOpenModels
           {shortcut && !usesFn && isMac() && (
             <Button
               onClick={() => {
-                setCapturing(false);
+                setCapturing(null);
                 clearError();
                 void updateShortcut({ accelerator: FN_ACCELERATOR });
               }}
@@ -136,7 +167,7 @@ export function GeneralPage({ app, dictation, permissions, noModel, onOpenModels
           {shortcut && !usesRightAlt && isWindows() && (
             <Button
               onClick={() => {
-                setCapturing(false);
+                setCapturing(null);
                 clearError();
                 void updateShortcut({ accelerator: RIGHT_ALT_ACCELERATOR });
               }}
@@ -150,16 +181,19 @@ export function GeneralPage({ app, dictation, permissions, noModel, onOpenModels
               aria-label="Change transcribe shortcut"
               onClick={() => {
                 clearError();
-                setCapturing(true);
+                setWindowMessage(null);
+                setCapturing('dictation');
               }}
               className={cn(
                 'flex items-center gap-2 rounded-lg border px-3 py-1.5 font-mono text-xs',
-                capturing
+                capturing === 'dictation'
                   ? 'border-accent text-accent'
                   : 'border-line bg-surface text-ink hover:bg-canvas'
               )}
             >
-              {capturing ? 'Press new keys...' : formatAccelerator(shortcut.accelerator)}
+              {capturing === 'dictation'
+                ? 'Press new keys...'
+                : formatAccelerator(shortcut.accelerator, isMac())}
               <Pencil size={12} />
             </button>
           )}
@@ -190,6 +224,35 @@ export function GeneralPage({ app, dictation, permissions, noModel, onOpenModels
         {dictation.error && (
           <p role="alert" className="px-4 py-2 text-xs text-danger">
             {dictation.error}
+          </p>
+        )}
+      </Section>
+
+      <Section title="Window shortcuts">
+        <p className="px-4 py-3 text-xs text-muted">
+          They work while this window is focused and need {isMac() ? 'Cmd or Ctrl' : 'Ctrl'} with the key.
+        </p>
+        {windowShortcuts.shortcuts.map((item) => (
+          <WindowShortcutRow
+            key={item.id}
+            item={item}
+            capturing={capturing === item.id}
+            changed={item.keys !== defaultKeysOf(item.id)}
+            onChange={() => {
+              clearError();
+              setWindowMessage(null);
+              setCapturing(item.id);
+            }}
+            onReset={() => {
+              setCapturing(null);
+              const result = resetWindow(item.id);
+              setWindowMessage(result.ok ? null : result.reason);
+            }}
+          />
+        ))}
+        {windowMessage && (
+          <p role="alert" className="px-4 py-2 text-xs text-danger">
+            {windowMessage}
           </p>
         )}
       </Section>
@@ -259,6 +322,48 @@ export function GeneralPage({ app, dictation, permissions, noModel, onOpenModels
         </p>
       )}
     </div>
+  );
+}
+
+function WindowShortcutRow({
+  item,
+  capturing,
+  changed,
+  onChange,
+  onReset,
+}: {
+  item: WindowShortcut;
+  capturing: boolean;
+  changed: boolean;
+  onChange: () => void;
+  onReset: () => void;
+}) {
+  return (
+    <Row label={item.label}>
+      {changed && !capturing && (
+        <button
+          type="button"
+          aria-label={`Reset ${item.label} shortcut`}
+          title="Reset to default"
+          onClick={onReset}
+          className="flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-canvas hover:text-ink"
+        >
+          <RotateCcw size={14} />
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label={`Change ${item.label} shortcut`}
+        onClick={onChange}
+        className={cn(
+          'flex items-center gap-2 rounded-lg border px-3 py-1.5 font-mono text-xs',
+          capturing ? 'border-accent text-accent' : 'border-line bg-surface text-ink hover:bg-canvas'
+        )}
+      >
+        {capturing ? 'Press new keys...' : displayWindowKeys(item.keys, isMac())}
+        <Pencil size={12} />
+      </button>
+    </Row>
   );
 }
 

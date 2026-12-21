@@ -6,8 +6,10 @@
 | --- | --- |
 | Desktop app, macOS Intel, on-device transcription | Works; installs as `dotanote.app` |
 | Fn dictation, paste into other apps, recording pill | Built; manual check on macOS in progress |
+| Statistics panel, export, Transcript page (audio files), window shortcuts | Built; manual check in the app pending |
 | Web app with cloud transcription (your own key) | Works |
-| Apple Silicon, Windows | Planned |
+| Windows right Alt helper | Written and unit tested; never run on Windows |
+| Apple Silicon, Windows packaging | Planned |
 
 ## Build from source
 

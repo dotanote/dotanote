@@ -44,6 +44,13 @@ import { useGate } from './onboarding/useGate';
 import { StatsPanel } from './StatsPanel';
 import { useFileTranscription } from './transcribe-file';
 import { Wordmark } from './ui';
+import { isMac } from './platform';
+import {
+  WindowActionId,
+  displayWindowKeys,
+  useWindowShortcutKeys,
+  useWindowShortcuts,
+} from './window-shortcuts';
 
 type SectionId = 'home' | 'dictionary' | 'transcript' | 'general' | 'models' | 'advanced' | 'about' | 'cloud';
 
@@ -123,6 +130,8 @@ function DesktopShell() {
   const [info, setInfo] = useState<DesktopAppInfo | null>(null);
   const [aiConfig, setAiConfig] = useState<AIConfig>(loadAIConfig);
   const [magicFormats, setMagicFormats] = useState<MagicFormat[]>(loadMagicFormats);
+  const [pickRequested, setPickRequested] = useState(false);
+  const [exportRequested, setExportRequested] = useState(false);
 
   const app = useAppSettings();
   const dictation = useDictationSettings();
@@ -181,6 +190,7 @@ function DesktopShell() {
   });
 
   const gate = useGate({ app, catalog, historyCount: history.entries.length });
+  const windowShortcuts = useWindowShortcuts();
 
   useEffect(() => {
     const bridge = getDesktopBridge();
@@ -269,6 +279,41 @@ function DesktopShell() {
     await app.update({ onboardingCompleted: false });
   };
 
+  const runWindowAction = (id: WindowActionId) => {
+    switch (id) {
+      case 'go-home':
+        setSection('home');
+        break;
+      case 'go-dictionary':
+        setSection('dictionary');
+        break;
+      case 'go-settings':
+        setSection('general');
+        changeSettingsOpen(true);
+        break;
+      case 'open-file':
+        setSection('transcript');
+        setPickRequested(true);
+        break;
+      case 'export-all':
+        // With nothing to export the shortcut does not even change the page.
+        if (history.entries.length === 0 || typeof bridge?.exportNotes !== 'function') break;
+        setSection('home');
+        setExportRequested(true);
+        break;
+    }
+  };
+
+  useWindowShortcutKeys({
+    enabled: gate.screen === 'app',
+    shortcuts: windowShortcuts.shortcuts,
+    onAction: runWindowAction,
+  });
+
+  const clearPickRequest = useCallback(() => setPickRequested(false), []);
+  const clearExportRequest = useCallback(() => setExportRequested(false), []);
+  const exportKeys = windowShortcuts.shortcuts.find((item) => item.id === 'export-all')?.keys;
+
   if (gate.screen !== 'app') {
     return (
       <div className="h-screen bg-canvas text-ink">
@@ -350,6 +395,7 @@ function DesktopShell() {
               permissions={permissions}
               noModel={noModel}
               onOpenModels={() => setSection('models')}
+              windowShortcuts={windowShortcuts}
             />
           )}
           {active === 'home' && (
@@ -360,6 +406,9 @@ function DesktopShell() {
               onPin={history.pin}
               onClear={history.clearAll}
               audio={history.audio}
+              exportRequested={exportRequested}
+              onExportRequestHandled={clearExportRequest}
+              exportKeys={exportKeys && displayWindowKeys(exportKeys, isMac())}
               magicFormat={
                 experimental
                   ? { formats: magicFormats, onEnhance: (id, formatId) => void enhance(id, formatId) }
@@ -378,6 +427,8 @@ function DesktopShell() {
               }
               onFiles={(files) => void fileTranscription.start(files)}
               onShowNote={() => setSection('home')}
+              pickRequested={pickRequested}
+              onPickHandled={clearPickRequest}
             />
           )}
           {active === 'models' && (

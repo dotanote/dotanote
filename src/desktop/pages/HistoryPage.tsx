@@ -56,6 +56,11 @@ interface HistoryPageProps {
   /** The length in milliseconds of the audio of each note that has some, by entry id. */
   audio?: Record<string, number>;
   magicFormat?: MagicFormatActions;
+  /** A shortcut asked for the Export all menu; it opens and `onExportRequestHandled` follows. */
+  exportRequested?: boolean;
+  onExportRequestHandled?: () => void;
+  /** The keys of the Export all shortcut, shown as the button's tooltip. */
+  exportKeys?: string;
 }
 
 function modelLabel(entry: TranscriptionResult, names: Record<string, string>): string {
@@ -75,6 +80,9 @@ export function HistoryPage({
   onClear,
   audio,
   magicFormat,
+  exportRequested,
+  onExportRequestHandled,
+  exportKeys,
 }: HistoryPageProps) {
   const [confirming, setConfirming] = useState(false);
   const [feedback, setFeedback] = useState<ExportFeedback | null>(null);
@@ -132,10 +140,14 @@ export function HistoryPage({
             <ExportMenu
               placement="below"
               onChoose={exportAll}
+              openRequested={exportRequested && entries.length > 0}
+              onOpenHandled={onExportRequestHandled}
               trigger={(toggle) => (
-                <Button disabled={entries.length === 0} onClick={toggle}>
-                  Export all
-                </Button>
+                <span title={exportKeys ? `Export all (${exportKeys})` : undefined}>
+                  <Button disabled={entries.length === 0} onClick={toggle}>
+                    Export all
+                  </Button>
+                </span>
               )}
             />
           )}
@@ -389,12 +401,25 @@ interface ExportMenuProps {
   onChoose: (format: ExportFormat) => void;
   /** Cards sit low in the list, so their menu opens upwards. */
   placement: 'above' | 'below';
+  /** Opens the menu from outside, for a shortcut, and puts the focus in it. */
+  openRequested?: boolean;
+  onOpenHandled?: () => void;
 }
 
 /** A button with a small menu of formats; a choice closes it. */
-function ExportMenu({ trigger, onChoose, placement }: ExportMenuProps) {
+function ExportMenu({ trigger, onChoose, placement, openRequested, onOpenHandled }: ExportMenuProps) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+
+  // Opened while rendering, so the menu is on screen before the effect below moves the focus into it.
+  if (openRequested && !open) setOpen(true);
+
+  // Without the focus inside, Escape and the arrow keys would act on whatever was focused before.
+  useEffect(() => {
+    if (!openRequested) return;
+    root.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    onOpenHandled?.();
+  }, [openRequested, onOpenHandled]);
 
   useEffect(() => {
     if (!open) return;

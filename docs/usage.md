@@ -49,6 +49,20 @@ Open **Transcript** in the sidebar and drag an audio file onto the window (or us
 - While a dictation is recording or being transcribed the drop zone is off; a file can be dropped again when it ends. Dictation keeps working while a file is being transcribed.
 - A file dropped anywhere else in the window is ignored; the window never opens it.
 
+## Window shortcuts
+
+These work only while the dotanote window is focused; they are not global. On macOS the main key is Cmd, on Windows and Linux it is Ctrl.
+
+| Action | Default keys |
+| --- | --- |
+| Transcribe a file (opens Transcript and the file picker) | Cmd/Ctrl + O |
+| Export all (opens Home and the format menu; nothing happens with no notes) | Cmd/Ctrl + E |
+| Go to Home | Cmd/Ctrl + 1 |
+| Go to Dictionary | Cmd/Ctrl + 2 |
+| Go to Settings (General) | Cmd/Ctrl + , |
+
+Change them in **Settings > General > Window shortcuts**: click the keys of an action, press the new combination (Esc cancels), and use the reset button next to it to bring the default back. Two actions cannot share keys, every shortcut needs Cmd or Ctrl so typing in a field is never taken, and the editing keys (C, V, X, A, Z, Y) plus Q and W are refused. They are saved in this window's storage, apart from the web app's. They do nothing while the first-run assistant or a dialog is open, or while new keys are being captured. The dictation key shown in General uses the same names: Ctrl and Alt on Windows and Linux, Cmd and Option on macOS.
+
 ## Menu bar
 
 Status, Cancel (while recording or transcribing), Copy Last Transcript, Open dotanote, Model, Language, voice detection, filler words, unload after 5 minutes, recording pill, Move recording pill, Recent transcriptions, Clear all history, Quit. Closing the window keeps the app running in the menu bar.

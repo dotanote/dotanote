@@ -15,6 +15,9 @@ interface TranscriptPageProps {
   blockedReason: string | null;
   onFiles: (files: readonly File[]) => void;
   onShowNote: () => void;
+  /** A shortcut asked for the file picker; it opens when a file can be taken and `onPickHandled` follows. */
+  pickRequested?: boolean;
+  onPickHandled?: () => void;
 }
 
 function hasFiles(event: DragEvent): boolean {
@@ -30,7 +33,14 @@ function progressText(state: Extract<FileTranscriptionState, { phase: 'working' 
 }
 
 /** Where an audio file is dropped to become a note, with its audio, like a dictation. */
-export function TranscriptPage({ state, blockedReason, onFiles, onShowNote }: TranscriptPageProps) {
+export function TranscriptPage({
+  state,
+  blockedReason,
+  onFiles,
+  onShowNote,
+  pickRequested,
+  onPickHandled,
+}: TranscriptPageProps) {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const disabled = state.phase === 'working' || blockedReason !== null;
@@ -39,6 +49,12 @@ export function TranscriptPage({ state, blockedReason, onFiles, onShowNote }: Tr
   useEffect(() => {
     latest.current = { disabled, onFiles };
   });
+
+  useEffect(() => {
+    if (!pickRequested) return;
+    if (!disabled) inputRef.current?.click();
+    onPickHandled?.();
+  }, [pickRequested, disabled, onPickHandled]);
 
   // A file can be dropped anywhere on the window, so the listeners are the window's.
   // The counter is there because moving over a child fires leave before enter.
