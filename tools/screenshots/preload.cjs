@@ -12,6 +12,8 @@
  * what lets it require the sample data.
  */
 
+const fs = require('node:fs');
+
 const { contextBridge, ipcRenderer } = require('electron');
 
 const data = require('./sample-data.cjs');
@@ -54,9 +56,13 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
   reportHistoryCount: () => undefined,
   onHistoryCleared: none,
   exportTranscript: async () => ({ path: '' }),
+  exportNotes: async () => ({ saved: false }),
   saveRecording: async () => undefined,
   listRecordings: async () => data.RECORDINGS,
-  readRecording: async () => null,
+  readRecording: async (id) => {
+    const file = data.wavPath(id);
+    return file ? new Uint8Array(fs.readFileSync(file)) : null;
+  },
   removeRecording: async () => undefined,
   onNotice: none,
 });

@@ -83,9 +83,11 @@ Sidebar: Home, Dictionary, Transcript, then a collapsible Settings group.
 
 ## Screenshots
 
-| Dictionary | General settings |
+| Transcript | Dictionary |
 | --- | --- |
-| ![Dictionary with custom words and replacements](screenshots/dictionary.png) | ![General settings](screenshots/settings-general.png) |
+| ![Transcript page: drop an audio file to transcribe it](screenshots/transcript.png) | ![Dictionary with custom words and replacements](screenshots/dictionary.png) |
+| **General settings** | |
+| ![General settings with the dictation and window shortcuts](screenshots/settings-general.png) | |
 | **Models** | **Advanced** |
 | ![Local speech models: active, installed and available](screenshots/models.png) | ![Advanced settings](screenshots/advanced.png) |
 
@@ -93,7 +95,7 @@ The pill while recording and while transcribing:
 
 ![Recording pill](screenshots/pill-recording.png) ![Transcribing pill](screenshots/pill-transcribing.png)
 
-All use sample data. To capture them again: `pnpm build`, then `./node_modules/.bin/electron tools/screenshots/capture.mjs`.
+The notes are the bench recordings in `samples/` (synthetic voices) with their audio; the settings are sample data. To capture them again: `pnpm build`, then `./node_modules/.bin/electron tools/screenshots/capture.mjs`.
 
 ## Privacy
 

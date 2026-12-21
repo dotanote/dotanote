@@ -7,7 +7,7 @@
  * Everything runs in hidden windows with fictional sample data (see
  * sample-data.cjs): no model, no microphone, no real history. The app's own
  * data folder is never touched; Electron's userData points to a temp folder
- * that is removed at the end. The pictures are saved at 2x (1800 px wide for the
+ * that is removed at the end. The pictures are saved at 2x (2080 px wide for the
  * window) into docs/screenshots/, or into outputDir.
  */
 
@@ -27,7 +27,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
 const { buildPillView } = require(path.join(root, 'electron', 'recording-pill.cjs'));
 
-const WINDOW = { width: 900, height: 640 };
+const WINDOW = { width: 1040, height: 640 };
 const SCALE = 2;
 const PILL_PADDING = 16;
 const PILL = { width: 224, height: 32 };
@@ -118,7 +118,8 @@ async function captureWindow(win) {
   await waitFor(win, `document.body.innerText.includes('v0.1.0')`, 'the footer');
 
   const pages = [
-    { file: 'home.png', section: 'Home', ready: `document.body.innerText.includes('Meeting notes')` },
+    { file: 'home.png', section: 'Home', ready: `document.body.innerText.includes('Thursday at ten thirty')` },
+    { file: 'transcript.png', section: 'Transcript', ready: `!!document.querySelector('[aria-label="Audio file drop zone"]')` },
     { file: 'dictionary.png', section: 'Dictionary', ready: `document.querySelector('textarea')?.value.includes('Parakeet')` },
     { file: 'settings-general.png', section: 'General', ready: `document.body.innerText.includes('Shortcut')` },
     { file: 'models.png', section: 'Models', ready: `document.body.innerText.toLowerCase().includes('available')` },
