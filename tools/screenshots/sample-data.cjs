@@ -32,16 +32,24 @@ const SAMPLES_DIR = path.join(__dirname, '..', '..', 'samples');
  */
 const SAMPLE_NOTES = [
   { name: 'en-01', modelId: V3_ID, modelName: 'Parakeet TDT 0.6B v3', ago: 25 * MINUTE, isPinned: true },
-  { name: 'es-02', modelId: V3_ID, modelName: 'Parakeet TDT 0.6B v3', ago: 2 * HOUR },
+  { name: 'en-04', modelId: V3_ID, modelName: 'Parakeet TDT 0.6B v3', ago: 2 * HOUR },
   { name: 'en-03', modelId: ULTRA_ID, modelName: 'Parakeet Ultra', ago: 26 * HOUR },
-  { name: 'es-01', modelId: V3_ID, modelName: 'Parakeet TDT 0.6B v3', ago: 28 * HOUR },
-  { name: 'en-02', modelId: V3_ID, modelName: 'Parakeet TDT 0.6B v3', ago: 50 * HOUR },
-  { name: 'es-03', modelId: ULTRA_ID, modelName: 'Parakeet Ultra', ago: 52 * HOUR },
+  { name: 'en-02', modelId: V3_ID, modelName: 'Parakeet TDT 0.6B v3', ago: 28 * HOUR },
 ];
 
-/** 16 kHz, 16-bit mono after a 44-byte header, as samples/README.md describes them. */
-const WAV_HEADER_BYTES = 44;
+/** 16 kHz, 16-bit mono, as samples/README.md describes them. */
 const WAV_BYTES_PER_MS = (16000 * 2) / 1000;
+
+/** The size of the `data` chunk; ffmpeg adds a LIST chunk, so the header is not always 44 bytes. */
+function wavDataBytes(file) {
+  const bytes = fs.readFileSync(file);
+  for (let offset = 12; offset + 8 <= bytes.length; ) {
+    const size = bytes.readUInt32LE(offset + 4);
+    if (bytes.toString('ascii', offset, offset + 4) === 'data') return size;
+    offset += 8 + size + (size % 2);
+  }
+  throw new Error(`${file} has no data chunk.`);
+}
 
 const HISTORY = SAMPLE_NOTES.map((note) => ({
   id: `sample-${note.name}`,
@@ -58,7 +66,7 @@ function wavPath(id) {
 
 const RECORDINGS = HISTORY.map((entry) => ({
   id: entry.id,
-  durationMs: Math.round((fs.statSync(wavPath(entry.id)).size - WAV_HEADER_BYTES) / WAV_BYTES_PER_MS),
+  durationMs: Math.round(wavDataBytes(wavPath(entry.id)) / WAV_BYTES_PER_MS),
 }));
 
 const CUSTOM_WORDS = ['dotanote', 'sherpa-onnx', 'Kubernetes', 'Parakeet', 'para que Eti -> Parakeet'];

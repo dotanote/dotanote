@@ -95,7 +95,7 @@ The pill while recording and while transcribing:
 
 ![Recording pill](screenshots/pill-recording.png) ![Transcribing pill](screenshots/pill-transcribing.png)
 
-The notes are the bench recordings in `samples/` (synthetic voices) with their audio; the settings are sample data. To capture them again: `pnpm build`, then `./node_modules/.bin/electron tools/screenshots/capture.mjs`.
+The notes are four English bench recordings from `samples/` (synthetic voices) with their audio; the settings are sample data. To capture them again: `pnpm build`, then `./node_modules/.bin/electron tools/screenshots/capture.mjs`.
 
 ## Privacy
 
