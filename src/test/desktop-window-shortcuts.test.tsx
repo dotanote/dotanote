@@ -304,6 +304,8 @@ describe('Window shortcuts in General', () => {
     expect(shortcutRow('Go to Home')).toHaveTextContent('Cmd + 1');
     expect(shortcutRow('Go to Dictionary')).toHaveTextContent('Cmd + 2');
     expect(shortcutRow('Go to Settings')).toHaveTextContent('Cmd + ,');
+    expect(shortcutRow('Toggle sidebar')).toHaveTextContent('Cmd + B');
+    expect(shortcutRow('Toggle statistics')).toHaveTextContent('Cmd + I');
     expect(screen.queryByRole('button', { name: /^Reset / })).not.toBeInTheDocument();
   });
 

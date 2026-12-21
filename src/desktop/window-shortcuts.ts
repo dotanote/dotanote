@@ -9,7 +9,14 @@ import { isMac } from './platform';
  * key: Cmd on macOS and Ctrl elsewhere. They are kept apart from the web app's.
  */
 
-export type WindowActionId = 'open-file' | 'export-all' | 'go-home' | 'go-dictionary' | 'go-settings';
+export type WindowActionId =
+  | 'open-file'
+  | 'export-all'
+  | 'go-home'
+  | 'go-dictionary'
+  | 'go-settings'
+  | 'toggle-sidebar'
+  | 'toggle-stats';
 
 export interface WindowShortcut {
   id: WindowActionId;
@@ -23,6 +30,8 @@ export const DEFAULT_WINDOW_SHORTCUTS: WindowShortcut[] = [
   { id: 'go-home', label: 'Go to Home', keys: 'Cmd + 1' },
   { id: 'go-dictionary', label: 'Go to Dictionary', keys: 'Cmd + 2' },
   { id: 'go-settings', label: 'Go to Settings', keys: 'Cmd + ,' },
+  { id: 'toggle-sidebar', label: 'Toggle sidebar', keys: 'Cmd + B' },
+  { id: 'toggle-stats', label: 'Toggle statistics', keys: 'Cmd + I' },
 ];
 
 export const WINDOW_SHORTCUTS_KEY = 'dotanote_window_shortcuts';

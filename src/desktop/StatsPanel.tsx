@@ -1,9 +1,9 @@
-import { Clock, FileText, Mic } from 'lucide-react';
+import { Clock, FileText, Mic, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { ComponentType, ReactNode, useEffect, useMemo, useState } from 'react';
 
 import { computeStats, formatNumber, formatTime } from '../lib/stats';
 import { TranscriptionResult } from '../services/transcription';
-import { Row, Section } from './ui';
+import { PanelToggle, Row, Section } from './ui';
 
 /** The periods roll over at midnight and on Monday, so the panel checks the clock now and then. */
 const CLOCK_TICK_MS = 60_000;
@@ -60,21 +60,41 @@ function Period({ label, words, notes }: { label: string; words: number; notes: 
 }
 
 /**
- * The counters of the history, fixed to the right of every page.
+ * The counters of the history, fixed to the right of every page. Closed, only
+ * a narrow strip with the button to open it again stays.
  *
  * Words are those of the dictated text. A Magic Format result rewrites the
  * same note, so counting it would add the words twice.
  */
-export function StatsPanel({ entries }: { entries: TranscriptionResult[] }) {
+export function StatsPanel({
+  entries,
+  open,
+  onToggle,
+}: {
+  entries: TranscriptionResult[];
+  open: boolean;
+  onToggle: () => void;
+}) {
   const now = useNow();
   const stats = useMemo(() => computeStats(entries, now), [entries, now]);
+
+  if (!open) {
+    return (
+      <div className="flex w-12 shrink-0 flex-col items-center border-l border-line bg-sidebar pt-4">
+        <PanelToggle icon={PanelRightOpen} label="Show statistics" expanded={false} onClick={onToggle} />
+      </div>
+    );
+  }
 
   return (
     <aside
       aria-label="Statistics"
-      className="w-52 shrink-0 space-y-4 overflow-y-auto border-l border-line bg-sidebar px-3 pb-4 pt-5"
+      className="w-52 shrink-0 space-y-4 overflow-y-auto border-l border-line bg-sidebar px-3 pb-4 pt-4"
     >
-      <h2 className="px-1 text-xs font-medium uppercase tracking-wider text-muted">Statistics</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="px-1 text-xs font-medium uppercase tracking-wider text-muted">Statistics</h2>
+        <PanelToggle icon={PanelRightClose} label="Hide statistics" expanded onClick={onToggle} />
+      </div>
 
       <div className="space-y-2">
         <Counter label="Words dictated" icon={Mic}>

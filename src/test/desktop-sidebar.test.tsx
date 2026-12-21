@@ -12,11 +12,11 @@ function nav() {
   return screen.getByRole('navigation', { name: 'Sections' });
 }
 
-/** Buttons and the divider of the sidebar, in the order they appear. */
+/** Pages, groups and the divider of the sidebar in order; the button that folds the sidebar is no page. */
 function outline(): string[] {
-  return [...nav().querySelectorAll('button, [role="separator"]')].map((node) =>
-    node.getAttribute('role') === 'separator' ? '---' : (node.textContent ?? '')
-  );
+  return [...nav().querySelectorAll('button, [role="separator"]')]
+    .filter((node) => node.getAttribute('aria-label') !== 'Collapse sidebar')
+    .map((node) => (node.getAttribute('role') === 'separator' ? '---' : (node.textContent ?? '')));
 }
 
 /** The window shows nothing until the main process has answered, so wait for the sidebar. */

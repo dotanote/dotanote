@@ -136,6 +136,15 @@ const mainText = (pattern) => `${pattern}.test(document.querySelector('main')?.i
 /** A click outside closes the open menu; the menus listen to mousedown. */
 const clickOutside = `document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`;
 
+/** Clicks a button of the window by its accessible name, wherever it is. */
+const clickLabeled = (label) =>
+  `(() => {
+    const button = document.querySelector('button[aria-label=${JSON.stringify(label)}]');
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`;
+
 const clickButton = (match) =>
   `(() => {
     const button = [...document.querySelectorAll('main button')].find(${match});
@@ -197,6 +206,25 @@ async function captureWindow(win) {
   await waitFor(win, mainText('/press new keys/i'), 'the shortcut capture');
   await save(win, 'settings-shortcut-capture.png', WINDOW_SIZE);
   await evaluate(win, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+
+  // Before the dropped file, so Home shows the same notes as home.png. The
+  // panels are opened again afterwards: their state lives in the page's storage.
+  await openPage(win, 'Home', pages[0].ready);
+  await evaluate(win, 'document.activeElement?.blur()');
+  try {
+    for (const label of ['Collapse sidebar', 'Hide statistics']) {
+      if (!(await evaluate(win, clickLabeled(label)))) throw new Error(`No button "${label}"`);
+    }
+    await waitFor(
+      win,
+      `!document.querySelector('aside[aria-label="Statistics"]') && !!document.querySelector('nav button[aria-label="Expand sidebar"]')`,
+      'the collapsed panels'
+    );
+    await evaluate(win, 'document.activeElement?.blur()');
+    await save(win, 'panels-collapsed.png', WINDOW_SIZE);
+  } finally {
+    for (const label of ['Expand sidebar', 'Show statistics']) await evaluate(win, clickLabeled(label));
+  }
 
   // A dropped file while it is transcribed, and once it is a note.
   await openPage(win, 'Transcript', pages[2].ready);

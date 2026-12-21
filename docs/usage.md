@@ -60,6 +60,10 @@ These work only while the dotanote window is focused; they are not global. On ma
 | Go to Home | Cmd/Ctrl + 1 |
 | Go to Dictionary | Cmd/Ctrl + 2 |
 | Go to Settings (General) | Cmd/Ctrl + , |
+| Show or hide the sidebar | Cmd/Ctrl + B |
+| Show or hide the statistics panel | Cmd/Ctrl + I |
+
+Both side panels can be closed: the button at the top of each one (or its shortcut) folds the sidebar into a thin column of page icons and hides the statistics panel, leaving only a button to bring it back, and the window remembers both choices.
 
 Change them in **Settings > General > Window shortcuts**: click the keys of an action, press the new combination (Esc cancels), and use the reset button next to it to bring the default back. Two actions cannot share keys, every shortcut needs Cmd or Ctrl so typing in a field is never taken, and the editing keys (C, V, X, A, Z, Y) plus Q and W are refused. They are saved in this window's storage, apart from the web app's. They do nothing while the first-run assistant or a dialog is open, or while new keys are being captured. The dictation key shown in General uses the same names: Ctrl and Alt on Windows and Linux, Cmd and Option on macOS.
 
@@ -96,6 +100,8 @@ Sidebar: Home, Dictionary, Transcript, then a collapsible Settings group.
 | ![The shortcut button waits for the new keys](screenshots/settings-shortcut-capture.png) | ![Local speech models: active, installed and available](screenshots/models.png) |
 | **Advanced** | **About** |
 | ![Advanced settings](screenshots/advanced.png) | ![About: version, credits and model licenses](screenshots/about.png) |
+| **Panels closed** | |
+| ![Home with the sidebar folded into icons and the statistics hidden](screenshots/panels-collapsed.png) | |
 
 The pill while recording and while transcribing:
 

@@ -43,6 +43,8 @@ describe('defaults', () => {
       ['go-home', 'Cmd + 1'],
       ['go-dictionary', 'Cmd + 2'],
       ['go-settings', 'Cmd + ,'],
+      ['toggle-sidebar', 'Cmd + B'],
+      ['toggle-stats', 'Cmd + I'],
     ]);
   });
 
@@ -53,7 +55,20 @@ describe('defaults', () => {
       'Go to Home',
       'Go to Dictionary',
       'Go to Settings',
+      'Toggle sidebar',
+      'Toggle statistics',
     ]);
+  });
+
+  it('gives no two actions the same keys and none a refused one', () => {
+    const keys = DEFAULT_WINDOW_SHORTCUTS.map((shortcut) => shortcut.keys);
+
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const mac of [true, false]) {
+      for (const shortcut of DEFAULT_WINDOW_SHORTCUTS) {
+        expect(rebindWindowShortcut(DEFAULT_WINDOW_SHORTCUTS, shortcut.id, shortcut.keys, mac).ok).toBe(true);
+      }
+    }
   });
 });
 
@@ -95,6 +110,8 @@ describe('windowActionFor', () => {
       [{ code: 'Digit1', key: '1' }, 'go-home'],
       [{ code: 'Digit2', key: '2' }, 'go-dictionary'],
       [{ code: 'Comma', key: ',' }, 'go-settings'],
+      [{ code: 'KeyB', key: 'b' }, 'toggle-sidebar'],
+      [{ code: 'KeyI', key: 'i' }, 'toggle-stats'],
     ];
 
     for (const [init, id] of cases) {
