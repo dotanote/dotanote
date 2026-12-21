@@ -1,6 +1,6 @@
 # Samples
 
-Three Spanish (`es-01`..`es-03`) and three English (`en-01`..`en-03`) dictation-style sentences for `bin/bench`. Each `.txt` is the reference text of the `.wav` with the same name.
+Three Spanish (`es-01`..`es-03`) and four English (`en-01`..`en-04`) dictation-style sentences for `bin/bench`. Each `.txt` is the reference text of the `.wav` with the same name.
 
 The `.wav` files are synthetic: generated with the macOS `say` voices Paulina (Spanish) and Samantha (English), converted to 16 kHz mono. They are clean and unlike a real voice, so the word error rates are optimistic. Replace them with your own voice:
 

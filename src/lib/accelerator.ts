@@ -43,17 +43,34 @@ export function acceleratorFromKeyEvent(event: KeyEventLike): string | null {
   return parts.join('+');
 }
 
-const MODIFIER_LABELS: Record<string, string> = {
+/** Not an Electron accelerator: the Windows helper reports a lone tap of the key. */
+export const RIGHT_ALT_ACCELERATOR = 'RightAlt';
+
+const MAC_LABELS: Record<string, string> = {
   CommandOrControl: 'Cmd',
   Command: 'Cmd',
   Control: 'Ctrl',
   Alt: 'Option',
 };
 
-/** The accelerator as the macOS labels of its keys, for example `Cmd + Shift + Space`. */
-export function formatAccelerator(accelerator: string): string {
+/** Command is the macOS key; on other platforms it can only be the Windows or Super key. */
+const OTHER_LABELS: Record<string, string> = {
+  CommandOrControl: 'Ctrl',
+  Command: 'Meta',
+  Control: 'Ctrl',
+};
+
+/**
+ * The accelerator as the labels of its keys on the platform, for example
+ * `Cmd + Shift + Space` on macOS and `Ctrl + Shift + Space` elsewhere.
+ * Defaults to macOS so the labels that existed before stay as they were.
+ */
+export function formatAccelerator(accelerator: string, mac = true): string {
+  if (accelerator === RIGHT_ALT_ACCELERATOR) return 'Right Alt';
+
+  const labels = mac ? MAC_LABELS : OTHER_LABELS;
   return accelerator
     .split('+')
-    .map((part) => MODIFIER_LABELS[part] ?? part)
+    .map((part) => labels[part] ?? part)
     .join(' + ');
 }

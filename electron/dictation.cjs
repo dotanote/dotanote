@@ -14,8 +14,14 @@ const DEFAULT_ACCELERATOR = 'CommandOrControl+Shift+Space';
 /** Not an Electron accelerator: the native helper reports it, not globalShortcut. */
 const FN_ACCELERATOR = 'Fn';
 
+/** Also reported by a native helper: a lone tap of the right Alt key on Windows. */
+const RIGHT_ALT_ACCELERATOR = 'RightAlt';
+
 function defaultAccelerator(platform) {
-  return platform === 'darwin' ? FN_ACCELERATOR : DEFAULT_ACCELERATOR;
+  if (platform === 'darwin') return FN_ACCELERATOR;
+  if (platform === 'win32') return RIGHT_ALT_ACCELERATOR;
+
+  return DEFAULT_ACCELERATOR;
 }
 
 const SHORTCUT_MODES = ['auto', 'hold', 'toggle'];
@@ -35,19 +41,25 @@ function resolveSettingsPath(userDataPath) {
 }
 
 /**
- * `Fn`, or only letters, digits and `+` with at least one modifier. A value
- * that passes can still be refused by the OS, which `apply` reports.
+ * `Fn`, `RightAlt` (Windows only), or only letters, digits and `+` with at least one modifier.
+ * A value that passes can still be refused by the OS, which `apply` reports.
  */
-function isValidAccelerator(value) {
+function isValidAccelerator(value, platform = process.platform) {
   if (value === FN_ACCELERATOR) {
     return true;
+  }
+  if (value === RIGHT_ALT_ACCELERATOR) {
+    // Only the Windows helper reports right Alt; elsewhere no shortcut would ever fire.
+    return platform === 'win32';
   }
 
   return (
     typeof value === 'string' &&
     value.length <= MAX_ACCELERATOR_LENGTH &&
     /^[A-Za-z0-9+]+$/.test(value) &&
-    value.includes('+')
+    value.includes('+') &&
+    // The helper only reports the key alone, so a combo with it can never fire.
+    !value.split('+').includes(RIGHT_ALT_ACCELERATOR)
   );
 }
 
@@ -57,7 +69,7 @@ function isValidAccelerator(value) {
  * Returns only the known fields, so a rejected or partial patch cannot leak
  * other keys into the stored file.
  */
-function parseSettingsPatch(patch) {
+function parseSettingsPatch(patch, platform = process.platform) {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'The dictation settings update is not valid.' };
   }
@@ -68,7 +80,7 @@ function parseSettingsPatch(patch) {
     if (typeof patch.accelerator !== 'string') {
       return { ok: false, error: 'The shortcut must be text.' };
     }
-    if (!isValidAccelerator(patch.accelerator)) {
+    if (!isValidAccelerator(patch.accelerator, platform)) {
       return {
         ok: false,
         error: `${patch.accelerator} is not a valid shortcut. Use at least one modifier and one key.`,
@@ -113,7 +125,7 @@ function readDictationSettings(userDataPath, platform = process.platform) {
   const stored = parsed !== null && typeof parsed === 'object' ? parsed : {};
 
   return {
-    accelerator: isValidAccelerator(stored.accelerator)
+    accelerator: isValidAccelerator(stored.accelerator, platform)
       ? stored.accelerator
       : defaults.accelerator,
     pasteIntoFocusedApp:
@@ -229,20 +241,29 @@ function createEscapeCancel({ globalShortcut, onCancel }) {
 }
 
 /**
- * Chooses between the two ways a dictation shortcut can be triggered: the
- * Fn key through the native helper, or a combo through the OS.
+ * Chooses between the two ways a dictation shortcut can be triggered: a key
+ * through the native helper (Fn on macOS, right Alt on Windows), or a combo
+ * through the OS.
  *
  * The same rule holds for both: the new mechanism has to work before the old
  * one is released, so a refused change never leaves the user without one.
+ *
+ * `nativeAccelerator` is the one key the platform's helper serves; the other
+ * is treated like any combo, which the OS refuses.
  */
 function createDictationController({
   shortcut,
   fnMonitor,
   onFnLost,
   fallbackAccelerator = DEFAULT_ACCELERATOR,
+  nativeAccelerator = FN_ACCELERATOR,
 }) {
+  function isNativeKey(accelerator) {
+    return accelerator === nativeAccelerator;
+  }
+
   async function apply(accelerator) {
-    if (accelerator === FN_ACCELERATOR) {
+    if (isNativeKey(accelerator)) {
       if (fnMonitor.isRunning()) {
         return { ok: true };
       }
@@ -252,7 +273,9 @@ function createDictationController({
         return {
           ok: false,
           reason: started.reason,
-          error: `The Fn key is unavailable: ${describeFnFailure(started.reason)}.`,
+          error:
+            `The ${describeNativeKey(accelerator)} key is unavailable: ` +
+            `${describeFnFailure(started.reason, accelerator)}.`,
         };
       }
 
@@ -271,7 +294,7 @@ function createDictationController({
   /** Applies the saved shortcut at startup, using the combo when Fn cannot run. */
   async function start(accelerator) {
     const applied = await apply(accelerator);
-    if (applied.ok || accelerator !== FN_ACCELERATOR) {
+    if (applied.ok || !isNativeKey(accelerator)) {
       return applied;
     }
 
@@ -291,7 +314,7 @@ function createDictationController({
   }
 
   function isActive(accelerator) {
-    return accelerator === FN_ACCELERATOR ? fnMonitor.isRunning() : shortcut.current() !== null;
+    return isNativeKey(accelerator) ? fnMonitor.isRunning() : shortcut.current() !== null;
   }
 
   function dispose() {
@@ -299,7 +322,12 @@ function createDictationController({
     fnMonitor.stop();
   }
 
-  return { apply, start, handleFnExit, isActive, dispose };
+  return { apply, start, handleFnExit, isActive, isNativeKey, dispose };
+}
+
+/** The key as the user knows it, for messages. */
+function describeNativeKey(accelerator) {
+  return accelerator === RIGHT_ALT_ACCELERATOR ? 'Right Alt' : 'Fn';
 }
 
 const PASTE_NOT_ALLOWED_REASON = 'no-accessibility';
@@ -461,12 +489,14 @@ module.exports = {
   createTranscriptionPipeline,
   DEFAULT_ACCELERATOR,
   FN_ACCELERATOR,
+  RIGHT_ALT_ACCELERATOR,
   SETTINGS_FILE_PATH,
   createDictationController,
   createDictationShortcut,
   createEscapeCancel,
   defaultAccelerator,
   defaultSettings,
+  describeNativeKey,
   describePasteFailure,
   insertText,
   isValidAccelerator,

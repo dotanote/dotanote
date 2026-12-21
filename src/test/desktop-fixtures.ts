@@ -95,6 +95,8 @@ interface FakeOptions {
   app?: AppSettingsState;
   dictation?: DictationSettingsState;
   permissions?: DesktopPermissions;
+  /** The `navigator.platform` of the window; a Mac unless a test says otherwise. */
+  platform?: string;
 }
 
 /** A preload bridge whose main process keeps the state the window asks for. */
@@ -104,6 +106,10 @@ export function installDesktop(options: FakeOptions = {}): FakeDesktop {
     app: options.app ?? appSettings(),
     dictation: options.dictation ?? dictationSettings(),
   };
+  Object.defineProperty(navigator, 'platform', {
+    value: options.platform ?? 'MacIntel',
+    configurable: true,
+  });
   const noticeListeners = new Set<(notice: DesktopNotice) => void>();
   const statusListeners = new Set<(status: unknown) => void>();
   const permissions = options.permissions ?? { microphone: 'granted', accessibility: true };
@@ -149,7 +155,9 @@ export function installDesktop(options: FakeOptions = {}): FakeDesktop {
     onDictationStop: vi.fn(() => () => undefined),
     onDictationCancel: vi.fn(() => () => undefined),
     transcribe: vi.fn(),
+    saveRecording: vi.fn().mockResolvedValue(undefined),
     exportTranscript: vi.fn(),
+    exportNotes: vi.fn().mockResolvedValue({ saved: false }),
   };
 
   (window as unknown as { dotanoteDesktop?: unknown }).dotanoteDesktop = { isDesktop: true, ...bridge };
@@ -163,5 +171,7 @@ export function installDesktop(options: FakeOptions = {}): FakeDesktop {
 }
 
 export function removeDesktop() {
+  // Drops the own property, which brings back the platform of the test environment.
+  delete (navigator as unknown as { platform?: string }).platform;
   delete (window as unknown as { dotanoteDesktop?: unknown }).dotanoteDesktop;
 }

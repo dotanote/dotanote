@@ -21,6 +21,7 @@ const { createAppPaths } = createRequire(import.meta.url)('../../electron/app-pa
     electronDir: string;
     isPackaged: boolean;
     resourcesPath: string;
+    platform?: string;
   }) => AppPaths;
 };
 
@@ -83,5 +84,51 @@ describe('app paths', () => {
         `${resourcesPath}/app.asar/electron/overlay/chooser-preload.cjs`
       );
     });
+  });
+
+  describe('on Windows', () => {
+    it('gives the helpers the .exe extension, from the repository and packaged', () => {
+      const local = createAppPaths({
+        electronDir: 'C:\\repo\\electron',
+        isPackaged: false,
+        resourcesPath: 'C:\\app\\resources',
+        platform: 'win32',
+      });
+      const packaged = createAppPaths({
+        electronDir: '/app/resources/app.asar/electron',
+        isPackaged: true,
+        resourcesPath: '/app/resources',
+        platform: 'win32',
+      });
+
+      expect(local.helperPath('rightalt-monitor')).toMatch(/rightalt-monitor\.exe$/);
+      expect(packaged.helperPath('rightalt-monitor')).toBe(
+        '/app/resources/native/bin/rightalt-monitor.exe'
+      );
+    });
+
+    it('does not add the extension twice', () => {
+      const paths = createAppPaths({
+        electronDir: '/repo/electron',
+        isPackaged: false,
+        resourcesPath: '/r',
+        platform: 'win32',
+      });
+
+      expect(paths.helperPath('rightalt-monitor.exe')).toBe(
+        '/repo/electron/native/bin/rightalt-monitor.exe'
+      );
+    });
+  });
+
+  it.each(['darwin', 'linux'])('leaves the helper names alone on %s', (platform) => {
+    const paths = createAppPaths({
+      electronDir: '/repo/electron',
+      isPackaged: false,
+      resourcesPath: '/r',
+      platform,
+    });
+
+    expect(paths.helperPath('fn-key-monitor')).toBe('/repo/electron/native/bin/fn-key-monitor');
   });
 });

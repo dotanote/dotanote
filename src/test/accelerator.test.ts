@@ -73,7 +73,40 @@ describe('formatAccelerator', () => {
     expect(formatAccelerator('Fn')).toBe('Fn');
   });
 
+  it('writes right Alt with a space', () => {
+    expect(formatAccelerator('RightAlt')).toBe('Right Alt');
+  });
+
   it('leaves the key as it is', () => {
     expect(formatAccelerator('Control+F5')).toBe('Ctrl + F5');
+  });
+});
+
+describe('formatAccelerator on Windows and Linux', () => {
+  it('writes Ctrl and Alt, never Cmd or Option', () => {
+    expect(formatAccelerator('CommandOrControl+Shift+Space', false)).toBe('Ctrl + Shift + Space');
+    expect(formatAccelerator('Control+Alt+K', false)).toBe('Ctrl + Alt + K');
+    expect(formatAccelerator('Alt+F5', false)).toBe('Alt + F5');
+  });
+
+  it('never writes Cmd or Option for any modifier', () => {
+    const label = formatAccelerator('Command+CommandOrControl+Control+Alt+Shift+K', false);
+
+    expect(label).not.toMatch(/Cmd|Option/);
+    expect(label).toBe('Meta + Ctrl + Ctrl + Alt + Shift + K');
+  });
+
+  it('writes Fn, right Alt and plain keys as on macOS', () => {
+    expect(formatAccelerator('Fn', false)).toBe('Fn');
+    expect(formatAccelerator('RightAlt', false)).toBe('Right Alt');
+    expect(formatAccelerator('F5', false)).toBe('F5');
+  });
+});
+
+describe('formatAccelerator on macOS', () => {
+  it('keeps the labels it always had when macOS is asked for', () => {
+    expect(formatAccelerator('CommandOrControl+Shift+Space', true)).toBe('Cmd + Shift + Space');
+    expect(formatAccelerator('Command+Control+Alt+K', true)).toBe('Cmd + Ctrl + Option + K');
+    expect(formatAccelerator('RightAlt', true)).toBe('Right Alt');
   });
 });

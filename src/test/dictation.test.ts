@@ -59,17 +59,20 @@ interface DictationController {
   start(accelerator: string): Promise<ControllerStartResult>;
   handleFnExit(reason: string): void;
   isActive(accelerator: string): boolean;
+  isNativeKey(accelerator: string): boolean;
   dispose(): void;
 }
 
 interface DictationModule {
   DEFAULT_ACCELERATOR: string;
   FN_ACCELERATOR: string;
+  RIGHT_ALT_ACCELERATOR: string;
   defaultAccelerator(platform: string): string;
   defaultSettings(platform: string): DictationSettings;
-  isValidAccelerator(value: unknown): boolean;
+  isValidAccelerator(value: unknown, platform?: string): boolean;
   parseSettingsPatch(
-    patch: unknown
+    patch: unknown,
+    platform?: string
   ): { ok: true; patch: Partial<DictationSettings> } | { ok: false; error: string };
   resolveSettingsPath(userDataPath: string): string;
   readDictationSettings(userDataPath: string, platform?: string): DictationSettings;
@@ -83,6 +86,7 @@ interface DictationModule {
     shortcut: ReturnType<DictationModule['createDictationShortcut']>;
     fnMonitor: FnMonitorLike;
     onFnLost: (info: { reason: string; fallback: string | null }) => void;
+    nativeAccelerator?: string;
   }): DictationController;
   insertText(text: unknown, deps: InsertTextDeps): Promise<InsertTextResult>;
 }
@@ -117,17 +121,30 @@ describe('dictation settings', () => {
     });
   });
 
-  it('defaults to the Fn key on macOS and to the combo elsewhere', () => {
+  it('defaults to Fn on macOS, right Alt on Windows and the combo elsewhere', () => {
     expect(dictation.FN_ACCELERATOR).toBe('Fn');
+    expect(dictation.RIGHT_ALT_ACCELERATOR).toBe('RightAlt');
     expect(dictation.defaultAccelerator('darwin')).toBe('Fn');
+    expect(dictation.defaultAccelerator('win32')).toBe('RightAlt');
     expect(dictation.defaultAccelerator('linux')).toBe('CommandOrControl+Shift+Space');
-    expect(dictation.defaultAccelerator('win32')).toBe('CommandOrControl+Shift+Space');
+    expect(dictation.defaultAccelerator('freebsd')).toBe('CommandOrControl+Shift+Space');
     expect(dictation.defaultSettings('darwin')).toEqual({
       accelerator: 'Fn',
       pasteIntoFocusedApp: true,
       shortcutMode: 'auto',
     });
-    expect(dictation.defaultSettings('win32')).toEqual(DEFAULTS);
+    expect(dictation.defaultSettings('win32')).toEqual({ ...DEFAULTS, accelerator: 'RightAlt' });
+    expect(dictation.defaultSettings('linux')).toEqual(DEFAULTS);
+  });
+
+  it('starts with right Alt on Windows when nothing was saved, and keeps a saved combo', () => {
+    withScratch((scratch) => {
+      expect(dictation.readDictationSettings(scratch, 'win32').accelerator).toBe('RightAlt');
+      writeRawSettings(scratch, JSON.stringify({ accelerator: 'Alt+Shift+D' }));
+      expect(dictation.readDictationSettings(scratch, 'win32').accelerator).toBe('Alt+Shift+D');
+      writeRawSettings(scratch, JSON.stringify({ accelerator: 'RightAlt' }));
+      expect(dictation.readDictationSettings(scratch, 'win32').accelerator).toBe('RightAlt');
+    });
   });
 
   it('starts with Fn on macOS when nothing was saved', () => {
@@ -249,6 +266,23 @@ describe('the accelerator validator', () => {
     }
   );
 
+  it('accepts right Alt only on Windows, where a helper reports it', () => {
+    expect(dictation.isValidAccelerator('RightAlt', 'win32')).toBe(true);
+    expect(dictation.isValidAccelerator('RightAlt', 'darwin')).toBe(false);
+    expect(dictation.isValidAccelerator('RightAlt', 'linux')).toBe(false);
+  });
+
+  it('replaces a saved right Alt with the platform default outside Windows', () => {
+    withScratch((scratch) => {
+      writeRawSettings(scratch, JSON.stringify({ accelerator: 'RightAlt' }));
+
+      expect(dictation.readDictationSettings(scratch, 'darwin').accelerator).toBe('Fn');
+      expect(dictation.readDictationSettings(scratch, 'linux').accelerator).toBe(
+        'CommandOrControl+Shift+Space'
+      );
+    });
+  });
+
   it.each([
     ['a single key without a modifier', 'Space'],
     ['an empty string', ''],
@@ -256,6 +290,8 @@ describe('the accelerator validator', () => {
     ['spaces', 'Alt + A'],
     ['Fn in lowercase', 'fn'],
     ['Fn in uppercase', 'FN'],
+    ['right Alt in lowercase', 'rightalt'],
+    ['right Alt with a modifier', 'Control+RightAlt'],
     ['a string longer than 64 characters', `Alt+${'A'.repeat(61)}`],
   ])('rejects %s', (_label, accelerator) => {
     expect(dictation.isValidAccelerator(accelerator)).toBe(false);
@@ -287,6 +323,15 @@ describe('a settings patch', () => {
       ok: true,
       patch: { accelerator: 'Fn' },
     });
+  });
+
+  it('accepts right Alt only on Windows', () => {
+    expect(dictation.parseSettingsPatch({ accelerator: 'RightAlt' }, 'win32')).toEqual({
+      ok: true,
+      patch: { accelerator: 'RightAlt' },
+    });
+    expect(dictation.parseSettingsPatch({ accelerator: 'RightAlt' }, 'darwin').ok).toBe(false);
+    expect(dictation.parseSettingsPatch({ accelerator: 'RightAlt' }, 'linux').ok).toBe(false);
   });
 
   it('rejects an invalid accelerator with a message', () => {
@@ -578,18 +623,87 @@ function createController(
   options: {
     failing?: string[];
     fn?: Awaited<ReturnType<FnMonitorLike['start']>>;
+    nativeAccelerator?: string;
   } = {}
 ) {
   const { globalShortcut, registered } = createFakeGlobalShortcut(options.failing);
   const shortcut = dictation.createDictationShortcut({ globalShortcut, onTrigger: vi.fn() });
   const fnMonitor = createFakeFnMonitor(options.fn);
   const onFnLost = vi.fn();
-  const controller = dictation.createDictationController({ shortcut, fnMonitor, onFnLost });
+  const controller = dictation.createDictationController({
+    shortcut,
+    fnMonitor,
+    onFnLost,
+    nativeAccelerator: options.nativeAccelerator,
+  });
 
   return { controller, globalShortcut, registered, shortcut, fnMonitor, onFnLost };
 }
 
+describe('the dictation controller with right Alt as the native key', () => {
+  it('starts the monitor for right Alt and never registers it with the OS', async () => {
+    const { controller, globalShortcut, fnMonitor } = createController({
+      nativeAccelerator: 'RightAlt',
+    });
+
+    expect(await controller.start('RightAlt')).toEqual({ ok: true });
+
+    expect(fnMonitor.start).toHaveBeenCalledTimes(1);
+    expect(globalShortcut.register).not.toHaveBeenCalled();
+    expect(controller.isActive('RightAlt')).toBe(true);
+    expect(controller.isNativeKey('RightAlt')).toBe(true);
+    expect(controller.isNativeKey('Fn')).toBe(false);
+  });
+
+  it('falls back to the combo when the helper is missing, and names right Alt', async () => {
+    const { controller, registered } = createController({
+      nativeAccelerator: 'RightAlt',
+      fn: { ok: false, reason: 'missing' },
+    });
+
+    const result = await controller.start('RightAlt');
+
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe('missing');
+    expect(result.fallback).toBe('CommandOrControl+Shift+Space');
+    expect(result.error).toMatch(/Right Alt/);
+    expect(result.error).toMatch(/not built/i);
+    expect(result.error).not.toMatch(/Fn/);
+    expect([...registered.keys()]).toEqual(['CommandOrControl+Shift+Space']);
+  });
+
+  it('treats Fn as an ordinary accelerator there, which the OS refuses', async () => {
+    const { controller, fnMonitor } = createController({
+      nativeAccelerator: 'RightAlt',
+      failing: ['Fn'],
+    });
+
+    const result = await controller.apply('Fn');
+
+    expect(result.ok).toBe(false);
+    expect(fnMonitor.start).not.toHaveBeenCalled();
+  });
+
+  it('releases the combo once right Alt is running', async () => {
+    const { controller, registered } = createController({ nativeAccelerator: 'RightAlt' });
+    await controller.start('Alt+D');
+
+    expect(await controller.apply('RightAlt')).toEqual({ ok: true });
+
+    expect(registered.size).toBe(0);
+  });
+});
+
 describe('the dictation controller', () => {
+  it('keeps Fn as the native key when none is given, and ignores right Alt', async () => {
+    const { controller, fnMonitor } = createController();
+
+    expect(controller.isNativeKey('Fn')).toBe(true);
+    expect(controller.isNativeKey('RightAlt')).toBe(false);
+    await controller.apply('RightAlt');
+    expect(fnMonitor.start).not.toHaveBeenCalled();
+  });
+
   it('starts the Fn monitor for Fn and never registers it with the OS', async () => {
     const { controller, globalShortcut, fnMonitor } = createController();
 

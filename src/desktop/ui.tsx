@@ -1,3 +1,4 @@
+import { LucideIcon } from 'lucide-react';
 import { ReactNode, useId } from 'react';
 
 import { cn } from '../lib/utils';
@@ -168,6 +169,32 @@ export function Wordmark() {
       <span>dotanote</span>
       <span aria-hidden="true" className="h-2 w-2 translate-y-0.5 rounded-full bg-accent" />
     </div>
+  );
+}
+
+/** The small icon button on the edge of a side panel that closes or reopens it. */
+export function PanelToggle({
+  icon: Icon,
+  label,
+  expanded,
+  onClick,
+}: {
+  icon: LucideIcon;
+  label: string;
+  expanded: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-expanded={expanded}
+      onClick={onClick}
+      className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md text-muted hover:text-ink"
+    >
+      <Icon size={16} />
+    </button>
   );
 }
 

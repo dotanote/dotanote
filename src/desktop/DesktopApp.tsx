@@ -1,4 +1,17 @@
-import { BookOpen, Boxes, ChevronDown, ChevronRight, Cloud, Home, Info, Settings, SlidersHorizontal } from 'lucide-react';
+import {
+  BookOpen,
+  Boxes,
+  ChevronDown,
+  ChevronRight,
+  Cloud,
+  FileAudio,
+  Home,
+  Info,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { ComponentType, memo, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { ToastContainer, ToastMessage } from '../components/Toast';
@@ -15,6 +28,7 @@ import { useDesktopModelCatalog } from '../services/engines/desktopCatalog';
 import { getDesktopBridge } from '../services/engines/desktopBridge';
 import { AIConfig, DesktopAppInfo, DesktopNotice, MagicFormat } from '../types';
 import { loadExperimentalCloud, saveExperimentalCloud } from './experimental';
+import { Panel, loadPanelOpen, savePanelOpen } from './panel-state';
 import { loadSettingsOpen, saveSettingsOpen } from './sidebar-state';
 import { footerStatus, hasNoModel, isTransient } from './model-status';
 import { AboutPage } from './pages/AboutPage';
@@ -23,15 +37,25 @@ import { CloudPage } from './pages/CloudPage';
 import { GeneralPage } from './pages/GeneralPage';
 import { DictionaryPage } from './pages/DictionaryPage';
 import { HistoryPage } from './pages/HistoryPage';
+import { TranscriptPage } from './pages/TranscriptPage';
 import { ModelsPage } from './pages/ModelsPage';
 import { Assistant } from './onboarding/Assistant';
 import { PermissionsScreen } from './onboarding/PermissionsScreen';
 import { clearStep } from './onboarding/progress';
 import { createTryItChannel, isRecordingFailure } from './onboarding/try-it';
 import { useGate } from './onboarding/useGate';
-import { Wordmark } from './ui';
+import { StatsPanel } from './StatsPanel';
+import { useFileTranscription } from './transcribe-file';
+import { PanelToggle, Wordmark } from './ui';
+import { isMac } from './platform';
+import {
+  WindowActionId,
+  displayWindowKeys,
+  useWindowShortcutKeys,
+  useWindowShortcuts,
+} from './window-shortcuts';
 
-type SectionId = 'home' | 'dictionary' | 'general' | 'models' | 'advanced' | 'about' | 'cloud';
+type SectionId = 'home' | 'dictionary' | 'transcript' | 'general' | 'models' | 'advanced' | 'about' | 'cloud';
 
 interface NavItem {
   id: SectionId;
@@ -42,6 +66,7 @@ interface NavItem {
 const TOP_NAV: NavItem[] = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'dictionary', label: 'Dictionary', icon: BookOpen },
+  { id: 'transcript', label: 'Transcript', icon: FileAudio },
 ];
 
 const SETTINGS_NAV: NavItem[] = [
@@ -62,10 +87,13 @@ const Toasts = memo(ToastContainer);
 function NavButton({
   item,
   active,
+  compact = false,
   onSelect,
 }: {
   item: NavItem;
   active: boolean;
+  /** An icon alone, for the rail the sidebar folds into. */
+  compact?: boolean;
   onSelect: () => void;
 }) {
   const Icon = item.icon;
@@ -74,14 +102,18 @@ function NavButton({
       <button
         type="button"
         aria-current={active ? 'page' : undefined}
+        aria-label={compact ? item.label : undefined}
+        title={compact ? item.label : undefined}
         onClick={onSelect}
         className={cn(
-          'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm',
+          compact
+            ? 'mx-auto flex h-9 w-9 items-center justify-center rounded-lg'
+            : 'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm',
           active ? 'bg-accent-soft font-medium text-accent' : 'text-muted hover:bg-canvas hover:text-ink'
         )}
       >
         <Icon size={16} />
-        {item.label}
+        {!compact && item.label}
       </button>
     </li>
   );
@@ -103,11 +135,15 @@ export function DesktopApp() {
 function DesktopShell() {
   const [section, setSection] = useState<SectionId>('home')
   const [settingsOpen, setSettingsOpen] = useState(loadSettingsOpen);
+  const [sidebarOpen, setSidebarOpen] = useState(() => loadPanelOpen('sidebar'));
+  const [statsOpen, setStatsOpen] = useState(() => loadPanelOpen('stats'));
   const [experimental, setExperimental] = useState(loadExperimentalCloud);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [info, setInfo] = useState<DesktopAppInfo | null>(null);
   const [aiConfig, setAiConfig] = useState<AIConfig>(loadAIConfig);
   const [magicFormats, setMagicFormats] = useState<MagicFormat[]>(loadMagicFormats);
+  const [pickRequested, setPickRequested] = useState(false);
+  const [exportRequested, setExportRequested] = useState(false);
 
   const app = useAppSettings();
   const dictation = useDictationSettings();
@@ -159,7 +195,14 @@ function DesktopShell() {
     },
   });
 
+  const fileTranscription = useFileTranscription({
+    addEntry: history.add,
+    onRecordingSaved: history.refreshAudio,
+    blocked: dictationState !== 'idle',
+  });
+
   const gate = useGate({ app, catalog, historyCount: history.entries.length });
+  const windowShortcuts = useWindowShortcuts();
 
   useEffect(() => {
     const bridge = getDesktopBridge();
@@ -240,6 +283,11 @@ function DesktopShell() {
     saveSettingsOpen(open);
     setSettingsOpen(open);
   };
+
+  const changePanelOpen = (panel: Panel, open: boolean) => {
+    savePanelOpen(panel, open);
+    (panel === 'sidebar' ? setSidebarOpen : setStatsOpen)(open);
+  };
   const footer = footerStatus(catalog);
   const noModel = hasNoModel(catalog);
 
@@ -247,6 +295,54 @@ function DesktopShell() {
     clearStep();
     await app.update({ onboardingCompleted: false });
   };
+
+  const runWindowAction = (id: WindowActionId) => {
+    switch (id) {
+      case 'go-home':
+        setSection('home');
+        break;
+      case 'go-dictionary':
+        setSection('dictionary');
+        break;
+      case 'go-settings':
+        setSection('general');
+        changeSettingsOpen(true);
+        break;
+      case 'open-file':
+        setSection('transcript');
+        setPickRequested(true);
+        break;
+      case 'export-all':
+        // With nothing to export the shortcut does not even change the page.
+        if (history.entries.length === 0 || typeof bridge?.exportNotes !== 'function') break;
+        setSection('home');
+        setExportRequested(true);
+        break;
+      case 'toggle-sidebar':
+        changePanelOpen('sidebar', !sidebarOpen);
+        break;
+      case 'toggle-panels': {
+        // Either one open means the user wants the room back; only with both closed does it open them.
+        const open = !(sidebarOpen || statsOpen);
+        changePanelOpen('sidebar', open);
+        changePanelOpen('stats', open);
+        break;
+      }
+      case 'toggle-stats':
+        changePanelOpen('stats', !statsOpen);
+        break;
+    }
+  };
+
+  useWindowShortcutKeys({
+    enabled: gate.screen === 'app',
+    shortcuts: windowShortcuts.shortcuts,
+    onAction: runWindowAction,
+  });
+
+  const clearPickRequest = useCallback(() => setPickRequested(false), []);
+  const clearExportRequest = useCallback(() => setExportRequested(false), []);
+  const exportKeys = windowShortcuts.shortcuts.find((item) => item.id === 'export-all')?.keys;
 
   if (gate.screen !== 'app') {
     return (
@@ -270,55 +366,88 @@ function DesktopShell() {
   return (
     <div className="flex h-screen flex-col bg-canvas text-ink">
       <div className="flex min-h-0 flex-1">
-        <nav aria-label="Sections" className="w-48 shrink-0 border-r border-line bg-sidebar px-2">
-          <Wordmark />
+        <nav
+          aria-label="Sections"
+          className={cn(
+            'relative shrink-0 border-r border-line bg-sidebar',
+            sidebarOpen ? 'w-48 px-2' : 'w-12 px-1.5'
+          )}
+        >
+          {sidebarOpen ? <Wordmark /> : <div className="h-16" />}
           <ul className="space-y-0.5">
             {TOP_NAV.map((item) => (
               <NavButton
                 key={item.id}
                 item={item}
                 active={active === item.id}
+                compact={!sidebarOpen}
                 onSelect={() => setSection(item.id)}
               />
             ))}
           </ul>
 
-          <div role="separator" className="mx-3 my-3 border-t border-line" />
+          <div role="separator" className={cn('my-3 border-t border-line', sidebarOpen && 'mx-3')} />
 
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                setSection('general');
-                changeSettingsOpen(true);
-              }}
-              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-muted hover:bg-canvas hover:text-ink"
-            >
-              <Settings size={16} />
-              Settings
-            </button>
-            <button
-              type="button"
-              aria-expanded={settingsOpen}
-              aria-label={settingsOpen ? 'Collapse settings' : 'Expand settings'}
-              onClick={() => changeSettingsOpen(!settingsOpen)}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-canvas hover:text-ink"
-            >
-              {settingsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            </button>
-          </div>
-          {settingsOpen && (
-            <ul className="ml-4 mt-0.5 space-y-0.5 border-l border-line pl-1.5">
+          {sidebarOpen ? (
+            <>
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSection('general');
+                    changeSettingsOpen(true);
+                  }}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-muted hover:bg-canvas hover:text-ink"
+                >
+                  <Settings size={16} />
+                  Settings
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={settingsOpen}
+                  aria-label={settingsOpen ? 'Collapse settings' : 'Expand settings'}
+                  onClick={() => changeSettingsOpen(!settingsOpen)}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-canvas hover:text-ink"
+                >
+                  {settingsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </button>
+              </div>
+              {settingsOpen && (
+                <ul className="ml-4 mt-0.5 space-y-0.5 border-l border-line pl-1.5">
+                  {settingsNav.map((item) => (
+                    <NavButton
+                      key={item.id}
+                      item={item}
+                      active={active === item.id}
+                      onSelect={() => setSection(item.id)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : (
+            <ul className="space-y-0.5">
               {settingsNav.map((item) => (
                 <NavButton
                   key={item.id}
                   item={item}
                   active={active === item.id}
+                  compact
                   onSelect={() => setSection(item.id)}
                 />
               ))}
             </ul>
           )}
+
+          {/* Last in the page order, so the pages come first for the keyboard; it sits on the top edge. */}
+          <div className={cn('absolute top-4', sidebarOpen ? 'right-2' : 'left-1/2 -translate-x-1/2')}>
+            <PanelToggle
+              icon={sidebarOpen ? PanelLeftClose : PanelLeftOpen}
+              label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+              expanded={sidebarOpen}
+              onClick={() => changePanelOpen('sidebar', !sidebarOpen)}
+            />
+          </div>
         </nav>
 
         <main className="min-w-0 flex-1 overflow-y-auto p-6">
@@ -329,6 +458,7 @@ function DesktopShell() {
               permissions={permissions}
               noModel={noModel}
               onOpenModels={() => setSection('models')}
+              windowShortcuts={windowShortcuts}
             />
           )}
           {active === 'home' && (
@@ -339,6 +469,9 @@ function DesktopShell() {
               onPin={history.pin}
               onClear={history.clearAll}
               audio={history.audio}
+              exportRequested={exportRequested}
+              onExportRequestHandled={clearExportRequest}
+              exportKeys={exportKeys && displayWindowKeys(exportKeys, isMac())}
               magicFormat={
                 experimental
                   ? { formats: magicFormats, onEnhance: (id, formatId) => void enhance(id, formatId) }
@@ -347,6 +480,20 @@ function DesktopShell() {
             />
           )}
           {active === 'dictionary' && <DictionaryPage app={app} />}
+          {active === 'transcript' && (
+            <TranscriptPage
+              state={fileTranscription.state}
+              blockedReason={
+                dictationState === 'idle'
+                  ? null
+                  : 'A dictation is in progress. Drop the file when it ends.'
+              }
+              onFiles={(files) => void fileTranscription.start(files)}
+              onShowNote={() => setSection('home')}
+              pickRequested={pickRequested}
+              onPickHandled={clearPickRequest}
+            />
+          )}
           {active === 'models' && (
             <ModelsPage
               catalog={catalog}
@@ -396,6 +543,12 @@ function DesktopShell() {
             <AboutPage info={info} catalog={catalog} onRunSetup={() => void runSetupAgain()} />
           )}
         </main>
+
+        <StatsPanel
+          entries={history.entries}
+          open={statsOpen}
+          onToggle={() => changePanelOpen('stats', !statsOpen)}
+        />
       </div>
 
       <footer className="flex items-center justify-between gap-4 border-t border-line bg-sidebar px-4 py-1.5 text-xs text-muted">

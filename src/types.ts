@@ -296,6 +296,8 @@ export interface DesktopBridge {
   onHistoryCleared?(listener: () => void): () => void;
   /** Writes a new transcript into the export folder (General → Auto-Export). */
   exportTranscript(request: DesktopExportRequest): Promise<{ path: string }>;
+  /** Saves notes where the user chooses in the Save As dialog; `saved` is false when they cancel. */
+  exportNotes?(request: DesktopExportNotesRequest): Promise<DesktopExportNotesResult>;
   /** Keeps the 16 kHz samples of a dictation as the audio of a history entry. */
   saveRecording?(id: string, samples: Float32Array): Promise<void>;
   /** The entries that have audio, with its length. */
@@ -318,6 +320,16 @@ export interface DesktopExportRequest {
   text: string;
   timestamp: number;
 }
+
+/** What the renderer sends to export notes; the user picks the file in the Save As dialog. */
+export interface DesktopExportNotesRequest {
+  format: DesktopExportRequest['format'];
+  /** `one` for the button of a note, `all` for Export all. */
+  scope: 'one' | 'all';
+  notes: { text: string; timestamp: number }[];
+}
+
+export type DesktopExportNotesResult = { saved: false } | { saved: true; path: string };
 
 /**
  * Voice -> text.

@@ -12,6 +12,8 @@
  * what lets it require the sample data.
  */
 
+const fs = require('node:fs');
+
 const { contextBridge, ipcRenderer } = require('electron');
 
 const data = require('./sample-data.cjs');
@@ -54,9 +56,18 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
   reportHistoryCount: () => undefined,
   onHistoryCleared: none,
   exportTranscript: async () => ({ path: '' }),
+  exportNotes: async () => ({ saved: false }),
+  // Slow enough that the capture can show the Transcript page while it works.
+  transcribe: async () => {
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 1500));
+    return { text: data.TRANSCRIBED_FILE_TEXT, metadata: { modelName: catalog.activeModelName, providerName: 'On-device' } };
+  },
   saveRecording: async () => undefined,
   listRecordings: async () => data.RECORDINGS,
-  readRecording: async () => null,
+  readRecording: async (id) => {
+    const file = data.wavPath(id);
+    return file ? new Uint8Array(fs.readFileSync(file)) : null;
+  },
   removeRecording: async () => undefined,
   onNotice: none,
 });

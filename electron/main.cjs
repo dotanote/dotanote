@@ -26,10 +26,12 @@ const {
 
 const {
   FN_ACCELERATOR,
+  RIGHT_ALT_ACCELERATOR,
   createDictationController,
   createDictationShortcut,
   createEscapeCancel,
   createTranscriptionPipeline,
+  describeNativeKey,
   insertText,
   parseSettingsPatch,
   readDictationSettings,
@@ -89,7 +91,7 @@ const {
 const { getDefaultModel } = require('./model-catalog.cjs');
 const { sherpaVersion } = require('./recognizer.cjs');
 const { createAppPaths } = require('./app-paths.cjs');
-const { exportTranscript } = require('./export-service.cjs');
+const { exportNotes, exportTranscript } = require('./export-service.cjs');
 const { createRecordings, registerRecordingHandlers } = require('./recordings.cjs');
 
 const appPaths = createAppPaths({
@@ -132,6 +134,7 @@ const CHANNELS = {
   clearHistory: 'dotanote:clear-history',
   historyCount: 'dotanote:history-count',
   exportTranscript: 'dotanote:export-transcript',
+  exportNotes: 'dotanote:export-notes',
   openPillChooser: 'dotanote:open-pill-chooser',
   saveRecording: 'dotanote:save-recording',
   listRecordings: 'dotanote:list-recordings',
@@ -373,9 +376,15 @@ const fnShortcutMachine = createFnShortcutMachine({
   onCancel: cancelRecording,
 });
 
+/** The key the native helper reports: Fn on macOS, a lone right Alt tap on Windows. */
+const NATIVE_KEY_ACCELERATOR =
+  process.platform === 'win32' ? RIGHT_ALT_ACCELERATOR : FN_ACCELERATOR;
+
 const fnKeyMonitor = createFnKeyMonitor({
   spawn,
-  binaryPath: appPaths.helperPath('fn-key-monitor'),
+  binaryPath: appPaths.helperPath(
+    process.platform === 'win32' ? 'rightalt-monitor' : 'fn-key-monitor'
+  ),
   exists: fs.existsSync,
   onEvent: (event) => fnShortcutMachine.feed(event),
   onExit: (reason) => {
@@ -388,6 +397,7 @@ const fnKeyMonitor = createFnKeyMonitor({
 const dictationController = createDictationController({
   shortcut: createDictationShortcut({ globalShortcut, onTrigger: toggleDictation }),
   fnMonitor: fnKeyMonitor,
+  nativeAccelerator: NATIVE_KEY_ACCELERATOR,
   onFnLost: ({ reason, fallback }) => sendFnUnavailableNotice(reason, fallback),
 });
 
@@ -398,14 +408,18 @@ function accessibilityAppName() {
 
 function sendFnUnavailableNotice(reason, fallback) {
   console.warn(`DICTATION_FN_UNAVAILABLE ${reason}`);
+  const key = describeNativeKey(NATIVE_KEY_ACCELERATOR);
+  const combo = process.platform === 'darwin' ? 'Cmd + Shift + Space' : 'Ctrl + Shift + Space';
   sendNotice({
     type: 'warning',
-    title: 'Fn shortcut unavailable',
+    title: `${key} shortcut unavailable`,
     description:
-      `The Fn key cannot be used: ${describeFnFailure(reason)}. ` +
-      (fallback ? 'Dictation uses Cmd + Shift + Space instead. ' : 'No shortcut is active. ') +
-      `Allow ${accessibilityAppName()} in System Settings > ` +
-      'Privacy & Security > Accessibility, then restart the app.',
+      `The ${key} key cannot be used: ${describeFnFailure(reason, NATIVE_KEY_ACCELERATOR)}. ` +
+      (fallback ? `Dictation uses ${combo} instead. ` : 'No shortcut is active. ') +
+      (process.platform === 'darwin'
+        ? `Allow ${accessibilityAppName()} in System Settings > ` +
+          'Privacy & Security > Accessibility, then restart the app.'
+        : ''),
   });
 }
 
@@ -673,7 +687,7 @@ async function startDictation() {
   }
 
   const applied = await dictationController.start(dictationSettings.accelerator);
-  if (!applied.ok && dictationSettings.accelerator === FN_ACCELERATOR) {
+  if (!applied.ok && dictationController.isNativeKey(dictationSettings.accelerator)) {
     sendFnUnavailableNotice(applied.reason, applied.fallback);
   } else if (!applied.ok) {
     console.warn(`DICTATION_SHORTCUT_FAILED ${applied.error}`);
@@ -755,6 +769,33 @@ function registerIpcHandlers() {
       throw new Error(error?.message ?? 'The transcript could not be exported.', { cause: error });
     }
   });
+
+  ipcMain.handle(CHANNELS.exportNotes, async (event, request) => {
+    // Same guard as the automatic export: only the app's own page may write files.
+    if (!isTrustedUrl(event.senderFrame?.url ?? '')) {
+      throw new Error('Export is only available to the dotanote window.');
+    }
+    try {
+      return await exportNotes(request, { chooseFile: chooseExportFile, renderPdf });
+    } catch (error) {
+      console.error('EXPORT_FAILED', error);
+      throw new Error(error?.message ?? 'The notes could not be exported.', { cause: error });
+    }
+  });
+}
+
+/** The native Save As dialog of an export; null when the user cancels. */
+async function chooseExportFile({ defaultName, extension, formatName }) {
+  const options = {
+    title: 'Export notes',
+    defaultPath: path.join(app.getPath('documents'), defaultName),
+    filters: [{ name: formatName, extensions: [extension] }],
+  };
+  const parent = dialogParent(mainWindow);
+  const { canceled, filePath } = parent
+    ? await dialog.showSaveDialog(parent, options)
+    : await dialog.showSaveDialog(options);
+  return canceled || !filePath ? null : filePath;
 }
 
 /** Where auto-exported transcripts are written. */
@@ -1113,9 +1154,10 @@ function createMenuBarItem() {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 720,
-    height: 600,
-    minWidth: 720,
+    width: 1040,
+    height: 640,
+    // The sidebar and the statistics panel take about 400 px; this leaves the page 500.
+    minWidth: 900,
     minHeight: 600,
     show: false,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#09090b' : '#fdfdfc',

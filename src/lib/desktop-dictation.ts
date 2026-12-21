@@ -71,8 +71,27 @@ function failureMessage(failure: unknown): string {
 }
 
 /** Why a transcription cannot start: nothing installed, still loading or broken. */
-function modelUnavailableMessage(status: Awaited<ReturnType<DesktopBridge['getModelStatus']>>) {
+export function modelUnavailableMessage(status: Awaited<ReturnType<DesktopBridge['getModelStatus']>>) {
   return status.status === 'not-installed' ? NO_MODEL_MESSAGE : modelNotReadyMessage(status);
+}
+
+/**
+ * Keeps the samples of a note as its audio. A failure is logged and swallowed:
+ * the note, and the paste of a dictation, do not depend on its audio.
+ */
+export async function keepRecordingAudio(
+  bridge: Pick<DictationBridge, 'saveRecording'>,
+  id: string,
+  samples: Float32Array,
+  onSaved?: (id: string) => void
+): Promise<void> {
+  if (typeof bridge.saveRecording !== 'function') return;
+  try {
+    await bridge.saveRecording(id, samples);
+    onSaved?.(id);
+  } catch (failure) {
+    console.error('Saving the audio failed:', failure);
+  }
 }
 
 /**
@@ -173,16 +192,8 @@ export function createDictationFlow(deps: DictationFlowDeps): DictationFlow {
     return { text: result.text, metadata: result.metadata, samples };
   }
 
-  async function keepAudio(id: string, samples: Float32Array) {
-    if (typeof deps.bridge.saveRecording !== 'function') return;
-    try {
-      await deps.bridge.saveRecording(id, samples);
-      deps.onRecordingSaved?.(id);
-    } catch (failure) {
-      // The note and the paste do not depend on its audio.
-      console.error('Saving the audio failed:', failure);
-    }
-  }
+  const keepAudio = (id: string, samples: Float32Array) =>
+    keepRecordingAudio(deps.bridge, id, samples, deps.onRecordingSaved);
 
   async function finish(active: DictationRecorder) {
     transcribing += 1;
