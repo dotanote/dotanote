@@ -219,6 +219,7 @@ describe('the Fn key monitor', () => {
     expect(spawn).toHaveBeenCalledTimes(1);
     expect(spawn).toHaveBeenCalledWith('/app/native/bin/fn-key-monitor', [], {
       stdio: ['pipe', 'pipe', 'ignore'],
+      windowsHide: true,
     });
   });
 

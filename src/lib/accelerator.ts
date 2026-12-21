@@ -43,6 +43,9 @@ export function acceleratorFromKeyEvent(event: KeyEventLike): string | null {
   return parts.join('+');
 }
 
+/** Not an Electron accelerator: the Windows helper reports a lone tap of the key. */
+export const RIGHT_ALT_ACCELERATOR = 'RightAlt';
+
 const MODIFIER_LABELS: Record<string, string> = {
   CommandOrControl: 'Cmd',
   Command: 'Cmd',
@@ -52,6 +55,8 @@ const MODIFIER_LABELS: Record<string, string> = {
 
 /** The accelerator as the macOS labels of its keys, for example `Cmd + Shift + Space`. */
 export function formatAccelerator(accelerator: string): string {
+  if (accelerator === RIGHT_ALT_ACCELERATOR) return 'Right Alt';
+
   return accelerator
     .split('+')
     .map((part) => MODIFIER_LABELS[part] ?? part)

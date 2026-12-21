@@ -16,6 +16,7 @@
 - macOS on **Intel (x86_64) only for now**. Apple Silicon is not supported yet.
 - Node 24 (see `.node-version`) and pnpm 12.6.0 through Corepack: `corepack enable`.
 - Xcode Command Line Tools: `xcode-select --install` (`swiftc` builds the Fn and clipboard helpers).
+- Optional, Windows helper: Go 1.21 or newer. `pnpm desktop` on Windows builds `electron/native/bin/rightalt-monitor.exe` from `electron/native/win/rightalt-monitor` (standard library only); without Go it skips the build and dictation uses Ctrl + Shift + Space. To check the helper from any OS, run `go test ./...` in that folder and `GOOS=windows GOARCH=amd64 go build` (or `arm64`). The right Alt helper has not been run on a real Windows machine yet, and there is no Windows installer target.
 - Optional: ffmpeg, for `bin/bench --record` and `pnpm bench:fleurs`.
 
 `pnpm desktop:package` adds a self-signed "dotanote Local Signing" certificate to your login keychain and replaces `~/Applications/dotanote.app`.

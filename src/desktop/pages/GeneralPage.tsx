@@ -3,7 +3,11 @@ import { useEffect, useState } from 'react';
 
 import { AppSettings } from '../../hooks/useAppSettings';
 import { DictationSettings, Permissions } from '../../hooks/useDictationSettings';
-import { acceleratorFromKeyEvent, formatAccelerator } from '../../lib/accelerator';
+import {
+  RIGHT_ALT_ACCELERATOR,
+  acceleratorFromKeyEvent,
+  formatAccelerator,
+} from '../../lib/accelerator';
 import { cn } from '../../lib/utils';
 import { NO_MODEL_MESSAGE } from '../../services/engines/desktopStatus';
 import { DesktopPermissions, DictationLanguage, ShortcutMode } from '../../types';
@@ -33,6 +37,11 @@ const BEHAVIOR_HELP: Record<ShortcutMode, string> = {
 /** Fn is reported by a macOS-only helper, so the choice is only offered there. */
 function isMac(): boolean {
   return /Mac/i.test(navigator.platform ?? '') || /Mac/i.test(navigator.userAgent ?? '');
+}
+
+/** Right Alt is reported by a Windows-only helper, so the choice is only offered there. */
+function isWindows(): boolean {
+  return /Win/i.test(navigator.platform ?? '') || /Windows/i.test(navigator.userAgent ?? '');
 }
 
 function microphoneGranted(permissions: DesktopPermissions): boolean {
@@ -77,6 +86,7 @@ export function GeneralPage({ app, dictation, permissions, noModel, onOpenModels
   }, [capturing, updateShortcut]);
 
   const usesFn = shortcut?.accelerator === FN_ACCELERATOR;
+  const usesRightAlt = shortcut?.accelerator === RIGHT_ALT_ACCELERATOR;
   const mode = shortcut?.shortcutMode ?? 'auto';
   const languages = LANGUAGES.filter(
     (language) => !settings || settings.languages.includes(language.code)
@@ -106,7 +116,9 @@ export function GeneralPage({ app, dictation, permissions, noModel, onOpenModels
             shortcut && !shortcut.shortcutActive
               ? usesFn
                 ? 'The Fn key is not active. Allow dotanote in Accessibility, then restart.'
-                : 'The shortcut is not active. Another app may be using it.'
+                : usesRightAlt
+                  ? 'The Right Alt key is not active. The helper could not start.'
+                  : 'The shortcut is not active. Another app may be using it.'
               : 'Works in any app.'
           }
         >
@@ -119,6 +131,17 @@ export function GeneralPage({ app, dictation, permissions, noModel, onOpenModels
               }}
             >
               Use Fn
+            </Button>
+          )}
+          {shortcut && !usesRightAlt && isWindows() && (
+            <Button
+              onClick={() => {
+                setCapturing(false);
+                clearError();
+                void updateShortcut({ accelerator: RIGHT_ALT_ACCELERATOR });
+              }}
+            >
+              Use Right Alt
             </Button>
           )}
           {shortcut && (
@@ -143,7 +166,13 @@ export function GeneralPage({ app, dictation, permissions, noModel, onOpenModels
         </Row>
         <Row
           label="Shortcut behavior"
-          description={usesFn ? BEHAVIOR_HELP[mode] : 'Only applies to the Fn key.'}
+          description={
+            usesFn
+              ? BEHAVIOR_HELP[mode]
+              : usesRightAlt
+                ? 'Tap Right Alt to start and tap again to stop. AltGr combinations keep typing.'
+                : 'Only applies to the Fn key.'
+          }
         >
           <Select
             label="Shortcut behavior"

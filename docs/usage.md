@@ -36,6 +36,8 @@ Put the cursor where the text should go, then use Fn. The text is transcribed on
 
 **Esc** cancels a recording: nothing is saved or pasted. Fn used with another key (Fn+F1) is never a dictation. If dotanote itself is focused, or "Paste into the app you are using" is off, the text is saved and copied only. A floating pill shows Recording and Transcribing; hold it for half a second, or use Settings > Advanced > Move, to drag it to one of six positions.
 
+**Windows: right Alt.** On Windows, tap the right Alt key on its own (press and release, with no other key in between) to start dictation, and tap it again to stop. It works the same in every shortcut behavior, because the key cannot be held to talk. Holding it longer than about half a second, or using it with another key, does nothing, so AltGr combinations such as `@`, `#` and `{` on Spanish and Latin layouts keep typing as usual. If the helper is not available, dictation uses Ctrl + Shift + Space. Settings > General > "Use Right Alt" switches back to it after you choose another shortcut. Windows support is not tested yet.
+
 ## Transcribe a file
 
 Open **Transcript** in the sidebar and drag an audio file onto the window (or use **Choose file**). It is transcribed on your computer with the active model and becomes a note on Home, with its audio, like a dictation. Nothing is pasted.

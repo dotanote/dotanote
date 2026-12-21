@@ -73,6 +73,10 @@ describe('formatAccelerator', () => {
     expect(formatAccelerator('Fn')).toBe('Fn');
   });
 
+  it('writes right Alt with a space', () => {
+    expect(formatAccelerator('RightAlt')).toBe('Right Alt');
+  });
+
   it('leaves the key as it is', () => {
     expect(formatAccelerator('Control+F5')).toBe('Ctrl + F5');
   });

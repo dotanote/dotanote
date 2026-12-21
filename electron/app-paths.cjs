@@ -9,7 +9,7 @@ const path = require('node:path');
  * app.asar once packaged). Executables are the exception: they cannot run from
  * an archive, so a packaged app carries them in the bundle's Resources folder.
  */
-function createAppPaths({ electronDir, isPackaged, resourcesPath }) {
+function createAppPaths({ electronDir, isPackaged, resourcesPath, platform = process.platform }) {
   const projectRoot = path.resolve(electronDir, '..');
   const helperDir = isPackaged
     ? path.join(resourcesPath, 'native', 'bin')
@@ -17,7 +17,9 @@ function createAppPaths({ electronDir, isPackaged, resourcesPath }) {
 
   return {
     projectRoot,
-    helperPath: (name) => path.join(helperDir, name),
+    // Windows will not run an executable without its extension.
+    helperPath: (name) =>
+      path.join(helperDir, platform === 'win32' && !name.endsWith('.exe') ? `${name}.exe` : name),
     // The web app's page. The desktop window loads its own small page instead.
     rendererIndex: path.join(projectRoot, 'dist', 'index.html'),
     desktopIndex: path.join(projectRoot, 'dist', 'desktop.html'),

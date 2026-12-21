@@ -8,6 +8,11 @@ const FAILURE_DESCRIPTIONS = {
   failed: 'the Fn key helper could not start',
 };
 
+const RIGHT_ALT_FAILURE_DESCRIPTIONS = {
+  missing: 'the Right Alt helper is not built (install Go and run pnpm desktop on Windows)',
+  failed: 'the Right Alt helper could not start',
+};
+
 /**
  * Turns the helper's raw events into taps.
  *
@@ -31,6 +36,10 @@ function createFnTapDetector(onTap) {
           pending = false;
           onTap();
         }
+        break;
+      case 'tap':
+        // The Windows helper has already checked that nothing else was pressed.
+        onTap();
         break;
       default:
         break;
@@ -89,6 +98,15 @@ function createFnShortcutMachine({
           startedByPress = true;
           onStart();
         }
+        break;
+      case 'tap':
+        // Right Alt is also AltGr, which types characters, so the helper cannot
+        // report the press before knowing it was alone. With no press in
+        // progress there is nothing to hold, so every mode toggles.
+        recording = !recording;
+        startedByPress = false;
+        if (recording) onStart();
+        else onStop();
         break;
       case 'key':
       case 'other-modifier':
@@ -153,7 +171,13 @@ function createFnShortcutMachine({
 function parseHelperLine(line) {
   const text = line.trim();
 
-  if (text === 'fn-down' || text === 'fn-up' || text === 'key' || text === 'other-modifier') {
+  if (
+    text === 'fn-down' ||
+    text === 'fn-up' ||
+    text === 'key' ||
+    text === 'other-modifier' ||
+    text === 'tap'
+  ) {
     return { type: text };
   }
 
@@ -165,8 +189,11 @@ function parseHelperLine(line) {
   return null;
 }
 
-function describeFnFailure(reason) {
-  return FAILURE_DESCRIPTIONS[reason] ?? FAILURE_DESCRIPTIONS.failed;
+/** `key` is the accelerator the helper serves: `Fn` (the default) or `RightAlt`. */
+function describeFnFailure(reason, key = 'Fn') {
+  const descriptions = key === 'RightAlt' ? RIGHT_ALT_FAILURE_DESCRIPTIONS : FAILURE_DESCRIPTIONS;
+
+  return descriptions[reason] ?? descriptions.failed;
 }
 
 /**
@@ -209,7 +236,7 @@ function createFnKeyMonitor({
       let spawned = null;
       try {
         // Piped stdin lets the helper notice when this process dies.
-        spawned = spawn(binaryPath, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+        spawned = spawn(binaryPath, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
       } catch {
         resolve({ ok: false, reason: 'failed' });
         return;
