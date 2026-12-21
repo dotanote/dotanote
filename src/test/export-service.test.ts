@@ -24,6 +24,21 @@ interface ExportServiceModule {
     request: unknown,
     options: { directory: string; renderPdf: (html: string) => Promise<Uint8Array> }
   ): Promise<{ path: string }>;
+  MAX_EXPORT_NOTES: number;
+  exportNotes(
+    request: unknown,
+    options: {
+      chooseFile: (suggestion: SaveSuggestion) => Promise<string | null>;
+      renderPdf: (html: string) => Promise<Uint8Array>;
+      now?: number;
+    }
+  ): Promise<{ saved: false } | { saved: true; path: string }>;
+}
+
+interface SaveSuggestion {
+  defaultName: string;
+  extension: string;
+  formatName: string;
 }
 
 const service = require('../../electron/export-service.cjs') as ExportServiceModule;
@@ -191,5 +206,243 @@ describe('the web export matches the desktop export', () => {
       service.markdownOf('Hola mundo', TIMESTAMP)
     );
     expect(exportContent('Hola mundo', TIMESTAMP, 'txt')).toBe('Hola mundo\n');
+  });
+});
+
+const LATER = new Date(2026, 10, 19, 18, 30, 0).getTime();
+const NOW = new Date(2026, 11, 21, 12, 0, 0).getTime();
+
+function chooser(target: string | null) {
+  const calls: SaveSuggestion[] = [];
+  return {
+    calls,
+    chooseFile: (suggestion: SaveSuggestion) => {
+      calls.push(suggestion);
+      return Promise.resolve(target);
+    },
+  };
+}
+
+describe('exporting notes through the Save As dialog', () => {
+  it('writes one note as Markdown where the user chose, suggesting the transcript name', async () => {
+    const target = join(scratchDir(), 'chosen.md');
+    const { calls, chooseFile } = chooser(target);
+
+    const result = await service.exportNotes(
+      { format: 'markdown', scope: 'one', notes: [{ text: 'Hola mundo', timestamp: TIMESTAMP }] },
+      { chooseFile, renderPdf: noPdf, now: NOW }
+    );
+
+    expect(result).toEqual({ saved: true, path: target });
+    expect(calls).toEqual([
+      { defaultName: 'dotanote-2026-11-18-090507.md', extension: 'md', formatName: 'Markdown' },
+    ]);
+    expect(readFileSync(target, 'utf8')).toBe(
+      '# dotanote transcript\n\nRecorded 2026-11-18 09:05\n\nHola mundo\n'
+    );
+  });
+
+  it('writes one note as plain text', async () => {
+    const target = join(scratchDir(), 'chosen.txt');
+    const { calls, chooseFile } = chooser(target);
+
+    await service.exportNotes(
+      { format: 'txt', scope: 'one', notes: [{ text: 'Hola mundo', timestamp: TIMESTAMP }] },
+      { chooseFile, renderPdf: noPdf, now: NOW }
+    );
+
+    expect(calls[0]).toEqual({
+      defaultName: 'dotanote-2026-11-18-090507.txt',
+      extension: 'txt',
+      formatName: 'Plain text',
+    });
+    expect(readFileSync(target, 'utf8')).toBe('Hola mundo\n');
+  });
+
+  it('writes every note into one Markdown file, in the order received, each with its date', async () => {
+    const target = join(scratchDir(), 'all.md');
+    const { calls, chooseFile } = chooser(target);
+
+    await service.exportNotes(
+      {
+        format: 'markdown',
+        scope: 'all',
+        notes: [
+          { text: 'second note', timestamp: LATER },
+          { text: 'first\nnote', timestamp: TIMESTAMP },
+        ],
+      },
+      { chooseFile, renderPdf: noPdf, now: NOW }
+    );
+
+    expect(calls[0].defaultName).toBe('dotanote-notes-2026-12-21.md');
+    expect(readFileSync(target, 'utf8')).toBe(
+      '# dotanote notes\n\n## 2026-11-19 18:30\n\nsecond note\n\n## 2026-11-18 09:05\n\nfirst\nnote\n'
+    );
+  });
+
+  it('writes every note into one plain text file separated by a blank line', async () => {
+    const target = join(scratchDir(), 'all.txt');
+    const { chooseFile } = chooser(target);
+
+    await service.exportNotes(
+      {
+        format: 'txt',
+        scope: 'all',
+        notes: [
+          { text: 'second note', timestamp: LATER },
+          { text: 'first note', timestamp: TIMESTAMP },
+        ],
+      },
+      { chooseFile, renderPdf: noPdf, now: NOW }
+    );
+
+    expect(readFileSync(target, 'utf8')).toBe(
+      '2026-11-19 18:30\nsecond note\n\n2026-11-18 09:05\nfirst note\n'
+    );
+  });
+
+  it('renders every note into one PDF from escaped HTML', async () => {
+    const target = join(scratchDir(), 'all.pdf');
+    const { calls, chooseFile } = chooser(target);
+    let rendered = '';
+
+    await service.exportNotes(
+      {
+        format: 'pdf',
+        scope: 'all',
+        notes: [
+          { text: '<b>bold</b> & more', timestamp: LATER },
+          { text: 'plain', timestamp: TIMESTAMP },
+        ],
+      },
+      {
+        chooseFile,
+        renderPdf: (html) => {
+          rendered = html;
+          return Promise.resolve(new TextEncoder().encode('%PDF-all'));
+        },
+        now: NOW,
+      }
+    );
+
+    expect(calls[0]).toEqual({
+      defaultName: 'dotanote-notes-2026-12-21.pdf',
+      extension: 'pdf',
+      formatName: 'PDF',
+    });
+    expect(readFileSync(target, 'utf8')).toBe('%PDF-all');
+    expect(rendered).toContain('&lt;b&gt;bold&lt;/b&gt; &amp; more');
+    expect(rendered).not.toContain('<b>');
+    expect(rendered.indexOf('2026-11-19 18:30')).toBeLessThan(rendered.indexOf('2026-11-18 09:05'));
+  });
+
+  it('adds the extension when the chosen name has none', async () => {
+    const directory = scratchDir();
+    const { chooseFile } = chooser(join(directory, 'my notes'));
+
+    const result = await service.exportNotes(
+      { format: 'txt', scope: 'one', notes: [{ text: 'hi', timestamp: TIMESTAMP }] },
+      { chooseFile, renderPdf: noPdf, now: NOW }
+    );
+
+    expect(result).toEqual({ saved: true, path: join(directory, 'my notes.txt') });
+    expect(readdirSync(directory)).toEqual(['my notes.txt']);
+  });
+
+  it('replaces the file the user chose to overwrite', async () => {
+    const target = join(scratchDir(), 'chosen.txt');
+    writeFileSync(target, 'earlier');
+    const { chooseFile } = chooser(target);
+
+    await service.exportNotes(
+      { format: 'txt', scope: 'one', notes: [{ text: 'later', timestamp: TIMESTAMP }] },
+      { chooseFile, renderPdf: noPdf, now: NOW }
+    );
+
+    expect(readFileSync(target, 'utf8')).toBe('later\n');
+  });
+
+  it('writes nothing and renders nothing when the dialog is cancelled', async () => {
+    const directory = scratchDir();
+    const { chooseFile } = chooser(null);
+
+    const result = await service.exportNotes(
+      { format: 'pdf', scope: 'one', notes: [{ text: 'hi', timestamp: TIMESTAMP }] },
+      { chooseFile, renderPdf: noPdf, now: NOW }
+    );
+
+    expect(result).toEqual({ saved: false });
+    expect(readdirSync(directory)).toEqual([]);
+  });
+
+  it('explains a failed write without exposing the system error', async () => {
+    const blocker = join(scratchDir(), 'not-a-folder');
+    writeFileSync(blocker, 'a file where the folder should be');
+    const { chooseFile } = chooser(join(blocker, 'notes.txt'));
+
+    await expect(
+      service.exportNotes(
+        { format: 'txt', scope: 'one', notes: [{ text: 'hi', timestamp: TIMESTAMP }] },
+        { chooseFile, renderPdf: noPdf, now: NOW }
+      )
+    ).rejects.toThrow(/^The notes could not be saved\.$/);
+  });
+
+  describe('rejects an invalid request before opening the dialog', () => {
+    const note = { text: 'hi', timestamp: TIMESTAMP };
+    const cases: [string, unknown, string][] = [
+      ['an unknown format', { format: 'exe', scope: 'one', notes: [note] }, 'Unsupported export format.'],
+      ['a missing request', null, 'Unsupported export format.'],
+      ['an unknown scope', { format: 'txt', scope: 'some', notes: [note] }, 'Unsupported export scope.'],
+      ['no notes', { format: 'txt', scope: 'all', notes: [] }, 'There are no notes to export.'],
+      ['notes that are not a list', { format: 'txt', scope: 'all', notes: 'hi' }, 'There are no notes to export.'],
+      ['two notes for one', { format: 'txt', scope: 'one', notes: [note, note] }, 'One note was expected.'],
+      [
+        'a note without text',
+        { format: 'txt', scope: 'one', notes: [{ text: 5, timestamp: TIMESTAMP }] },
+        'The transcript to export is missing.',
+      ],
+      [
+        'a bad date',
+        { format: 'txt', scope: 'one', notes: [{ text: 'hi', timestamp: Number.POSITIVE_INFINITY }] },
+        'The transcript date is invalid.',
+      ],
+      [
+        'a note that is too long',
+        {
+          format: 'txt',
+          scope: 'one',
+          notes: [{ text: 'a'.repeat(service.MAX_EXPORT_TEXT_LENGTH + 1), timestamp: TIMESTAMP }],
+        },
+        'The transcript is too long to export.',
+      ],
+    ];
+
+    it.each(cases)('%s', async (_name, request, message) => {
+      const directory = scratchDir();
+      const { calls, chooseFile } = chooser(join(directory, 'out.txt'));
+
+      await expect(
+        service.exportNotes(request, { chooseFile, renderPdf: noPdf, now: NOW })
+      ).rejects.toThrow(message);
+      expect(calls).toEqual([]);
+      expect(readdirSync(directory)).toEqual([]);
+    });
+
+    it('too many notes', async () => {
+      const directory = scratchDir();
+      const { calls, chooseFile } = chooser(join(directory, 'out.txt'));
+      const notes = Array.from({ length: service.MAX_EXPORT_NOTES + 1 }, () => ({
+        text: 'x',
+        timestamp: TIMESTAMP,
+      }));
+
+      await expect(
+        service.exportNotes({ format: 'txt', scope: 'all', notes }, { chooseFile, renderPdf: noPdf, now: NOW })
+      ).rejects.toThrow('There are too many notes to export.');
+      expect(calls).toEqual([]);
+      expect(readdirSync(directory)).toEqual([]);
+    });
   });
 });

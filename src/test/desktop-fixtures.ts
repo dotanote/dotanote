@@ -150,6 +150,7 @@ export function installDesktop(options: FakeOptions = {}): FakeDesktop {
     onDictationCancel: vi.fn(() => () => undefined),
     transcribe: vi.fn(),
     exportTranscript: vi.fn(),
+    exportNotes: vi.fn().mockResolvedValue({ saved: false }),
   };
 
   (window as unknown as { dotanoteDesktop?: unknown }).dotanoteDesktop = { isDesktop: true, ...bridge };

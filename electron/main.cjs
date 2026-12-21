@@ -89,7 +89,7 @@ const {
 const { getDefaultModel } = require('./model-catalog.cjs');
 const { sherpaVersion } = require('./recognizer.cjs');
 const { createAppPaths } = require('./app-paths.cjs');
-const { exportTranscript } = require('./export-service.cjs');
+const { exportNotes, exportTranscript } = require('./export-service.cjs');
 const { createRecordings, registerRecordingHandlers } = require('./recordings.cjs');
 
 const appPaths = createAppPaths({
@@ -132,6 +132,7 @@ const CHANNELS = {
   clearHistory: 'dotanote:clear-history',
   historyCount: 'dotanote:history-count',
   exportTranscript: 'dotanote:export-transcript',
+  exportNotes: 'dotanote:export-notes',
   openPillChooser: 'dotanote:open-pill-chooser',
   saveRecording: 'dotanote:save-recording',
   listRecordings: 'dotanote:list-recordings',
@@ -755,6 +756,33 @@ function registerIpcHandlers() {
       throw new Error(error?.message ?? 'The transcript could not be exported.', { cause: error });
     }
   });
+
+  ipcMain.handle(CHANNELS.exportNotes, async (event, request) => {
+    // Same guard as the automatic export: only the app's own page may write files.
+    if (!isTrustedUrl(event.senderFrame?.url ?? '')) {
+      throw new Error('Export is only available to the dotanote window.');
+    }
+    try {
+      return await exportNotes(request, { chooseFile: chooseExportFile, renderPdf });
+    } catch (error) {
+      console.error('EXPORT_FAILED', error);
+      throw new Error(error?.message ?? 'The notes could not be exported.', { cause: error });
+    }
+  });
+}
+
+/** The native Save As dialog of an export; null when the user cancels. */
+async function chooseExportFile({ defaultName, extension, formatName }) {
+  const options = {
+    title: 'Export notes',
+    defaultPath: path.join(app.getPath('documents'), defaultName),
+    filters: [{ name: formatName, extensions: [extension] }],
+  };
+  const parent = dialogParent(mainWindow);
+  const { canceled, filePath } = parent
+    ? await dialog.showSaveDialog(parent, options)
+    : await dialog.showSaveDialog(options);
+  return canceled || !filePath ? null : filePath;
 }
 
 /** Where auto-exported transcripts are written. */
@@ -1113,9 +1141,10 @@ function createMenuBarItem() {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 720,
-    height: 600,
-    minWidth: 720,
+    width: 1040,
+    height: 640,
+    // The sidebar and the statistics panel take about 400 px; this leaves the page 500.
+    minWidth: 900,
     minHeight: 600,
     show: false,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#09090b' : '#fdfdfc',

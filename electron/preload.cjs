@@ -37,6 +37,7 @@ const CHANNELS = {
   clearHistory: 'dotanote:clear-history',
   historyCount: 'dotanote:history-count',
   exportTranscript: 'dotanote:export-transcript',
+  exportNotes: 'dotanote:export-notes',
   openPillChooser: 'dotanote:open-pill-chooser',
   saveRecording: 'dotanote:save-recording',
   listRecordings: 'dotanote:list-recordings',
@@ -216,6 +217,17 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
       format: request?.format,
       text: request?.text,
       timestamp: request?.timestamp,
+    });
+  },
+
+  /** Saves notes where the user chooses in the Save As dialog; the main process decides the contents. */
+  exportNotes(request) {
+    return ipcRenderer.invoke(CHANNELS.exportNotes, {
+      format: request?.format,
+      scope: request?.scope,
+      notes: Array.isArray(request?.notes)
+        ? request.notes.map((note) => ({ text: note?.text, timestamp: note?.timestamp }))
+        : undefined,
     });
   },
 

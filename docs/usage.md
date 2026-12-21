@@ -7,7 +7,7 @@
 - **Clean transcripts.** Silero voice detection trims silence and skips the paste when nobody spoke; filler words are removed; a dictionary fixes names and terms.
 - **History with audio.** Every dictation is kept on Home with its audio: one 16 kHz mono WAV per note in `~/Library/Application Support/dotanote/recordings/`. Deleting a note, or **Clear all history**, deletes its audio.
 - **Magic Format (optional).** Rewrites a note with an LLM and can translate it to English, Spanish, French or Portuguese. Off by default: turn on **Settings > Advanced > Experimental** and add your own API key.
-- **Export.** Automatic export to Markdown, plain text or PDF exists only in the web app. The desktop window does not use it.
+- **Export.** On Home, the download button next to **Copy** on each note exports that note; **Export all**, next to **Clear all history**, exports every note into one file, newest first, each with its date. Both ask for the format (Markdown, Plain text or PDF) and then open the system Save As dialog, where you choose the folder and the name. Cancelling the dialog saves nothing. A note that has a Magic Format version exports that version. Automatic export of every new transcript exists only in the web app.
 
 ## First launch
 
