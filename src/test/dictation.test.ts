@@ -69,9 +69,10 @@ interface DictationModule {
   RIGHT_ALT_ACCELERATOR: string;
   defaultAccelerator(platform: string): string;
   defaultSettings(platform: string): DictationSettings;
-  isValidAccelerator(value: unknown): boolean;
+  isValidAccelerator(value: unknown, platform?: string): boolean;
   parseSettingsPatch(
-    patch: unknown
+    patch: unknown,
+    platform?: string
   ): { ok: true; patch: Partial<DictationSettings> } | { ok: false; error: string };
   resolveSettingsPath(userDataPath: string): string;
   readDictationSettings(userDataPath: string, platform?: string): DictationSettings;
@@ -258,12 +259,29 @@ describe('dictation settings', () => {
 });
 
 describe('the accelerator validator', () => {
-  it.each(['CommandOrControl+Shift+Space', 'Alt+F5', 'Control+Alt+1', 'Command+Shift+A', 'Fn', 'RightAlt'])(
+  it.each(['CommandOrControl+Shift+Space', 'Alt+F5', 'Control+Alt+1', 'Command+Shift+A', 'Fn'])(
     'accepts %s',
     (accelerator) => {
       expect(dictation.isValidAccelerator(accelerator)).toBe(true);
     }
   );
+
+  it('accepts right Alt only on Windows, where a helper reports it', () => {
+    expect(dictation.isValidAccelerator('RightAlt', 'win32')).toBe(true);
+    expect(dictation.isValidAccelerator('RightAlt', 'darwin')).toBe(false);
+    expect(dictation.isValidAccelerator('RightAlt', 'linux')).toBe(false);
+  });
+
+  it('replaces a saved right Alt with the platform default outside Windows', () => {
+    withScratch((scratch) => {
+      writeRawSettings(scratch, JSON.stringify({ accelerator: 'RightAlt' }));
+
+      expect(dictation.readDictationSettings(scratch, 'darwin').accelerator).toBe('Fn');
+      expect(dictation.readDictationSettings(scratch, 'linux').accelerator).toBe(
+        'CommandOrControl+Shift+Space'
+      );
+    });
+  });
 
   it.each([
     ['a single key without a modifier', 'Space'],
@@ -305,6 +323,15 @@ describe('a settings patch', () => {
       ok: true,
       patch: { accelerator: 'Fn' },
     });
+  });
+
+  it('accepts right Alt only on Windows', () => {
+    expect(dictation.parseSettingsPatch({ accelerator: 'RightAlt' }, 'win32')).toEqual({
+      ok: true,
+      patch: { accelerator: 'RightAlt' },
+    });
+    expect(dictation.parseSettingsPatch({ accelerator: 'RightAlt' }, 'darwin').ok).toBe(false);
+    expect(dictation.parseSettingsPatch({ accelerator: 'RightAlt' }, 'linux').ok).toBe(false);
   });
 
   it('rejects an invalid accelerator with a message', () => {

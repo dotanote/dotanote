@@ -41,12 +41,16 @@ function resolveSettingsPath(userDataPath) {
 }
 
 /**
- * `Fn`, `RightAlt`, or only letters, digits and `+` with at least one modifier.
+ * `Fn`, `RightAlt` (Windows only), or only letters, digits and `+` with at least one modifier.
  * A value that passes can still be refused by the OS, which `apply` reports.
  */
-function isValidAccelerator(value) {
-  if (value === FN_ACCELERATOR || value === RIGHT_ALT_ACCELERATOR) {
+function isValidAccelerator(value, platform = process.platform) {
+  if (value === FN_ACCELERATOR) {
     return true;
+  }
+  if (value === RIGHT_ALT_ACCELERATOR) {
+    // Only the Windows helper reports right Alt; elsewhere no shortcut would ever fire.
+    return platform === 'win32';
   }
 
   return (
@@ -65,7 +69,7 @@ function isValidAccelerator(value) {
  * Returns only the known fields, so a rejected or partial patch cannot leak
  * other keys into the stored file.
  */
-function parseSettingsPatch(patch) {
+function parseSettingsPatch(patch, platform = process.platform) {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'The dictation settings update is not valid.' };
   }
@@ -76,7 +80,7 @@ function parseSettingsPatch(patch) {
     if (typeof patch.accelerator !== 'string') {
       return { ok: false, error: 'The shortcut must be text.' };
     }
-    if (!isValidAccelerator(patch.accelerator)) {
+    if (!isValidAccelerator(patch.accelerator, platform)) {
       return {
         ok: false,
         error: `${patch.accelerator} is not a valid shortcut. Use at least one modifier and one key.`,
@@ -121,7 +125,7 @@ function readDictationSettings(userDataPath, platform = process.platform) {
   const stored = parsed !== null && typeof parsed === 'object' ? parsed : {};
 
   return {
-    accelerator: isValidAccelerator(stored.accelerator)
+    accelerator: isValidAccelerator(stored.accelerator, platform)
       ? stored.accelerator
       : defaults.accelerator,
     pasteIntoFocusedApp:

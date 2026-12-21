@@ -108,8 +108,9 @@ describe('transcribing a dropped file', () => {
     expect(sent.reduce((sum, length) => sum + length, 0)).toBe(samples.length);
     sent.forEach((length) => expect(length).toBeLessThanOrEqual(25 * RATE));
 
+    // The history is written to storage in an effect, after the page shows Done.
+    await waitFor(() => expect(loadHistory()).toHaveLength(1));
     const notes = loadHistory();
-    expect(notes).toHaveLength(1);
     expect(notes[0].text).toBe('one two three');
     expect(notes[0].metadata).toEqual(METADATA);
     await waitFor(() => expect(desktop.bridge.saveRecording).toHaveBeenCalledTimes(1));
