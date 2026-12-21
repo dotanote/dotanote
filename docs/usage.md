@@ -36,18 +36,30 @@ Put the cursor where the text should go, then use Fn. The text is transcribed on
 
 **Esc** cancels a recording: nothing is saved or pasted. Fn used with another key (Fn+F1) is never a dictation. If dotanote itself is focused, or "Paste into the app you are using" is off, the text is saved and copied only. A floating pill shows Recording and Transcribing; hold it for half a second, or use Settings > Advanced > Move, to drag it to one of six positions.
 
+## Transcribe a file
+
+Open **Transcript** in the sidebar and drag an audio file onto the window (or use **Choose file**). It is transcribed on your computer with the active model and becomes a note on Home, with its audio, like a dictation. Nothing is pasted.
+
+- Formats: mp3, wav, m4a, aac, ogg, opus, flac and webm. One file at a time.
+- Limit: 10 minutes of audio, the same as the audio kept for a note. A longer file is refused after it is read; a file over 200 MB is refused before.
+- Long files are cut into pieces of at most 25 seconds, at the quietest point near the end of each piece, and the pieces are joined into one note. The page shows which part is being transcribed.
+- The model must be ready. If it is not, the page says so and nothing is saved. A failed or cancelled transcription saves no note.
+- While a dictation is recording or being transcribed the drop zone is off; a file can be dropped again when it ends. Dictation keeps working while a file is being transcribed.
+- A file dropped anywhere else in the window is ignored; the window never opens it.
+
 ## Menu bar
 
 Status, Cancel (while recording or transcribing), Copy Last Transcript, Open dotanote, Model, Language, voice detection, filler words, unload after 5 minutes, recording pill, Move recording pill, Recent transcriptions, Clear all history, Quit. Closing the window keeps the app running in the menu bar.
 
 ## Window
 
-Sidebar: Home, Dictionary, then a collapsible Settings group.
+Sidebar: Home, Dictionary, Transcript, then a collapsible Settings group.
 
 | Section | Contents |
 | --- | --- |
 | Home | Transcripts with audio player; copy, pin, delete, clear all; Magic Format when Experimental is on |
 | Dictionary | One entry per line: `Kubernetes` fixes spelling, `dota note -> dotanote` replaces a phrase |
+| Transcript | Drop an audio file to turn it into a note with its audio |
 | General | Shortcut, shortcut behavior, language, paste, sound feedback, permissions |
 | Models | Installed and available models: download, use, delete |
 | Advanced | Open at login, recording pill and position, unload model, voice detection, filler words, Experimental |

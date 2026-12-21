@@ -44,6 +44,7 @@ describe('sidebar', () => {
     expect(outline()).toEqual([
       'Home',
       'Dictionary',
+      'Transcript',
       '---',
       'Settings',
       '',
@@ -112,7 +113,7 @@ describe('sidebar', () => {
     expect(expand).toHaveAttribute('aria-expanded', 'false');
     expect(within(nav()).queryByRole('button', { name: 'Models' })).not.toBeInTheDocument();
     expect(localStorage.getItem(OPEN_KEY)).toBe('false');
-    expect(outline()).toEqual(['Home', 'Dictionary', '---', 'Settings', '']);
+    expect(outline()).toEqual(['Home', 'Dictionary', 'Transcript', '---', 'Settings', '']);
 
     unmount();
     await renderApp();
@@ -143,6 +144,7 @@ describe('sidebar', () => {
     expect(outline()).toEqual([
       'Home',
       'Dictionary',
+      'Transcript',
       '---',
       'Settings',
       '',

@@ -1,4 +1,15 @@
-import { BookOpen, Boxes, ChevronDown, ChevronRight, Cloud, Home, Info, Settings, SlidersHorizontal } from 'lucide-react';
+import {
+  BookOpen,
+  Boxes,
+  ChevronDown,
+  ChevronRight,
+  Cloud,
+  FileAudio,
+  Home,
+  Info,
+  Settings,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { ComponentType, memo, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { ToastContainer, ToastMessage } from '../components/Toast';
@@ -23,6 +34,7 @@ import { CloudPage } from './pages/CloudPage';
 import { GeneralPage } from './pages/GeneralPage';
 import { DictionaryPage } from './pages/DictionaryPage';
 import { HistoryPage } from './pages/HistoryPage';
+import { TranscriptPage } from './pages/TranscriptPage';
 import { ModelsPage } from './pages/ModelsPage';
 import { Assistant } from './onboarding/Assistant';
 import { PermissionsScreen } from './onboarding/PermissionsScreen';
@@ -30,9 +42,10 @@ import { clearStep } from './onboarding/progress';
 import { createTryItChannel, isRecordingFailure } from './onboarding/try-it';
 import { useGate } from './onboarding/useGate';
 import { StatsPanel } from './StatsPanel';
+import { useFileTranscription } from './transcribe-file';
 import { Wordmark } from './ui';
 
-type SectionId = 'home' | 'dictionary' | 'general' | 'models' | 'advanced' | 'about' | 'cloud';
+type SectionId = 'home' | 'dictionary' | 'transcript' | 'general' | 'models' | 'advanced' | 'about' | 'cloud';
 
 interface NavItem {
   id: SectionId;
@@ -43,6 +56,7 @@ interface NavItem {
 const TOP_NAV: NavItem[] = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'dictionary', label: 'Dictionary', icon: BookOpen },
+  { id: 'transcript', label: 'Transcript', icon: FileAudio },
 ];
 
 const SETTINGS_NAV: NavItem[] = [
@@ -158,6 +172,12 @@ function DesktopShell() {
       if (isRecordingFailure(notice) && tryIt.emit({ type: 'failed' })) return;
       notify(notice);
     },
+  });
+
+  const fileTranscription = useFileTranscription({
+    addEntry: history.add,
+    onRecordingSaved: history.refreshAudio,
+    blocked: dictationState !== 'idle',
   });
 
   const gate = useGate({ app, catalog, historyCount: history.entries.length });
@@ -348,6 +368,18 @@ function DesktopShell() {
             />
           )}
           {active === 'dictionary' && <DictionaryPage app={app} />}
+          {active === 'transcript' && (
+            <TranscriptPage
+              state={fileTranscription.state}
+              blockedReason={
+                dictationState === 'idle'
+                  ? null
+                  : 'A dictation is in progress. Drop the file when it ends.'
+              }
+              onFiles={(files) => void fileTranscription.start(files)}
+              onShowNote={() => setSection('home')}
+            />
+          )}
           {active === 'models' && (
             <ModelsPage
               catalog={catalog}

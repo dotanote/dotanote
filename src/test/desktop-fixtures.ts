@@ -149,6 +149,7 @@ export function installDesktop(options: FakeOptions = {}): FakeDesktop {
     onDictationStop: vi.fn(() => () => undefined),
     onDictationCancel: vi.fn(() => () => undefined),
     transcribe: vi.fn(),
+    saveRecording: vi.fn().mockResolvedValue(undefined),
     exportTranscript: vi.fn(),
     exportNotes: vi.fn().mockResolvedValue({ saved: false }),
   };
