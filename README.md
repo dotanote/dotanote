@@ -41,6 +41,22 @@ select dotanote, click −, then open dotanote and allow it again.
 
 To build it yourself, see [docs/development.md](docs/development.md).
 
+## Model tests
+
+Every model in the app was scored on 300 clips of [Google FLEURS](https://huggingface.co/datasets/google/fleurs) read speech (100 each in Spanish, English and French) on an Intel i7-9750H, CPU only. WER is the share of words wrong (lower is better); RTF is decode time over audio length (0.1 means 10 s of audio in 1 s).
+
+| Model | WER | RTF |
+| --- | --- | --- |
+| Parakeet TDT 0.6B v3 (default) | 5.6 % | 0.084 |
+| Parakeet Ultra | 5.6 % | 0.087 |
+| Whisper Medium | 5.9 % | 2.051 |
+| Canary 180M Flash | 6.9 % | 0.140 |
+| Whisper Large v3 Turbo | 8.6 % | 0.681 |
+| Whisper Small | 9.2 % | 0.563 |
+| Nemotron Streaming 3.5 | 11.1 % | 0.264 |
+
+The Parakeet models are the most accurate and the fastest. Per-language results, memory, method and limits: [docs/models.md](docs/models.md).
+
 ## More
 
 - Using dotanote: shortcuts, Transcript, export, statistics, menu bar, dictionary → [docs/usage.md](docs/usage.md)
