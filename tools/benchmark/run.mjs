@@ -68,65 +68,72 @@ async function runWorker(modelId, languages, limit) {
     }
   }
 
-  // The catalog is frozen; the streaming adapter reads the language from the
-  // settings object each time it opens a session, so a private copy lets the
-  // language follow the clip without reloading the model.
-  const spec = globalThis.structuredClone(model);
-  const passesLanguage = Boolean(spec.recognizer.streaming && 'language' in spec.recognizer.streaming);
-
-  const loadStart = performance.now();
-  const recognizer = createRecognizer(spec, directory);
-  const loadSeconds = (performance.now() - loadStart) / 1000;
-  const rssAfterLoadMiB = process.memoryUsage().rss / 1048576;
+  // Whisper, Canary and Nemotron fix the language when the recognizer is
+  // created, as the app does with the language chosen in Settings; without it
+  // Canary falls back to English and translates, and Nemotron to Spanish. So
+  // each language gets its own recognizer. The transducers ignore the option.
+  const takesLanguage = ['whisper', 'canary'].includes(model.recognizer.modelType)
+    || Boolean(model.recognizer.streaming && 'language' in model.recognizer.streaming);
 
   const clips = loadManifest(languages, limit);
-  const decode = (clip, samples) => {
-    if (passesLanguage) spec.recognizer.streaming.language = clip.language;
-    const start = performance.now();
-    const transcript = recognizer.transcribe(samples);
-    return { transcript, seconds: (performance.now() - start) / 1000 };
-  };
+  const groups = new Map();
+  for (const clip of clips) groups.set(clip.language, [...(groups.get(clip.language) ?? []), clip]);
 
-  // The first decode pays one-time costs (allocations, thread pool); it is
-  // run once untimed so it does not distort the first clip.
-  if (clips.length > 0) {
-    const first = clips[0];
-    decode(first, readWav(join(ROOT, first.wav)).samples);
-  }
-
+  let loadSeconds = null;
+  let rssAfterLoadMiB = null;
   const results = [];
-  for (const clip of clips) {
-    try {
-      const { samples, duration } = readWav(join(ROOT, clip.wav));
-      const { transcript, seconds } = decode(clip, samples);
-      results.push({
-        id: clip.id,
-        language: clip.language,
-        reference: clip.reference,
-        transcript,
-        duration,
-        decodeSeconds: seconds,
-        languageOption: passesLanguage ? clip.language : null,
-        score: scoreClip(clip.reference, transcript),
-      });
-    } catch (error) {
-      results.push({
-        id: clip.id,
-        language: clip.language,
-        reference: clip.reference,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
 
-  recognizer.release();
+  for (const [language, groupClips] of groups) {
+    const loadStart = performance.now();
+    const recognizer = createRecognizer(model, directory, { language });
+    if (loadSeconds === null) {
+      loadSeconds = (performance.now() - loadStart) / 1000;
+      rssAfterLoadMiB = process.memoryUsage().rss / 1048576;
+    }
+
+    const decode = (samples) => {
+      const start = performance.now();
+      const transcript = recognizer.transcribe(samples);
+      return { transcript, seconds: (performance.now() - start) / 1000 };
+    };
+
+    // The first decode pays one-time costs (allocations, thread pool); it is
+    // run once untimed so it does not distort the first clip.
+    decode(readWav(join(ROOT, groupClips[0].wav)).samples);
+
+    for (const clip of groupClips) {
+      try {
+        const { samples, duration } = readWav(join(ROOT, clip.wav));
+        const { transcript, seconds } = decode(samples);
+        results.push({
+          id: clip.id,
+          language: clip.language,
+          reference: clip.reference,
+          transcript,
+          duration,
+          decodeSeconds: seconds,
+          languageOption: takesLanguage ? clip.language : null,
+          score: scoreClip(clip.reference, transcript),
+        });
+      } catch (error) {
+        results.push({
+          id: clip.id,
+          language: clip.language,
+          reference: clip.reference,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    recognizer.release();
+  }
 
   process.stdout.write(
     `RESULT ${JSON.stringify({
       modelId,
       displayName: model.displayName,
       directory,
-      languageOption: passesLanguage ? 'the clip language is set on every stream' : 'not supported by the model, not passed',
+      languageOption: takesLanguage ? 'the clip language is passed to the recognizer' : 'not supported by the model, ignored',
       loadSeconds,
       rssAfterLoadMiB,
       peakRssMiB: (process.resourceUsage().maxRSS * 1024) / 1048576,
