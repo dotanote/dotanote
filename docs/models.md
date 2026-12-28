@@ -23,7 +23,7 @@ No clip failed and no transcript came out empty. What stands out:
 - Peak memory is not compared here: one process loads a recognizer per language and does not return all the memory in between, which inflates the peak. The RAM column below, from `bin/bench`, loads one model once.
 - The two Parakeet models ran in one process and the other five in two later runs the same day; RTF moves a few percent between runs.
 
-Limits: clean read speech, not your microphone, room noise or dictation style; numbers and proper names dominate the errors; FLEURS has several speakers read each sentence, so the 100 clips hold 37 (es), 52 (en) and 50 (fr) distinct sentences. Method, options and dataset: [tools/benchmark/README.md](../tools/benchmark/README.md).
+Limits: clean read speech, no room noise; numbers and proper names dominate the errors; FLEURS has several speakers read each sentence, so the 100 clips hold 37 (es), 52 (en) and 50 (fr) distinct sentences. Method, options and dataset: [tools/benchmark/README.md](../tools/benchmark/README.md).
 
 ## Dictation samples (`bin/bench`)
 
