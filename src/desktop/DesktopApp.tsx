@@ -31,6 +31,7 @@ import { AIConfig, DesktopAppInfo, DesktopNotice, MagicFormat } from '../types';
 import { loadExperimentalCloud, saveExperimentalCloud } from './experimental';
 import { Panel, loadPanelOpen, savePanelOpen } from './panel-state';
 import { loadSettingsOpen, saveSettingsOpen } from './sidebar-state';
+import { dictationStatus } from './dictation-status';
 import { footerStatus, hasNoModel, isTransient } from './model-status';
 import { AboutPage } from './pages/AboutPage';
 import { AdvancedPage } from './pages/AdvancedPage';
@@ -48,6 +49,7 @@ import { createTryItChannel, isRecordingFailure } from './onboarding/try-it';
 import { useGate } from './onboarding/useGate';
 import { StatsPanel } from './StatsPanel';
 import { useFileTranscription } from './transcribe-file';
+import { RecordButton } from './RecordButton';
 import { PanelToggle, Wordmark } from './ui';
 import { isMac } from './platform';
 import {
@@ -188,7 +190,7 @@ function DesktopShell() {
   }, []);
 
   // A dictation made in the Try-it step is shown there; it is not a note to keep.
-  const { state: dictationState } = useDesktopDictation({
+  const { state: dictationState, toggle: toggleDictation } = useDesktopDictation({
     addEntry: (text, metadata) =>
       tryIt.emit({ type: 'text', text }) ? undefined : history.add(text, metadata),
     onRecordingSaved: history.refreshAudio,
@@ -291,7 +293,13 @@ function DesktopShell() {
     savePanelOpen(panel, open);
     (panel === 'sidebar' ? setSidebarOpen : setStatsOpen)(open);
   };
-  const footer = footerStatus(catalog);
+  const modelLine = footerStatus(catalog);
+  const footer = dictationStatus({
+    footer: modelLine,
+    state: dictationState,
+    settings: dictation.settings,
+    mac: isMac(),
+  });
   const noModel = hasNoModel(catalog);
 
   const runSetupAgain = async () => {
@@ -570,9 +578,18 @@ function DesktopShell() {
           <span role="status" className="truncate">
             {footer.modelName && <span className="text-ink">{footer.modelName} · </span>}
             {footer.text}
+            {footer.detail && <span> · {footer.detail}</span>}
           </span>
         </div>
-        {info && <span className="shrink-0">v{info.version}</span>}
+        <div className="flex shrink-0 items-center gap-3">
+          <RecordButton
+            state={dictationState}
+            // A model that is missing or still loading would only fail the recording.
+            disabled={modelLine.tone !== 'ok'}
+            onToggle={toggleDictation}
+          />
+          {info && <span>v{info.version}</span>}
+        </div>
       </footer>
 
       <Toasts messages={toasts} onRemove={removeToast} />

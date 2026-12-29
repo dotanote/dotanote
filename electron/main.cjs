@@ -118,6 +118,7 @@ const CHANNELS = {
   notice: 'dotanote:notice',
   dictationSettings: 'dotanote:dictation-settings',
   updateDictationSettings: 'dotanote:update-dictation-settings',
+  dictationSettingsChanged: 'dotanote:dictation-settings-changed',
   insertText: 'dotanote:insert-text',
   copyText: 'dotanote:copy-text',
   permissions: 'dotanote:permissions',
@@ -391,6 +392,7 @@ const fnKeyMonitor = createFnKeyMonitor({
     // A key held when the helper died will never report its release.
     fnShortcutMachine.reset();
     dictationController.handleFnExit(reason);
+    publishDictationState();
   },
 });
 
@@ -398,7 +400,10 @@ const dictationController = createDictationController({
   shortcut: createDictationShortcut({ globalShortcut, onTrigger: toggleDictation }),
   fnMonitor: fnKeyMonitor,
   nativeAccelerator: NATIVE_KEY_ACCELERATOR,
-  onFnLost: ({ reason, fallback }) => sendFnUnavailableNotice(reason, fallback),
+  onFnLost: ({ reason, fallback }) => {
+    sendFnUnavailableNotice(reason, fallback);
+    publishDictationState();
+  },
 });
 
 /** The name macOS lists under Accessibility: the repository runs as Electron. */
@@ -514,6 +519,11 @@ function getDictationState() {
   };
 }
 
+/** The window shows whether the shortcut works, so it hears every change of that. */
+function publishDictationState() {
+  sendToWindow(CHANNELS.dictationSettingsChanged, getDictationState());
+}
+
 function isAccessibilityTrusted() {
   return process.platform !== 'darwin' || systemPreferences.isTrustedAccessibilityClient(false);
 }
@@ -627,6 +637,7 @@ function registerDictationHandlers() {
 
     dictationSettings = { ...dictationSettings, ...parsed.patch };
     writeDictationSettings(app.getPath('userData'), dictationSettings);
+    publishDictationState();
 
     return { settings: getDictationState() };
   });
@@ -697,6 +708,8 @@ async function startDictation() {
       description: `${applied.error} Pick another one in Settings > Shortcuts.`,
     });
   }
+
+  publishDictationState();
 }
 
 function registerIpcHandlers() {

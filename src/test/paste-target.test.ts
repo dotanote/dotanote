@@ -483,6 +483,22 @@ describe('the paste target tracker', () => {
     expect(target.remember).toHaveBeenCalledTimes(2);
   });
 
+  it('pastes into the app in front, not into dotanote, for a recording started from the window', async () => {
+    // The click on the record button happens with dotanote in front, then the user moves on.
+    const helper = fakeHelper({ frontmost: [`${OWN_PID} com.dotanote.app`, `${MAIL_PID} com.apple.mail`] });
+    const pasteTarget = target(helper);
+    const tracker = pasteTargetModule.createPasteTargetTracker(pasteTarget);
+
+    tracker.stateChanged('recording');
+    tracker.stateChanged('transcribing');
+    const result = await pasteTarget.pasteInto();
+
+    expect(result).toEqual({ pasted: true });
+    // No app was remembered, so nothing is brought to the front: the paste goes to whatever is there.
+    expect(helper.calls.map((call) => call[0])).toEqual(['frontmost', 'paste']);
+    expect(helper.calls[1]).toEqual(['paste']);
+  });
+
   it('never throws when the remembering fails', async () => {
     const target = { remember: vi.fn(() => Promise.reject(new Error('boom'))), forget: vi.fn() };
     const tracker = pasteTargetModule.createPasteTargetTracker(target);

@@ -12,6 +12,8 @@ export interface FooterStatus {
   modelName: string;
   /** Ready, Loading model…, Downloading N%, Model unavailable or the no-model hint. */
   text: string;
+  /** Shown after the text in the same line, for example the dictation key next to Ready. */
+  detail?: string;
   tone: 'ok' | 'busy' | 'error' | 'idle';
 }
 
