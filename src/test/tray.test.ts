@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 
@@ -15,7 +15,7 @@ interface MenuItem {
 }
 
 interface TrayState {
-  status: 'idle' | 'recording' | 'transcribing' | 'loading';
+  status: 'idle' | 'recording' | 'transcribing' | 'loading' | 'inactive';
   note?: string | null;
   vadNote?: string | null;
   models: { id: string; label: string; installed: boolean; active: boolean; selectable: boolean }[];
@@ -47,7 +47,11 @@ interface TrayModule {
   STATUS_LABELS: Record<string, string>;
   RECENT_LABEL_LENGTH: number;
   recentLabel(text: string): string;
-  resolveTrayState(input: { dictation: string; modelStatus: string }): string;
+  resolveTrayState(input: {
+    dictation: string;
+    modelStatus: string;
+    shortcutActive?: boolean;
+  }): string;
   buildTrayMenu(state: TrayState, actions: Actions): MenuItem[];
   buildTrayState(input: {
     dictation: string;
@@ -68,6 +72,9 @@ interface TrayModule {
     recent: { text: string }[];
     historyCount?: number;
     accessibilityMissing: boolean;
+    shortcutActive?: boolean;
+    accelerator?: string;
+    mac?: boolean;
   }): TrayState;
   createTray(deps: {
     Tray: new (image: unknown) => FakeTray;
@@ -138,6 +145,31 @@ describe('the tray icon state', () => {
   it('shows loading while the model loads or verifies, over everything else', () => {
     expect(tray.resolveTrayState({ dictation: 'idle', modelStatus: 'loading' })).toBe('loading');
     expect(tray.resolveTrayState({ dictation: 'recording', modelStatus: 'verifying' })).toBe('loading');
+  });
+
+  it('shows inactive when the shortcut is off and nothing else is going on', () => {
+    expect(
+      tray.resolveTrayState({ dictation: 'idle', modelStatus: 'ready', shortcutActive: false })
+    ).toBe('inactive');
+    expect(tray.resolveTrayState({ dictation: 'idle', modelStatus: 'ready', shortcutActive: true })).toBe(
+      'idle'
+    );
+    expect(tray.resolveTrayState({ dictation: 'idle', modelStatus: 'ready' })).toBe('idle');
+  });
+
+  it('keeps loading, recording and transcribing over inactive', () => {
+    const off = { shortcutActive: false };
+    expect(tray.resolveTrayState({ dictation: 'idle', modelStatus: 'loading', ...off })).toBe('loading');
+    expect(tray.resolveTrayState({ dictation: 'recording', modelStatus: 'ready', ...off })).toBe(
+      'recording'
+    );
+    expect(tray.resolveTrayState({ dictation: 'transcribing', modelStatus: 'ready', ...off })).toBe(
+      'transcribing'
+    );
+  });
+
+  it('lists inactive among the states', () => {
+    expect(tray.STATES).toContain('inactive');
   });
 
   it('has a template icon file for every state, in both sizes', () => {
@@ -219,6 +251,68 @@ describe('the tray state', () => {
     expect(tray.buildTrayState({ ...input, accessibilityMissing: true }).note).toBe(
       'Allow Accessibility to paste'
     );
+  });
+
+  it.each([
+    ['Fn', true, 'Fn is not active'],
+    ['RightAlt', true, 'Right Alt is not active'],
+    ['CommandOrControl+Shift+Space', true, 'Cmd + Shift + Space is not active'],
+    ['Alt+K', true, 'Option + K is not active'],
+    ['CommandOrControl+Shift+Space', false, 'Ctrl + Shift + Space is not active'],
+  ])('says the shortcut %s is not active (mac: %s)', (accelerator, mac, note) => {
+    const state = tray.buildTrayState({ ...input, shortcutActive: false, accelerator, mac });
+
+    expect(state.status).toBe('inactive');
+    expect(state.note).toBe(note);
+  });
+
+  it('adds no note and keeps idle while the shortcut is active', () => {
+    const state = tray.buildTrayState({ ...input, shortcutActive: true, accelerator: 'Fn' });
+
+    expect(state.status).toBe('idle');
+    expect(state.note).toBeNull();
+  });
+
+  it('puts the inactive shortcut before the Accessibility note', () => {
+    const state = tray.buildTrayState({
+      ...input,
+      shortcutActive: false,
+      accelerator: 'Fn',
+      accessibilityMissing: true,
+    });
+
+    expect(state.note).toBe('Fn is not active');
+  });
+
+  it('keeps the model notes over the inactive shortcut', () => {
+    const failed = tray.buildTrayState({
+      ...input,
+      shortcutActive: false,
+      accelerator: 'Fn',
+      modelStatus: 'error',
+      modelMessage: 'The model is incomplete',
+    });
+    expect(failed.note).toBe('The model is incomplete');
+
+    const downloading = tray.buildTrayState({
+      ...input,
+      shortcutActive: false,
+      accelerator: 'Fn',
+      modelStatus: 'downloading',
+    });
+    expect(downloading.note).toBe('Downloading the model');
+  });
+
+  it('keeps recording over inactive and still offers Cancel', () => {
+    const state = tray.buildTrayState({
+      ...input,
+      dictation: 'recording',
+      shortcutActive: false,
+      accelerator: 'Fn',
+    });
+
+    expect(state.status).toBe('recording');
+    expect(state.canCancel).toBe(true);
   });
 
   it('counts the full history, never fewer than the recent list', () => {
@@ -466,6 +560,18 @@ describe('the tray item', () => {
     expect(instances[0].setContextMenu).toHaveBeenCalledTimes(1);
   });
 
+  it('draws the inactive icon and says so in the status line', () => {
+    const { item, instances, createFromPath, buildFromTemplate } = setup(
+      baseState({ status: 'inactive', note: 'Fn is not active' })
+    );
+    item.refresh();
+
+    expect(createFromPath).toHaveBeenCalledWith('/assets/tray-inactiveTemplate.png');
+    expect(instances[0].setToolTip).toHaveBeenCalledWith('dotanote - Not ready');
+    const menu = buildFromTemplate.mock.calls[0][0];
+    expect(menu[0]).toEqual({ label: 'Not ready - Fn is not active', enabled: false });
+  });
+
   it('updates the same item instead of creating another one', () => {
     const { item, instances, createFromPath, set } = setup(baseState());
     item.refresh();
@@ -570,5 +676,27 @@ describe('the tray menu extras', () => {
     for (const label of ['Open dotanote', 'Model', 'Language', 'Recent transcriptions', 'Quit dotanote']) {
       expect(find(menu, label)).toBeTruthy();
     }
+  });
+});
+
+describe('the tray wiring in the main process', () => {
+  const main = readFileSync(join(__dirname, '../../electron/main.cjs'), 'utf8');
+
+  function bodyOf(start: string): string {
+    const from = main.indexOf(start);
+    expect(from, `${start} exists`).toBeGreaterThanOrEqual(0);
+    const rest = main.slice(from + start.length);
+    return rest.slice(0, rest.search(/\n\}/));
+  }
+
+  it('gives the tray the shortcut state and its key', () => {
+    const state = bodyOf('function getTrayState() {');
+    expect(state).toContain('shortcutActive: dictationController.isActive(dictationSettings.accelerator)');
+    expect(state).toContain('accelerator: dictationSettings.accelerator');
+    expect(state).toContain('mac: process.platform');
+  });
+
+  it('refreshes the tray whenever the window is told about the dictation state', () => {
+    expect(bodyOf('function publishDictationState() {')).toContain('refreshTray()');
   });
 });

@@ -81,6 +81,11 @@ const microphoneSolid = (x, y) =>
   segment(x, y, 9, 14, 9, 16, 0.65) ||
   segment(x, y, 6.5, 16, 11.5, 16, 0.65);
 
+// The idle outline with a slash through it, the usual "off" mark. The slash is
+// cut out of the microphone first so the two strokes stay readable at 18 px.
+const slash = (x, y, half) => segment(x, y, 3, 15.5, 15, 2.5, half);
+const microphoneOff = (x, y) => (microphoneOutline(x, y) && !slash(x, y, 1.9)) || slash(x, y, 0.8);
+
 const waveform = (x, y) =>
   [
     [3.5, 6, 12],
@@ -102,6 +107,7 @@ const icons = {
   recording: microphoneSolid,
   transcribing: waveform,
   loading: loadingArc,
+  inactive: microphoneOff,
 };
 
 function render(shape, scale) {

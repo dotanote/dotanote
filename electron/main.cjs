@@ -519,9 +519,10 @@ function getDictationState() {
   };
 }
 
-/** The window shows whether the shortcut works, so it hears every change of that. */
+/** The window and the menu bar both show whether the shortcut works, so both hear every change of that. */
 function publishDictationState() {
   sendToWindow(CHANNELS.dictationSettingsChanged, getDictationState());
+  refreshTray();
 }
 
 function isAccessibilityTrusted() {
@@ -1123,6 +1124,9 @@ function getTrayState() {
     recent: recentHistory.list(),
     historyCount: historyControl.count(),
     accessibilityMissing: dictationSettings.pasteIntoFocusedApp && !isAccessibilityTrusted(),
+    shortcutActive: dictationController.isActive(dictationSettings.accelerator),
+    accelerator: dictationSettings.accelerator,
+    mac: process.platform === 'darwin',
   });
 }
 
