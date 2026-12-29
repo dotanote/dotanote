@@ -7,6 +7,7 @@ import {
   FileAudio,
   Home,
   Info,
+  LifeBuoy,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -35,6 +36,7 @@ import { AboutPage } from './pages/AboutPage';
 import { AdvancedPage } from './pages/AdvancedPage';
 import { CloudPage } from './pages/CloudPage';
 import { GeneralPage } from './pages/GeneralPage';
+import { HelpPage } from './pages/HelpPage';
 import { DictionaryPage } from './pages/DictionaryPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { TranscriptPage } from './pages/TranscriptPage';
@@ -55,7 +57,7 @@ import {
   useWindowShortcuts,
 } from './window-shortcuts';
 
-type SectionId = 'home' | 'dictionary' | 'transcript' | 'general' | 'models' | 'advanced' | 'about' | 'cloud';
+type SectionId = 'home' | 'dictionary' | 'transcript' | 'general' | 'models' | 'advanced' | 'help' | 'about' | 'cloud';
 
 interface NavItem {
   id: SectionId;
@@ -76,6 +78,7 @@ const SETTINGS_NAV: NavItem[] = [
 ];
 
 const CLOUD_NAV: NavItem = { id: 'cloud', label: 'Cloud & Magic Format', icon: Cloud };
+const HELP_NAV: NavItem = { id: 'help', label: 'Help', icon: LifeBuoy };
 const ABOUT_NAV: NavItem = { id: 'about', label: 'About', icon: Info };
 
 /** How often the models are asked again while one is installing or the list is open. */
@@ -274,7 +277,7 @@ function DesktopShell() {
   };
 
   const bridge = getDesktopBridge();
-  const settingsNav = [...SETTINGS_NAV, ...(experimental ? [CLOUD_NAV] : []), ABOUT_NAV];
+  const settingsNav = [...SETTINGS_NAV, ...(experimental ? [CLOUD_NAV] : []), HELP_NAV, ABOUT_NAV];
   const active = [...TOP_NAV, ...settingsNav].some((item) => item.id === section)
     ? section
     : 'general';
@@ -539,6 +542,7 @@ function DesktopShell() {
               setMagicFormats={setMagicFormats}
             />
           )}
+          {active === 'help' && <HelpPage />}
           {active === 'about' && (
             <AboutPage info={info} catalog={catalog} onRunSetup={() => void runSetupAgain()} />
           )}

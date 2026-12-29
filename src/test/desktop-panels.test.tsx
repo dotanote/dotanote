@@ -111,6 +111,7 @@ describe('sidebar', () => {
       'General',
       'Models',
       'Advanced',
+      'Help',
       'About',
     ]);
     for (const button of rail) {

@@ -84,6 +84,7 @@ Sidebar: Home, Dictionary, Transcript, then a collapsible Settings group.
 | General | Shortcut, shortcut behavior, language, paste, sound feedback, permissions |
 | Models | Installed and available models: download, use, delete |
 | Advanced | Open at login, recording pill and position, unload model, voice detection, filler words, Experimental |
+| Help | Frequent questions (Fn, pasting, microphone) and a link to Troubleshooting below |
 | About | Version, data folder, Run setup again, credits and model licenses |
 
 ## Screenshots
@@ -109,6 +110,43 @@ The pill while recording and while transcribing:
 ![Recording pill](assets/screenshots/pill/recording.png) ![Transcribing pill](assets/screenshots/pill/transcribing.png)
 
 The notes are four English bench recordings from `samples/` (synthetic voices) with their audio; the settings are sample data. To capture them again: `pnpm build`, then `./node_modules/.bin/electron tools/screenshots/capture.mjs`. [The index](assets/screenshots/README.md) lists every picture.
+
+## Troubleshooting
+
+Settings > Help answers the same questions in short.
+
+### Fn stopped working after an update or a reinstall
+
+macOS ties the Accessibility permission to the code signature of one build. dotanote has no fixed signature yet, so every new build looks like a different app: the switch in System Settings still looks on, but macOS no longer trusts the app. The Fn helper then stops, dictation falls back to `Cmd + Shift + Space`, and Settings > General says the Fn key is not active.
+
+1. Open System Settings > Privacy & Security > Accessibility (Settings > Help > Open Accessibility goes there).
+2. Select dotanote (Electron when you run from the repository) and remove it with the **−** button.
+3. Add it again with **+** from the Applications folder and turn it on.
+4. Quit dotanote from the menu bar and open it again.
+
+Instead of steps 2 and 3 you can run `tccutil reset Accessibility com.dotanote.desktop`, then reopen dotanote and allow it when macOS asks. To confirm this is the cause, run:
+
+```sh
+log show --last 1h --predicate 'process == "tccd" AND eventMessage CONTAINS "com.dotanote.desktop"' | grep "Failed to match existing code requirement"
+```
+
+Any line it prints means the permission belongs to an older build.
+
+### Another app also uses Fn
+
+dotanote only listens to Fn; it does not take the key away from other apps. Apps with their own Fn dictation (Claude, for example), macOS dictation and the emoji picker react to the same press, and macOS has no way to tell dotanote which other apps listen to it, so dotanote cannot warn you. If two things start at once:
+
+- change the key in the other app, or
+- set System Settings > Keyboard > "Press fn key to" to **Do Nothing** for the macOS actions, or
+- choose another key for dotanote in Settings > General > Shortcut (click the keys and press a combination with Cmd, Ctrl or Option).
+
+### The text is copied but not pasted
+
+Pasting needs the Accessibility permission (see above) and "Paste into the app you are using" turned on in Settings > General. When dotanote itself is focused, the text is only saved and copied.
+
+### The recording is silent
+
+Allow dotanote under System Settings > Privacy & Security > Microphone. Without it macOS records silence.
 
 ## Privacy
 

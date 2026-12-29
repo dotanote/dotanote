@@ -51,6 +51,7 @@ describe('sidebar', () => {
       'General',
       'Models',
       'Advanced',
+      'Help',
       'About',
     ]);
   });
@@ -152,6 +153,7 @@ describe('sidebar', () => {
       'Models',
       'Advanced',
       'Cloud & Magic Format',
+      'Help',
       'About',
     ]);
   });

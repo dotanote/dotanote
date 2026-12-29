@@ -359,6 +359,41 @@ describe('Advanced', () => {
   });
 });
 
+describe('Help', () => {
+  it('answers why Fn stopped working and opens the Accessibility settings', async () => {
+    await renderApp();
+    await open('Help');
+
+    expect(await screen.findByRole('heading', { name: 'Help' })).toBeInTheDocument();
+    expect(screen.getByText('Fn stopped working after an update or a reinstall')).toBeInTheDocument();
+    expect(screen.getByText(/remove dotanote with the − button, add it again with \+/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Accessibility' }));
+
+    await waitFor(() =>
+      expect(desktop.bridge.openPermissionSettings).toHaveBeenCalledWith('accessibility')
+    );
+  });
+
+  it('explains that another app can use Fn too and how to pick another shortcut', async () => {
+    await renderApp();
+    await open('Help');
+
+    expect(await screen.findByText('Another app also uses Fn')).toBeInTheDocument();
+    expect(screen.getByText(/macOS cannot tell dotanote which other apps listen to it/)).toBeInTheDocument();
+    expect(screen.getByText(/Settings > General > Shortcut/)).toBeInTheDocument();
+  });
+
+  it('links to the full troubleshooting guide', async () => {
+    await renderApp();
+    await open('Help');
+
+    expect(await screen.findByRole('link', { name: 'Troubleshooting guide' })).toHaveAttribute(
+      'href',
+      'https://github.com/dotanote/dotanote/blob/main/docs/usage.md#troubleshooting'
+    );
+  });
+});
+
 describe('About', () => {
   it('shows the version, the author, the credits and every model license', async () => {
     await renderApp();

@@ -60,6 +60,7 @@ The Parakeet models are the most accurate and the fastest. Per-language results,
 ## More
 
 - Using dotanote: shortcuts, Transcript, export, statistics, menu bar, dictionary → [docs/usage.md](docs/usage.md)
+- Something does not work (Fn, pasting, microphone) → [docs/usage.md#troubleshooting](docs/usage.md#troubleshooting)
 - Screenshots of every page → [docs/assets/screenshots](docs/assets/screenshots/README.md)
 - Models and benchmark → [docs/models.md](docs/models.md)
 - Building and contributing → [docs/development.md](docs/development.md)
