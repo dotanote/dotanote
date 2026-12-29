@@ -34,6 +34,10 @@ Put the cursor where the text should go, then use Fn. The text is transcribed on
 | Hold | Records while held | Ignored; the recording is discarded |
 | Toggle | Starts on release; the next press stops | Starts; the next tap stops |
 
+**From the window.** The microphone button in the bar at the bottom of the window starts and stops a recording, the same as the shortcut, on every page. While you stay in dotanote the text is only saved and copied; if you switch to another app before it is transcribed, it is pasted there. The button is off while the model is missing or loading, and while a recording is transcribed.
+
+**Is it ready?** The bottom bar shows the model and the dictation state: **Ready · Fn** (or your key), **Recording**, **Transcribing**, or **Fn is not active** when the key cannot start a dictation (see [Troubleshooting](#troubleshooting)). It updates on its own when the Fn helper starts or stops. The menu bar icon changes the same way, and the pill only appears while you record or transcribe.
+
 **Esc** cancels a recording: nothing is saved or pasted. Fn used with another key (Fn+F1) is never a dictation. If dotanote itself is focused, or "Paste into the app you are using" is off, the text is saved and copied only. A floating pill shows Recording and Transcribing; hold it for half a second, or use Settings > Advanced > Move, to drag it to one of six positions.
 
 **Windows: right Alt.** On Windows, tap the right Alt key on its own (press and release, with no other key in between) to start dictation, and tap it again to stop. It works the same in every shortcut behavior, because the key cannot be held to talk. Holding it longer than about half a second, or using it with another key, does nothing, so AltGr combinations such as `@`, `#` and `{` on Spanish and Latin layouts keep typing as usual. If the helper is not available, dictation uses Ctrl + Shift + Space. Settings > General > "Use Right Alt" switches back to it after you choose another shortcut. Windows support is not tested yet.
@@ -70,7 +74,7 @@ Change them in **Settings > General > Window shortcuts**: click the keys of an a
 
 ## Menu bar
 
-Status, Cancel (while recording or transcribing), Copy Last Transcript, Open dotanote, Model, Language, voice detection, filler words, unload after 5 minutes, recording pill, Move recording pill, Recent transcriptions, Clear all history, Quit. Closing the window keeps the app running in the menu bar.
+The icon shows idle, loading, recording, transcribing, or a key that is not active. Menu: Status, Cancel (while recording or transcribing), Copy Last Transcript, Open dotanote, Model, Language, voice detection, filler words, unload after 5 minutes, recording pill, Move recording pill, Recent transcriptions, Clear all history, Quit. Closing the window keeps the app running in the menu bar.
 
 ## Window
 

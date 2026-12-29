@@ -25,6 +25,16 @@ export function HelpPage() {
 
       <Section title="Frequent questions">
         <Row
+          label="How do I know dictation is ready?"
+          description={
+            'The bar at the bottom of the window says Ready with the dictation key, Recording, Transcribing, ' +
+            'or that the key is not active, and the menu bar icon changes the same way. ' +
+            'The floating pill only shows while you record or transcribe. ' +
+            'Without the key, the microphone button next to it starts and stops a recording: ' +
+            'the text is only copied if you stay in dotanote, and pasted if you switch to another app meanwhile.'
+          }
+        />
+        <Row
           label="Fn stopped working after an update or a reinstall"
           description={
             'macOS ties the Accessibility permission to one build of the app, so a new build can lose it ' +
