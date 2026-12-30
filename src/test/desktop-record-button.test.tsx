@@ -47,6 +47,10 @@ function footer() {
   return screen.getByRole('contentinfo');
 }
 
+function home() {
+  return screen.getByRole('main');
+}
+
 async function open(name: string) {
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('button', { name }));
   await screen.findByRole('heading', { name });
@@ -68,30 +72,40 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the record button of the bottom bar', () => {
-  it('is in the bottom bar of every page', async () => {
+describe('the record pill of Home', () => {
+  it('is in the notes panel of Home and not in the bottom bar', async () => {
     await renderApp();
 
-    for (const page of ['Home', 'Dictionary', 'Transcript', 'General', 'Models', 'Advanced', 'Help', 'About']) {
+    const pill = within(home()).getByRole('button', { name: 'Start recording' });
+    expect(pill).toHaveTextContent('Start recording');
+    expect(within(footer()).queryByRole('button', { name: 'Start recording' })).not.toBeInTheDocument();
+  });
+
+  it('is only on Home', async () => {
+    await renderApp();
+
+    for (const page of ['Dictionary', 'Transcript', 'General', 'Models', 'Advanced', 'Help', 'About']) {
       await open(page);
-      expect(
-        within(footer()).getByRole('button', { name: 'Start recording' }),
-        page
-      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Start recording' }), page).not.toBeInTheDocument();
     }
+
+    await open('Home');
+    expect(within(home()).getByRole('button', { name: 'Start recording' })).toBeInTheDocument();
   });
 
   it('starts recording when clicked and offers to stop it', async () => {
     await renderApp();
     const button = await waitFor(() => {
-      const found = within(footer()).getByRole('button', { name: 'Start recording' });
+      const found = within(home()).getByRole('button', { name: 'Start recording' });
       expect(found).toBeEnabled();
       return found;
     }, WAIT);
 
     fireEvent.click(button);
 
-    expect(await within(footer()).findByRole('button', { name: 'Stop recording' })).toBeEnabled();
+    const stop = await within(home()).findByRole('button', { name: 'Stop recording' });
+    expect(stop).toBeEnabled();
+    expect(stop).toHaveTextContent('Stop recording');
     expect(recorder.started).toBe(1);
     expect(within(footer()).getByRole('status')).toHaveTextContent('Parakeet v3 · Recording');
   });
@@ -104,14 +118,15 @@ describe('the record button of the bottom bar', () => {
       })
     );
     await renderApp();
-    const start = await within(footer()).findByRole('button', { name: 'Start recording' });
+    const start = await within(home()).findByRole('button', { name: 'Start recording' });
     await waitFor(() => expect(start).toBeEnabled(), WAIT);
 
     fireEvent.click(start);
-    fireEvent.click(await within(footer()).findByRole('button', { name: 'Stop recording' }));
+    fireEvent.click(await within(home()).findByRole('button', { name: 'Stop recording' }));
 
-    const busy = await within(footer()).findByRole('button', { name: 'Transcribing' });
+    const busy = await within(home()).findByRole('button', { name: 'Transcribing' });
     expect(busy).toBeDisabled();
+    expect(busy).toHaveTextContent('Transcribing…');
     expect(within(footer()).getByRole('status')).toHaveTextContent('Parakeet v3 · Transcribing');
 
     await act(() => {
@@ -119,7 +134,7 @@ describe('the record button of the bottom bar', () => {
       return Promise.resolve();
     });
 
-    expect(await within(footer()).findByRole('button', { name: 'Start recording' })).toBeEnabled();
+    expect(await within(home()).findByRole('button', { name: 'Start recording' })).toBeEnabled();
     expect(desktop.bridge.insertText).toHaveBeenCalledWith('from the button');
     expect(await screen.findByText('from the button')).toBeInTheDocument();
   });
@@ -127,12 +142,12 @@ describe('the record button of the bottom bar', () => {
   it('is the same flow as the shortcut: the shortcut stops what the button started', async () => {
     await renderApp();
     await waitFor(
-      () => expect(within(footer()).getByRole('button', { name: 'Start recording' })).toBeEnabled(),
+      () => expect(within(home()).getByRole('button', { name: 'Start recording' })).toBeEnabled(),
       WAIT
     );
 
-    fireEvent.click(within(footer()).getByRole('button', { name: 'Start recording' }));
-    await within(footer()).findByRole('button', { name: 'Stop recording' });
+    fireEvent.click(within(home()).getByRole('button', { name: 'Start recording' }));
+    await within(home()).findByRole('button', { name: 'Stop recording' });
     act(() => desktop.emitToggle());
 
     await waitFor(() => expect(desktop.bridge.transcribe).toHaveBeenCalledTimes(1), WAIT);
@@ -149,7 +164,7 @@ describe('the record button of the bottom bar', () => {
     await renderApp();
 
     expect(await within(footer()).findByText('No model yet. Download one in Models.')).toBeInTheDocument();
-    expect(within(footer()).getByRole('button', { name: 'Start recording' })).toBeDisabled();
+    expect(within(home()).getByRole('button', { name: 'Start recording' })).toBeDisabled();
   });
 });
 

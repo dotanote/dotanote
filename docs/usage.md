@@ -34,7 +34,7 @@ Put the cursor where the text should go, then use Fn. The text is transcribed on
 | Hold | Records while held | Ignored; the recording is discarded |
 | Toggle | Starts on release; the next press stops | Starts; the next tap stops |
 
-**From the window.** The microphone button in the bar at the bottom of the window starts and stops a recording, the same as the shortcut, on every page. While you stay in dotanote the text is only saved and copied; if you switch to another app before it is transcribed, it is pasted there. The button is off while the model is missing or loading, and while a recording is transcribed.
+**From the window.** The pill at the bottom center of Home ("Start recording") starts and stops a recording, the same as the shortcut. While you stay in dotanote the text is only saved and copied; if you switch to another app before it is transcribed, it is pasted there. The button is off while the model is missing or loading, and while a recording is transcribed.
 
 **Is it ready?** The bottom bar shows the model and the dictation state: **Ready · Fn** (or your key), **Recording**, **Transcribing**, or **Fn is not active** when the key cannot start a dictation (see [Troubleshooting](#troubleshooting)). It updates on its own when the Fn helper starts or stops. The menu bar icon changes the same way, and the pill only appears while you record or transcribe.
 

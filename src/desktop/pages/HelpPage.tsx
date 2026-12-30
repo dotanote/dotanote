@@ -30,7 +30,7 @@ export function HelpPage() {
             'The bar at the bottom of the window says Ready with the dictation key, Recording, Transcribing, ' +
             'or that the key is not active, and the menu bar icon changes the same way. ' +
             'The floating pill only shows while you record or transcribe. ' +
-            'Without the key, the microphone button next to it starts and stops a recording: ' +
+            'Without the key, the pill at the bottom of Home starts and stops a recording: ' +
             'the text is only copied if you stay in dotanote, and pasted if you switch to another app meanwhile.'
           }
         />

@@ -472,23 +472,39 @@ function DesktopShell() {
               windowShortcuts={windowShortcuts}
             />
           )}
+          {/* The pill sticks to the bottom of the scrolling area and takes its own height at the end of the
+              list, so the last note is never under it. */}
           {active === 'home' && (
-            <HistoryPage
-              entries={history.entries}
-              modelNames={modelNames}
-              onDelete={history.remove}
-              onPin={history.pin}
-              onClear={history.clearAll}
-              audio={history.audio}
-              exportRequested={exportRequested}
-              onExportRequestHandled={clearExportRequest}
-              exportKeys={exportKeys && displayWindowKeys(exportKeys, isMac())}
-              magicFormat={
-                experimental
-                  ? { formats: magicFormats, onEnhance: (id, formatId) => void enhance(id, formatId) }
-                  : undefined
-              }
-            />
+            <div className="flex min-h-full flex-col">
+              <div className="flex-1">
+                <HistoryPage
+                  entries={history.entries}
+                  modelNames={modelNames}
+                  onDelete={history.remove}
+                  onPin={history.pin}
+                  onClear={history.clearAll}
+                  audio={history.audio}
+                  exportRequested={exportRequested}
+                  onExportRequestHandled={clearExportRequest}
+                  exportKeys={exportKeys && displayWindowKeys(exportKeys, isMac())}
+                  magicFormat={
+                    experimental
+                      ? { formats: magicFormats, onEnhance: (id, formatId) => void enhance(id, formatId) }
+                      : undefined
+                  }
+                />
+              </div>
+              <div className="pointer-events-none sticky bottom-0 flex justify-center pb-4 pt-6">
+                <div className="pointer-events-auto">
+                  <RecordButton
+                    state={dictationState}
+                    // A model that is missing or still loading would only fail the recording.
+                    disabled={modelLine.tone !== 'ok'}
+                    onToggle={toggleDictation}
+                  />
+                </div>
+              </div>
+            </div>
           )}
           {active === 'dictionary' && <DictionaryPage app={app} />}
           {active === 'transcript' && (
@@ -582,12 +598,6 @@ function DesktopShell() {
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-3">
-          <RecordButton
-            state={dictationState}
-            // A model that is missing or still loading would only fail the recording.
-            disabled={modelLine.tone !== 'ok'}
-            onToggle={toggleDictation}
-          />
           {info && <span>v{info.version}</span>}
         </div>
       </footer>

@@ -389,7 +389,7 @@ describe('Help', () => {
 
     expect(await screen.findByText('How do I know dictation is ready?')).toBeInTheDocument();
     expect(screen.getByText(/The bar at the bottom of the window says Ready with the dictation key/)).toBeInTheDocument();
-    expect(screen.getByText(/the microphone button next to it starts and stops a recording/)).toBeInTheDocument();
+    expect(screen.getByText(/the pill at the bottom of Home starts and stops a recording/)).toBeInTheDocument();
   });
 
   it('links to the full troubleshooting guide', async () => {

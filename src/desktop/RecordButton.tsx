@@ -15,21 +15,29 @@ export function RecordButton({ state, disabled = false, onToggle }: RecordButton
   const recording = state === 'recording';
   const transcribing = state === 'transcribing';
   const label = recording ? 'Stop recording' : transcribing ? 'Transcribing' : 'Start recording';
+  const text = transcribing ? 'Transcribing…' : label;
   const Icon = recording ? Square : transcribing ? Loader2 : Mic;
 
   return (
     <button
       type="button"
       aria-label={label}
-      title={label}
       disabled={transcribing || (disabled && !recording)}
       onClick={onToggle}
       className={cn(
-        'flex h-6 w-6 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50',
-        recording ? 'bg-danger text-white' : 'text-muted hover:bg-canvas hover:text-ink'
+        'flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium shadow-lg transition-colors',
+        'disabled:cursor-not-allowed disabled:opacity-60',
+        recording
+          ? 'border-danger bg-danger text-white'
+          : 'border-line bg-sidebar text-ink enabled:hover:bg-canvas'
       )}
     >
-      <Icon size={13} aria-hidden="true" className={cn(transcribing && 'animate-spin')} />
+      <Icon
+        size={15}
+        aria-hidden="true"
+        className={cn(transcribing && 'animate-spin', recording && 'fill-current')}
+      />
+      {text}
     </button>
   );
 }
