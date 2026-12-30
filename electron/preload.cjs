@@ -21,6 +21,7 @@ const CHANNELS = {
   notice: 'dotanote:notice',
   dictationSettings: 'dotanote:dictation-settings',
   updateDictationSettings: 'dotanote:update-dictation-settings',
+  dictationSettingsChanged: 'dotanote:dictation-settings-changed',
   insertText: 'dotanote:insert-text',
   copyText: 'dotanote:copy-text',
   permissions: 'dotanote:permissions',
@@ -140,6 +141,13 @@ contextBridge.exposeInMainWorld('dotanoteDesktop', {
   /** Opens the System Settings pane of a permission and returns the fresh state. */
   openPermissionSettings(kind) {
     return ipcRenderer.invoke(CHANNELS.openPermissionSettings, kind);
+  },
+
+  /** Subscribes to changes of the dictation settings, such as the shortcut becoming active or lost. */
+  onDictationSettings(listener) {
+    const handler = (_event, settings) => listener(settings);
+    ipcRenderer.on(CHANNELS.dictationSettingsChanged, handler);
+    return () => ipcRenderer.removeListener(CHANNELS.dictationSettingsChanged, handler);
   },
 
   /** Subscribes to the global dictation shortcut. Returns an unsubscribe function. */

@@ -26,15 +26,22 @@ export function useDictationSettings(): DictationSettings {
     if (typeof bridge?.getDictationSettings !== 'function') return;
 
     let cancelled = false;
+    // A push that arrives first is newer than the answer to the first request.
+    let pushed = false;
+    const unsubscribe = bridge.onDictationSettings?.((state) => {
+      pushed = true;
+      setSettings(state);
+    });
     bridge
       .getDictationSettings()
       .then((state) => {
-        if (!cancelled) setSettings(state);
+        if (!cancelled && !pushed) setSettings(state);
       })
       .catch(() => undefined);
 
     return () => {
       cancelled = true;
+      unsubscribe?.();
     };
   }, []);
 

@@ -258,6 +258,8 @@ export interface DesktopBridge {
     pasteIntoFocusedApp?: boolean;
     shortcutMode?: ShortcutMode;
   }): Promise<{ settings: DictationSettingsState; error?: string }>;
+  /** Subscribes to changes of the dictation settings the main process makes by itself, such as the shortcut being lost. */
+  onDictationSettings?(listener: (settings: DictationSettingsState) => void): () => void;
   /** Copies the transcript to the clipboard and pastes it into the focused app when allowed. */
   insertText?(text: string): Promise<InsertTextResult>;
   /** Puts text on the clipboard; the page's own clipboard API fails when it is not focused. */

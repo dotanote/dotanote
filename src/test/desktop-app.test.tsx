@@ -383,6 +383,15 @@ describe('Help', () => {
     expect(screen.getByText(/Settings > General > Shortcut/)).toBeInTheDocument();
   });
 
+  it('explains how to tell whether dictation is ready and how to record from the window', async () => {
+    await renderApp();
+    await open('Help');
+
+    expect(await screen.findByText('How do I know dictation is ready?')).toBeInTheDocument();
+    expect(screen.getByText(/The bar at the bottom of the window says Ready with the dictation key/)).toBeInTheDocument();
+    expect(screen.getByText(/the pill at the bottom of Home starts and stops a recording/)).toBeInTheDocument();
+  });
+
   it('links to the full troubleshooting guide', async () => {
     await renderApp();
     await open('Help');

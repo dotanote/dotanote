@@ -2,13 +2,14 @@
 
 const path = require('node:path');
 
-const STATES = ['idle', 'recording', 'transcribing', 'loading'];
+const STATES = ['idle', 'recording', 'transcribing', 'loading', 'inactive'];
 
 const STATUS_LABELS = {
   idle: 'Ready',
   recording: 'Recording...',
   transcribing: 'Transcribing...',
   loading: 'Loading model...',
+  inactive: 'Not ready',
 };
 
 const LANGUAGE_LABELS = [
@@ -32,22 +33,38 @@ function recentLabel(text) {
     : oneLine;
 }
 
+const MAC_KEY_LABELS = { CommandOrControl: 'Cmd', Command: 'Cmd', Control: 'Ctrl', Alt: 'Option' };
+const OTHER_KEY_LABELS = { CommandOrControl: 'Ctrl', Command: 'Meta', Control: 'Ctrl' };
+
+/** The shortcut as the window names it, so the menu bar and the window agree. */
+function describeShortcut(accelerator, mac) {
+  if (accelerator === 'RightAlt') return 'Right Alt';
+  const labels = mac ? MAC_KEY_LABELS : OTHER_KEY_LABELS;
+  return accelerator
+    .split('+')
+    .map((part) => labels[part] ?? part)
+    .join(' + ');
+}
+
 /**
  * The icon state: a model that is loading hides what the recorder is doing,
- * because dictation cannot start before it is ready.
+ * because dictation cannot start before it is ready. A shortcut that is not
+ * active only shows while nothing is recording, since the recording itself
+ * is what the user needs to see then.
  */
-function resolveTrayState({ dictation, modelStatus }) {
+function resolveTrayState({ dictation, modelStatus, shortcutActive = true }) {
   if (modelStatus === 'loading' || modelStatus === 'verifying') return 'loading';
   if (dictation === 'recording') return 'recording';
   if (dictation === 'transcribing') return 'transcribing';
-  return 'idle';
+  return shortcutActive ? 'idle' : 'inactive';
 }
 
 /**
  * Everything the menu shows, from the pieces the main process owns.
  *
- * A missing Accessibility permission is the one thing the status line must
- * not hide, because the paste silently turns into a copy without it.
+ * An inactive shortcut comes before a missing Accessibility permission,
+ * because dictation cannot start at all; the permission only turns the paste
+ * into a copy, which is why the status line must not hide it either.
  */
 function buildTrayState({
   dictation,
@@ -59,12 +76,16 @@ function buildTrayState({
   recent,
   historyCount = 0,
   accessibilityMissing,
+  shortcutActive = true,
+  accelerator = 'Fn',
+  mac = process.platform === 'darwin',
 }) {
-  const status = resolveTrayState({ dictation, modelStatus });
+  const status = resolveTrayState({ dictation, modelStatus, shortcutActive });
 
   let note = null;
   if (modelStatus === 'error') note = modelMessage || 'The model has an error';
   else if (modelStatus === 'downloading') note = 'Downloading the model';
+  else if (!shortcutActive) note = `${describeShortcut(accelerator, mac)} is not active`;
   else if (accessibilityMissing) note = 'Allow Accessibility to paste';
 
   return {

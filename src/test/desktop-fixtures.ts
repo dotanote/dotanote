@@ -87,6 +87,10 @@ export interface FakeDesktop {
   bridge: Record<string, Mock<(...args: never[]) => unknown>>;
   emitNotice: (notice: DesktopNotice) => void;
   emitStatus: () => void;
+  /** The main process pushes new dictation settings, as it does when the shortcut is lost. */
+  emitDictationSettings: (settings: Partial<DictationSettingsState>) => void;
+  /** The global shortcut was pressed. */
+  emitToggle: () => void;
   state: { catalog: DesktopModelCatalog; app: AppSettingsState; dictation: DictationSettingsState };
 }
 
@@ -112,6 +116,8 @@ export function installDesktop(options: FakeOptions = {}): FakeDesktop {
   });
   const noticeListeners = new Set<(notice: DesktopNotice) => void>();
   const statusListeners = new Set<(status: unknown) => void>();
+  const dictationListeners = new Set<(settings: DictationSettingsState) => void>();
+  const toggleListeners = new Set<() => void>();
   const permissions = options.permissions ?? { microphone: 'granted', accessibility: true };
 
   const bridge = {
@@ -150,7 +156,14 @@ export function installDesktop(options: FakeOptions = {}): FakeDesktop {
     reportHistoryCount: vi.fn(),
     clearHistory: vi.fn().mockResolvedValue(undefined),
     onHistoryCleared: vi.fn(() => () => undefined),
-    onDictationToggle: vi.fn(() => () => undefined),
+    onDictationToggle: vi.fn((listener: () => void) => {
+      toggleListeners.add(listener);
+      return () => toggleListeners.delete(listener);
+    }),
+    onDictationSettings: vi.fn((listener: (settings: DictationSettingsState) => void) => {
+      dictationListeners.add(listener);
+      return () => dictationListeners.delete(listener);
+    }),
     onDictationStart: vi.fn(() => () => undefined),
     onDictationStop: vi.fn(() => () => undefined),
     onDictationCancel: vi.fn(() => () => undefined),
@@ -167,6 +180,11 @@ export function installDesktop(options: FakeOptions = {}): FakeDesktop {
     state,
     emitNotice: (notice) => noticeListeners.forEach((listener) => listener(notice)),
     emitStatus: () => statusListeners.forEach((listener) => listener({})),
+    emitDictationSettings: (settings) => {
+      state.dictation = { ...state.dictation, ...settings };
+      dictationListeners.forEach((listener) => listener(state.dictation));
+    },
+    emitToggle: () => toggleListeners.forEach((listener) => listener()),
   };
 }
 

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  DictationFlow,
   DictationNotice,
   DictationRecorder,
   createDictationFlow,
@@ -25,9 +26,14 @@ interface DesktopDictationOptions {
  * The listeners are registered once and always call the latest callbacks, so
  * a shortcut never records with stale state.
  */
-export function useDesktopDictation(options: DesktopDictationOptions): { state: DictationState } {
+export function useDesktopDictation(options: DesktopDictationOptions): {
+  state: DictationState;
+  /** Starts or stops a recording, as the shortcut does. */
+  toggle: () => void;
+} {
   const [state, setState] = useState<DictationState>('idle');
   const latest = useRef(options);
+  const flowRef = useRef<DictationFlow | null>(null);
 
   useEffect(() => {
     latest.current = options;
@@ -48,6 +54,7 @@ export function useDesktopDictation(options: DesktopDictationOptions): { state: 
       notify: (notice) => latest.current.notify(notice),
       onStateChange: setState,
     });
+    flowRef.current = flow;
 
     const unsubscribers = [
       bridge.onDictationToggle?.(() => void flow.toggle()),
@@ -59,8 +66,11 @@ export function useDesktopDictation(options: DesktopDictationOptions): { state: 
     return () => {
       unsubscribers.forEach((unsubscribe) => unsubscribe?.());
       flow.dispose();
+      flowRef.current = null;
     };
   }, []);
 
-  return { state };
+  const toggle = useCallback(() => void flowRef.current?.toggle(), []);
+
+  return { state, toggle };
 }
